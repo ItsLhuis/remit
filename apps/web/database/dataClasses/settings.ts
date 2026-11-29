@@ -9,8 +9,8 @@ export const settingsDataClasses = {
     columns: {
       id: { sensitivity: "normal", freeText: false },
 
-      // Business profile: the instance's own business details are party master with no subject,
-      // because the instance's own business is not a party row any foreign key could lead to.
+      // The instance's own business details are party master with no subject, because the
+      // instance's own business is not a party row any foreign key could lead to.
       businessName: { class: "partyMaster", sensitivity: "personal", freeText: false },
       businessEmail: { class: "partyMaster", sensitivity: "personal", freeText: false },
       businessPhone: { class: "partyMaster", sensitivity: "personal", freeText: false },
@@ -24,12 +24,10 @@ export const settingsDataClasses = {
       businessPostalCode: { class: "partyMaster", sensitivity: "personal", freeText: false },
       businessCountry: { class: "partyMaster", sensitivity: "normal", freeText: false },
 
-      // Locale
       defaultCurrency: { sensitivity: "normal", freeText: false },
       defaultLocale: { sensitivity: "normal", freeText: false },
       defaultTimezone: { sensitivity: "normal", freeText: false },
 
-      // Invoicing
       paymentTermsDays: { sensitivity: "normal", freeText: false },
       proposalValidityDays: { sensitivity: "normal", freeText: false },
       defaultNotesInvoice: { sensitivity: "normal", freeText: true },
@@ -45,7 +43,6 @@ export const settingsDataClasses = {
       nextCreditNoteNumber: { sensitivity: "normal", freeText: false },
       numberPaddingWidth: { sensitivity: "normal", freeText: false },
 
-      // Late fees
       lateFeeEnabled: { sensitivity: "normal", freeText: false },
       lateFeeType: { sensitivity: "normal", freeText: false },
       lateFeePercentage: { sensitivity: "normal", freeText: false },
@@ -53,14 +50,11 @@ export const settingsDataClasses = {
       lateFeeGraceDays: { sensitivity: "normal", freeText: false },
       lateFeeMaxCents: { sensitivity: "normal", freeText: false },
 
-      // Retention
       retentionTrashDays: { sensitivity: "normal", freeText: false },
       retentionFinancialDays: { sensitivity: "normal", freeText: false },
 
-      // Time tracking
       defaultHourlyRateCents: { sensitivity: "normal", freeText: false },
 
-      // Payments
       paymentIban: { class: "partyMaster", sensitivity: "sensitive", freeText: false },
       paymentBankName: { class: "partyMaster", sensitivity: "sensitive", freeText: false },
       paymentInstructions: { class: "partyMaster", sensitivity: "sensitive", freeText: true },
@@ -69,7 +63,6 @@ export const settingsDataClasses = {
       stripeWebhookSecret: { class: "credential", sensitivity: "secret", freeText: false },
       stripeTestConnectionAt: { class: "operationalLog", sensitivity: "normal", freeText: false },
 
-      // Email
       emailProvider: { sensitivity: "normal", freeText: false },
       smtpHost: { sensitivity: "normal", freeText: false },
       smtpPort: { sensitivity: "normal", freeText: false },
@@ -81,11 +74,9 @@ export const settingsDataClasses = {
       emailFromAddress: { sensitivity: "personal", freeText: false },
       emailTestSendAt: { class: "operationalLog", sensitivity: "normal", freeText: false },
 
-      // Reminders
       reminderBeforeDueDays: { sensitivity: "normal", freeText: false },
       reminderAfterDueDays: { sensitivity: "normal", freeText: false },
 
-      // Backups
       backupDestination: { sensitivity: "normal", freeText: false },
       backupCadence: { sensitivity: "normal", freeText: false },
       backupRetentionDaily: { sensitivity: "normal", freeText: false },
@@ -101,7 +92,6 @@ export const settingsDataClasses = {
       backupLastFailureAt: { class: "operationalLog", sensitivity: "normal", freeText: false },
       backupLastFailureReason: { class: "operationalLog", sensitivity: "normal", freeText: true },
 
-      // Assistant access
       mcpEnabled: { sensitivity: "normal", freeText: false },
 
       createdAt: { sensitivity: "normal", freeText: false },

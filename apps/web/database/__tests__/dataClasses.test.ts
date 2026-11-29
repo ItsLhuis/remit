@@ -3,6 +3,8 @@ import { getTableConfig, PgEnumColumn, PgEnumObjectColumn, PgTable } from "drizz
 
 import { describe, expect, test, vi } from "vitest"
 
+import { env } from "@/lib/config/env"
+
 import {
   type ColumnDeclaration,
   type DataClass,
@@ -20,9 +22,23 @@ import { type ExportTableManifest, getExportTables } from "@/features/dataExport
 // `database/schema/helpers.ts` reads the encryption key from `lib/config/env` at load, and that
 // module exits the process when the environment is unset. The key is the only value the schema
 // reads, so this stub is what lets the test run in the unit project, at every schema change, rather
-// than only beside the integration database.
+// than only beside the integration database. Reading any other key throws, so a schema module that
+// starts reading one at load fails this test instead of getting `undefined`. Symbol keys name no
+// environment value and read through, so a runtime probe such as `util.inspect` sees a plain object.
+const stubbedEnvironment = vi.hoisted(() => ({
+  REMIT_ENCRYPTION_KEY: Buffer.alloc(32).toString("base64")
+}))
+
 vi.mock("@/lib/config/env", () => ({
-  env: { REMIT_ENCRYPTION_KEY: Buffer.alloc(32).toString("base64") }
+  env: new Proxy(stubbedEnvironment, {
+    get(target, key, receiver) {
+      if (typeof key === "symbol" || key === "REMIT_ENCRYPTION_KEY") {
+        return Reflect.get(target, key, receiver)
+      }
+
+      throw new Error(`lib/config/env is stubbed with REMIT_ENCRYPTION_KEY only, not ${key}`)
+    }
+  })
 }))
 
 const schemaTables = Object.values(schema).filter((value) => is(value, PgTable))
@@ -606,5 +622,15 @@ describe("the registry checks", () => {
       "settings.businessName: exported but a credential",
       "tax_rates.name: exported but secret"
     ])
+  })
+})
+
+describe("the environment stub", () => {
+  test("returns the encryption key when a module reads it", () => {
+    expect(env.REMIT_ENCRYPTION_KEY).toBe(stubbedEnvironment.REMIT_ENCRYPTION_KEY)
+  })
+
+  test("throws when a module reads any other environment key", () => {
+    expect(() => env.DATABASE_URL).toThrow("DATABASE_URL")
   })
 })

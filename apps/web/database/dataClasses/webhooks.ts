@@ -26,11 +26,13 @@ export const webhooksDataClasses = {
       id: { sensitivity: "normal", freeText: false },
       endpointId: { sensitivity: "normal", freeText: false },
       event: { sensitivity: "normal", freeText: false },
-      // Event payloads carry client names and emails, and no foreign key leads to whom they name.
-      payload: { subject: { kind: "indirect" }, sensitivity: "personal", freeText: false },
+      // Normal: `WEBHOOK_PAYLOAD_FIELDS` in features/webhooks/services/payload.ts lets only record
+      // ids and scalar facts into a payload, so no name or email is stored. The subject is reachable
+      // only through those ids, and no foreign key carries them.
+      payload: { subject: { kind: "indirect" }, sensitivity: "normal", freeText: false },
       status: { sensitivity: "normal", freeText: false },
       attemptCount: { sensitivity: "normal", freeText: false },
-      attempts: { subject: { kind: "indirect" }, sensitivity: "personal", freeText: false },
+      attempts: { sensitivity: "normal", freeText: false },
       lastStatusCode: { sensitivity: "normal", freeText: false },
       completedAt: { sensitivity: "normal", freeText: false },
       createdAt: { sensitivity: "normal", freeText: false },
