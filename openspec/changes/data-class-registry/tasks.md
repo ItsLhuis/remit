@@ -33,7 +33,7 @@ technical approach; the reviewer of task 1 challenges it.
     `"storageKey"` when it holds the upload's `path` (it also carries `storage: "file"`), or
     `"blockUploadIds"` when it is a block tree whose image blocks carry an `uploadId`. The upload's
     class and subject then resolve from that column, as from a foreign key into `uploads.id`.
-- **Subject links** (decision 5, A1, A4, A6, question 11):
+- **Subject links** (decisions 5 and 11, A1, A4, A6):
   `{ kind: "party" | "principal", path: [foreign-key properties] }` (an empty path means the row is
   itself a subject root), `{ kinds: ["party" | "principal", ...], byValue: [columns] }` (the kinds
   the value may identify), `{ polymorphic: { typeColumn, idColumn, targets: { <type value>:
@@ -81,6 +81,8 @@ Task 4 writes these into the spec's Known limits; none of them is code in this c
 - Subject roots are today's tables (`clients`, `client_contacts`, `leads`, `users`) until `parties`
   re-points the paths (decision 5).
 - `verifications` is `indirect`: Better Auth encodes the identifier per flow.
+- A name column never identifies a subject by value on its own (`email_logs.recipient_name`,
+  `contract_signatures.signer_name`); a consumer matches on the email column (A10).
 - Nothing tests that the registry's upload references without a foreign key (A5) agree with
   `readUploadReferences` in `apps/web/lib/storage/objectDeletions.ts`.
 - `audit_logs.target_entity_type` is text, so the test cannot prove the polymorphic target list
@@ -115,8 +117,7 @@ Task 4 writes these into the spec's Known limits; none of them is code in this c
       `@/features/dataExport/services`) resolves to class `credential` or sensitivity `secret`.
 
     Each check has a failing case proven by a fixture in the same test file, not only by today's
-    data. Waits for the owner's answer to proposal question 12 (`organizations.logo`); the appendix
-    shows the recommended answer.
+    data.
 
   - Done when: the fourteen tables are declared, the test passes in the `node` project, and fixtures
     with a `secret` non-credential column, a dangling path hop, a `subject.fromParent` property that
@@ -131,8 +132,7 @@ Task 4 writes these into the spec's Known limits; none of them is code in this c
     `recurring_invoices` and `email_logs` per the appendix, including the `states` rules on
     `proposals`, `contracts` and `invoices` (drafts per decision 9), the `fromParent` class and
     subject of `line_items` (A4), the A1 `byValue` subjects, the `email_logs` polymorphic subject,
-    and the `contracts.blocks` upload reference (A5). Waits for the owner's answer to proposal
-    question 11; the appendix shows the recommended answer.
+    and the `contracts.blocks` upload reference (A5).
   - Done when: the twenty-eight tables declared so far pass every check of task 1.
   - Verify: `pnpm exec vitest run apps/web/database/__tests__/dataClasses.test.ts`,
     `pnpm typecheck`, `pnpm lint`
@@ -217,7 +217,7 @@ per flow (a reset stores its token in `identifier` and the user id in `value`), 
 
 - `id`, `slug`, `metadata`, `created_at` → inherit, `normal`.
 - `name` → inherit, `personal` (a sole trader's business name, as `settings.business_name`).
-- `logo` → inherit, `normal`, `storage: "file"`, no upload reference (question 12: it mirrors the
+- `logo` → inherit, `normal`, `storage: "file"`, no upload reference (decision 12: it mirrors the
   key of the upload `settings.business_logo_upload_id` references).
 
 **members** (5) — default `principal`, subject principal via `user_id`.
@@ -424,7 +424,7 @@ invitation emails leave both null).
 - `id`, `document_type`, `document_id`, `template_id`, `status`, `pdf_attached`, `provider`,
   `provider_message_id`, `sent_at`, `created_at` → inherit, `normal`.
 - `recipient_email`, `recipient_name` → subject kinds party and principal by value
-  `recipient_email`, `recipient_name` (A1, question 11), `personal`.
+  `recipient_email`, `recipient_name` (A1, decision 11), `personal`.
 - `subject` → inherit, `personal`, free text.
 - `error_message` → inherit, `personal`, free text (A7: the provider's error message, which can
   quote the recipient address).

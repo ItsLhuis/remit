@@ -43,8 +43,8 @@ Grounding:
 - In:
   - A registry module beside the schema that declares, for every column of every table exported by
     `@/database/schema`, a data class from the closed list as amended by decision 1, a sensitivity
-    and a free-text flag (decision 4) and a subject link (decisions 5, A1 and A4), in the form of
-    decision 2, and the upload references that no foreign key carries (A5).
+    and a free-text flag (decision 4) and a subject link (decisions 5 and 11, A1 and A4), in the
+    form of decision 2, and the upload references that no foreign key carries (A5).
   - A test on the manifest-test pattern that fails on any table or column missing from the registry,
     on any registry entry naming a table or column that does not exist, on any parent, state or
     subject link that does not resolve in the schema, on a `secret` column whose class is not
@@ -52,8 +52,8 @@ Grounding:
   - A consistency test between the registry and the export manifest: no column classed as a
     credential and no column of sensitivity `secret` is exported (true today: tokens, secrets and
     the Better Auth tables are excluded).
-  - The classification of all 543 columns of today's 38 tables, using decisions 1 to 6, 9 and 10 and
-    amendments A1, A2 and A4 to A7, with every column's assignment named in the appendix of
+  - The classification of all 543 columns of today's 38 tables, using decisions 1 to 6 and 9 to 12
+    and amendments A1, A2 and A4 to A7, with every column's assignment named in the appendix of
     `tasks.md` (A9).
   - Guidance: the database rule and the architecture map say that a schema change declares its
     columns in the registry, next to the existing export manifest and domain inventory duties.
@@ -212,24 +212,22 @@ before any task is implemented.
   appendix.
 - **A9.** The appendix of `tasks.md` names every column with its assignment.
 
-## Open questions
+The owner accepted the plan amendment review (owner decisions phase 5, section
+`data-class-registry`, "Plan amendment review", 2026-11-29) with the recommended answers to
+questions 11 and 12 and one amendment.
 
-Raised while amending the plan. `tasks.md` uses the recommended answer; task 2 waits for the owner's
-answer.
+11. **Recipients who are principals.** A `byValue` subject declares the kinds its value may
+    identify; the `email_logs` recipient columns declare both `party` and `principal`, because
+    `apps/web/features/team/invitationEmail.ts` also writes `email_logs` rows, with no
+    `document_type`, whose recipient is an invited workforce user.
+12. **The organization logo.** `organizations.logo` carries `storage: "file"` and no upload
+    reference, matching `apps/web/lib/storage/objectDeletions.ts`: it mirrors the storage key of the
+    upload that `settings.business_logo_upload_id` already references, written by
+    `apps/web/features/settings/business/mutations.ts`.
 
-11. **Recipients who are principals.** A1 identifies the `email_logs` recipient columns by value as
-    a party, but `apps/web/features/team/invitationEmail.ts` also writes `email_logs` rows, with no
-    `document_type`, whose recipient is an invited workforce user, a principal. Options: (a) a
-    `byValue` subject declares the kinds its value may identify, and the recipient columns declare
-    both `party` and `principal`; (b) party only, leaving invited users to `invitations.email`, so a
-    principal's erasure misses their invitation emails. **Recommended: (a).**
-12. **The organization logo.** `organizations.logo` holds the business logo's storage key, mirrored
-    by `apps/web/features/settings/business/mutations.ts`, with no foreign key; A5 and
-    `objectDeletions.ts` do not count it as an upload reference, because
-    `settings.business_logo_upload_id` already references the same upload. `tasks.md` gives it
-    `storage: "file"` (it holds a storage key) but no upload reference. Options: (a) that; (b) also
-    declare it an upload reference, which then disagrees with `objectDeletions.ts`. **Recommended:
-    (a).**
+- **A10.** Known limit: a name column never identifies a subject by value on its own
+  (`email_logs.recipient_name`, `contract_signatures.signer_name`); a consumer matches on the email
+  column.
 
 ## Gate 1
 
