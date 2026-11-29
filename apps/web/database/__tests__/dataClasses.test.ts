@@ -23,8 +23,7 @@ import { type ExportTableManifest, getExportTables } from "@/features/dataExport
 // module exits the process when the environment is unset. The key is the only value the schema
 // reads, so this stub is what lets the test run in the unit project, at every schema change, rather
 // than only beside the integration database. Reading any other key throws, so a schema module that
-// starts reading one at load fails this test instead of getting `undefined`. Symbol keys name no
-// environment value and read through, so a runtime probe such as `util.inspect` sees a plain object.
+// starts reading one at load fails this test instead of getting `undefined`.
 const stubbedEnvironment = vi.hoisted(() => ({
   REMIT_ENCRYPTION_KEY: Buffer.alloc(32).toString("base64")
 }))
@@ -32,11 +31,13 @@ const stubbedEnvironment = vi.hoisted(() => ({
 vi.mock("@/lib/config/env", () => ({
   env: new Proxy(stubbedEnvironment, {
     get(target, key, receiver) {
-      if (typeof key === "symbol" || key === "REMIT_ENCRYPTION_KEY") {
+      if (key === "REMIT_ENCRYPTION_KEY") {
         return Reflect.get(target, key, receiver)
       }
 
-      throw new Error(`lib/config/env is stubbed with REMIT_ENCRYPTION_KEY only, not ${key}`)
+      throw new Error(
+        `lib/config/env is stubbed with REMIT_ENCRYPTION_KEY only, not ${String(key)}`
+      )
     }
   })
 }))
