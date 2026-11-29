@@ -7,6 +7,7 @@ import { defineProject } from "vitest/config"
 // root added to one and not the other either runs twice, once per environment, or stops running at
 // all.
 const nodeTests = [
+  "database/**/__tests__/**",
   "features/**/services/__tests__/**",
   "lib/**/__tests__/**",
   "hooks/__tests__/**",

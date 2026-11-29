@@ -93,7 +93,7 @@ Task 4 writes these into the spec's Known limits; none of them is code in this c
 
 ## Tasks
 
-- [ ] 1. Registry vocabulary, checks, and the instance and access tables
+- [x] 1. Registry vocabulary, checks, and the instance and access tables
   - Do: create `apps/web/database/dataClasses/types.ts` and `index.ts` as above; classify
     `accounts`, `sessions`, `two_factors`, `verifications`, `users` (`auth.ts`), `organizations`,
     `members`, `invitations`, `api_tokens`, `webhook_endpoints`, `webhook_deliveries`, `settings`,
