@@ -50,10 +50,14 @@ technical approach; the reviewer of task 1 challenges it.
   at the schema change, so it runs in the web `node` unit project instead:
   `apps/web/database/__tests__/dataClasses.test.ts`, with `"database/**/__tests__/**"` added to
   `nodeTests` in `apps/web/vitest.config.ts` (the existing `*.integration.test.ts` files there stay
-  in the integration project through both projects' excludes), and
-  `vi.mock("@/lib/config/env", () => ({ env: { REMIT_ENCRYPTION_KEY: <32 zero bytes, base64> } }))`
-  with a comment saying why. If the schema later reads another env value at load, the test fails on
-  import, loudly.
+  in the integration project through both projects' excludes), and a
+  `vi.mock("@/lib/config/env", ...)` whose `env` returns `REMIT_ENCRYPTION_KEY` (32 zero bytes,
+  base64) and throws on any other key (A14), with a comment saying why. If the schema later reads
+  another env value at load, the test fails on import, loudly; a test case proves the mock throws on
+  an unexpected key.
+- **Comments.** A registry module carries no group-label comments; a comment stays only where it
+  explains a non-obvious choice, such as why a column's class or sensitivity differs from what its
+  name suggests (`.agents/rules/comments.md`, A15).
 - **Checks are functions.** Each check takes the registry, the schema tables and the
   encrypted-column list (`getEncryptedColumns()` from `@/database/schema/helpers`, which returns SQL
   table and column names) as arguments, so a fixture can supply any of the three and prove the check
@@ -125,6 +129,12 @@ Task 4 writes these into the spec's Known limits; none of them is code in this c
     and an encrypted column declared `normal` each make their check fail.
   - Verify: `pnpm exec vitest run apps/web/database/__tests__/dataClasses.test.ts`,
     `pnpm typecheck`, `pnpm lint`
+  - Follow-up (task 1 review, A11, A12, A14, A15), one commit with the task 1 `Change:` line:
+    declare `webhook_deliveries.payload` `normal` with a comment naming the allowlist in
+    `apps/web/features/webhooks/services/payload.ts`, and `webhook_deliveries.attempts` with the
+    table default; make the env mock throw on any key other than `REMIT_ENCRYPTION_KEY`, with a test
+    case proving it; remove the group-label comments of `apps/web/database/dataClasses/settings.ts`.
+    Same Verify as task 1.
 
 - [ ] 2. Parties, prospects and documents
   - Do: classify `clients`, `client_contacts`, `leads`, `proposals`, `proposal_otps`, `contracts`,
@@ -217,8 +227,9 @@ per flow (a reset stores its token in `identifier` and the user id in `value`), 
 
 - `id`, `slug`, `metadata`, `created_at` → inherit, `normal`.
 - `name` → inherit, `personal` (a sole trader's business name, as `settings.business_name`).
-- `logo` → inherit, `normal`, `storage: "file"`, no upload reference (decision 12: it mirrors the
-  key of the upload `settings.business_logo_upload_id` references).
+- `logo` → inherit, `normal`, `storage: "file"`, no upload reference (decision 12, A13:
+  `readUploadReferences` in `apps/web/lib/storage/objectDeletions.ts` counts no upload reference for
+  the logo).
 
 **members** (5) — default `principal`, subject principal via `user_id`.
 
@@ -247,10 +258,11 @@ exists until the invitation is accepted).
 
 **webhook_deliveries** (11) — default `operationalLog`, subject none.
 
-- `id`, `endpoint_id`, `event`, `status`, `attempt_count`, `last_status_code`, `completed_at`,
-  `created_at`, `updated_at` → inherit, `normal`.
-- `payload`, `attempts` → subject `indirect`, `personal` (event payloads carry client names and
-  emails; attempts carry response bodies).
+- `id`, `endpoint_id`, `event`, `status`, `attempt_count`, `attempts`, `last_status_code`,
+  `completed_at`, `created_at`, `updated_at` → inherit, `normal` (A12: `recordAttempt` stores the
+  attempt number, time, status code and outcome only).
+- `payload` → subject `indirect`, `normal` (A11: the allowlist in
+  `apps/web/features/webhooks/services/payload.ts` sends record ids and scalar facts only).
 
 **settings** (75) — default `configuration`, subject none.
 

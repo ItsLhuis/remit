@@ -53,8 +53,8 @@ Grounding:
     credential and no column of sensitivity `secret` is exported (true today: tokens, secrets and
     the Better Auth tables are excluded).
   - The classification of all 543 columns of today's 38 tables, using decisions 1 to 6 and 9 to 12
-    and amendments A1, A2 and A4 to A7, with every column's assignment named in the appendix of
-    `tasks.md` (A9).
+    and amendments A1, A2, A4 to A7, A11 and A12, with every column's assignment named in the
+    appendix of `tasks.md` (A9).
   - Guidance: the database rule and the architecture map say that a schema change declares its
     columns in the registry, next to the existing export manifest and domain inventory duties.
 - Out:
@@ -132,9 +132,12 @@ class", but the registry has to answer them:
    either correspondence (evidence that a document or reminder was sent, six years in Germany) or an
    operational log (months). The retention differs by years (decision 6).
 4. **Indeterminate subject.** `activity_logs.message_args`, `audit_logs.metadata`,
-   `webhook_deliveries.payload`, `webhook_deliveries.attempts`, `report_exports.filters`,
-   `contracts.blocks` and `templates.blocks` are JSONB that may name any party; no foreign-key path
-   leads to the subject (decision 5).
+   `report_exports.filters`, `contracts.blocks` and `templates.blocks` are JSONB that may name any
+   party; no foreign-key path leads to the subject (decision 5). `webhook_deliveries.payload` names
+   no party: the allowlist in `apps/web/features/webhooks/services/payload.ts` sends record ids and
+   scalar facts only, so its subject is reachable only through those ids (A11).
+   `webhook_deliveries.attempts` records the attempt number, time, status code and outcome only
+   (A12).
 5. **A second axis the list does not carry.** `clients.notes` and `clients.name` share the party
    master class, yet only the notes are "sensitive" in `scope.md` Group 7; `payment_iban` is
    banking, sensitive under any class. R11-9 calls `normal`, `personal`, `sensitive`, `secret` a
@@ -221,13 +224,33 @@ questions 11 and 12 and one amendment.
     `apps/web/features/team/invitationEmail.ts` also writes `email_logs` rows, with no
     `document_type`, whose recipient is an invited workforce user.
 12. **The organization logo.** `organizations.logo` carries `storage: "file"` and no upload
-    reference, matching `apps/web/lib/storage/objectDeletions.ts`: it mirrors the storage key of the
-    upload that `settings.business_logo_upload_id` already references, written by
+    reference: `readUploadReferences` in `apps/web/lib/storage/objectDeletions.ts` counts no upload
+    reference for the logo (A13). The column holds the storage key of the upload that
+    `settings.business_logo_upload_id` references, written by
     `apps/web/features/settings/business/mutations.ts`.
 
 - **A10.** Known limit: a name column never identifies a subject by value on its own
   (`email_logs.recipient_name`, `contract_signatures.signer_name`); a consumer matches on the email
   column.
+
+The owner accepted the task 1 review (owner decisions phase 5, section `data-class-registry`, "Task
+1 review", 2026-11-29) with five amendments, applied in one follow-up commit of task 1 before
+task 2.
+
+- **A11.** `webhook_deliveries.payload` keeps subject `indirect` and takes sensitivity `normal`: the
+  allowlist in `apps/web/features/webhooks/services/payload.ts` (`WEBHOOK_PAYLOAD_FIELDS`, read by
+  `buildWebhookPayload`) sends record ids and scalar facts only, and the test delivery sends an
+  empty `data`. A registry comment ties the classification to that allowlist.
+- **A12.** `webhook_deliveries.attempts` inherits the table default (`operationalLog`, sensitivity
+  `normal`, subject none): `recordAttempt` in `apps/web/features/webhooks/delivery.ts` stores the
+  attempt number, time, status code and outcome only.
+- **A13.** Decision 12 is reworded: `apps/web/lib/storage/objectDeletions.ts` counts no upload
+  reference for the logo.
+- **A14.** The registry test's mock of `@/lib/config/env` throws on any key other than
+  `REMIT_ENCRYPTION_KEY`, and a test case proves it, so a schema module that starts reading another
+  env value at load fails the test instead of reading `undefined`.
+- **A15.** The group-label comments of `apps/web/database/dataClasses/settings.ts` are removed;
+  comments that explain a non-obvious choice stay (`.agents/rules/comments.md`).
 
 ## Gate 1
 
