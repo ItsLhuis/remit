@@ -43,17 +43,18 @@ Grounding:
 - In:
   - A registry module beside the schema that declares, for every column of every table exported by
     `@/database/schema`, a data class from the closed list as amended by decision 1, a sensitivity
-    and a free-text flag (decision 4) and a subject link (decisions 5 and A1), in the form of
-    decision 2.
+    and a free-text flag (decision 4) and a subject link (decisions 5, A1 and A4), in the form of
+    decision 2, and the upload references that no foreign key carries (A5).
   - A test on the manifest-test pattern that fails on any table or column missing from the registry,
     on any registry entry naming a table or column that does not exist, on any parent, state or
-    subject link that does not resolve in the schema, and on a `secret` column whose class is not
-    `credential` (A3).
+    subject link that does not resolve in the schema, on a `secret` column whose class is not
+    `credential` (A3), and on an encrypted column that is neither `sensitive` nor `secret` (A8).
   - A consistency test between the registry and the export manifest: no column classed as a
     credential and no column of sensitivity `secret` is exported (true today: tokens, secrets and
     the Better Auth tables are excluded).
-  - The classification of all 543 columns of today's 38 tables, using decisions 1 to 6, A1 and A2
-    and the per-column assignments listed for owner review in `tasks.md`.
+  - The classification of all 543 columns of today's 38 tables, using decisions 1 to 6, 9 and 10 and
+    amendments A1, A2 and A4 to A7, with every column's assignment named in the appendix of
+    `tasks.md` (A9).
   - Guidance: the database rule and the architecture map say that a schema change declares its
     columns in the registry, next to the existing export manifest and domain inventory duties.
 - Out:
@@ -79,7 +80,8 @@ Grounding:
 ## Spec impact
 
 - Added: "Every column declares a data class, a sensitivity, a free-text flag and a subject link";
-  "A secret column is a credential"; "A credential or secret column never travels in an export".
+  "A secret column is a credential"; "An encrypted column is sensitive or secret"; "A credential or
+  secret column never travels in an export".
 - Modified: none.
 - Removed: none.
 - Unchanged behaviour that must survive: the export archive's content (same tables and columns), the
@@ -173,23 +175,61 @@ section `data-class-registry`, 2026-11-28).
 - **A3.** Sensitivity `secret` implies class `credential`, enforced by a test; the export
   consistency test covers both credential classes and secret sensitivity.
 
+The owner accepted the plan review (owner decisions phase 5, section `data-class-registry`, "Plan
+review", 2026-11-28) with the recommended answers to questions 9 and 10 and six amendments, applied
+before any task is implemented.
+
+9. **Draft documents.** A draft invoice or draft contract is `work record`; a draft proposal stays
+   `quote`. Known limit: a draft already claims its number (GAP-12) until `issuance-series`.
+10. **Free-text notes about a person.** `leads.notes` is `sensitive`, like `clients.notes`; the
+    document notes (`invoices.notes`, `proposals.notes`, `payments.notes`) are `personal`.
+
+- **A4.** `subject` accepts the same inherited forms as `class` (`fromParent`,
+  `fromReferencingColumn`), so `line_items`, `attachments` and `uploads` declare it.
+- **A5.** The registry declares the upload references that have no foreign key: `users.image`, which
+  holds the upload's storage key and carries `storage: "file"`, and the `uploadId` of image blocks
+  in `templates.blocks` and `contracts.blocks`. Checked: `readUploadReferences` in
+  `apps/web/lib/storage/objectDeletions.ts` names exactly these two (`users.image = uploads.path`
+  and `jsonb_path_query(blocks, 'lax $.**.uploadId')` over `templates` and `contracts`). Known
+  limit: nothing tests that the registry's list agrees with that file.
+- **A6.** An `audit_logs` polymorphic target may name no table. The target values come from every
+  writer of `audit_logs`: `writeAudit` call sites, direct `insert(auditLogs)` calls, the raw SQL
+  insert of `apps/web/scripts/core/keyRotation/audit.ts`, and the values passed dynamically
+  (attachment parents, document email types, MCP tool targets, export scopes). Checked: 27 values,
+  of which `instance`, `report` and `team_invitation` name no table (`team_invitation` rows carry no
+  target id, because the invitation id is a bearer credential). Known limit: the column is text, so
+  the test cannot prove the list complete.
+- **A7.** Sensitivity `personal` for `audit_logs.metadata`, `data_exports.filename`,
+  `data_exports.storage_key`, `object_deletions.key`, `email_logs.error_message` and
+  `leads.company`. Checked: the senders write the provider's error message into
+  `email_logs.error_message`, which can quote the recipient address; a client export's filename and
+  storage key carry the client's name. Audit metadata carries file names (`attachment.added`,
+  `attachment.removed`) and emails (failed sign-in, password reset request, team invitation events),
+  against C12-3; task 4 registers that as a gap owned by `audit-principal-shape`.
+- **A8.** The test fails when a column returned by `getEncryptedColumns()` is neither `sensitive`
+  nor `secret`. Checked: today these are `clients.notes`, `settings.payment_iban`, the six
+  `settings` credentials and `webhook_endpoints.secret`, all `sensitive` or `secret` in the
+  appendix.
+- **A9.** The appendix of `tasks.md` names every column with its assignment.
+
 ## Open questions
 
-Raised while planning. `tasks.md` uses the recommended answers; task 2 waits for the owner's answer.
+Raised while amending the plan. `tasks.md` uses the recommended answer; task 2 waits for the owner's
+answer.
 
-9. **Draft documents.** Decision 3 resolves document classes by state, and the proposal names draft
-   contracts as not yet contract evidence. Draft invoices are not yet fiscal documents either (they
-   have not left the business; GAP-12 records that a draft still claims its number today). Which
-   class does a draft invoice or draft contract carry? Options: (a) `work record`, which follows the
-   project; (b) the class of the issued document, which retains a deleted draft for years; (c)
-   `quote`. **Recommended: (a).** A draft proposal stays `quote`, which already has its own
-   lifecycle.
-10. **Free-text notes about a person.** `scope.md` Group 7 names client notes as sensitive.
-    `leads.notes` holds the same kind of private remark about a person, while document notes
-    (`invoices.notes`, `proposals.notes`, `payments.notes`) are written to or about the client
-    record and are sent with the document. Options: (a) `leads.notes` `sensitive`, document notes
-    `personal`; (b) only `clients.notes` `sensitive`; (c) every `notes` column `sensitive`.
-    **Recommended: (a).**
+11. **Recipients who are principals.** A1 identifies the `email_logs` recipient columns by value as
+    a party, but `apps/web/features/team/invitationEmail.ts` also writes `email_logs` rows, with no
+    `document_type`, whose recipient is an invited workforce user, a principal. Options: (a) a
+    `byValue` subject declares the kinds its value may identify, and the recipient columns declare
+    both `party` and `principal`; (b) party only, leaving invited users to `invitations.email`, so a
+    principal's erasure misses their invitation emails. **Recommended: (a).**
+12. **The organization logo.** `organizations.logo` holds the business logo's storage key, mirrored
+    by `apps/web/features/settings/business/mutations.ts`, with no foreign key; A5 and
+    `objectDeletions.ts` do not count it as an upload reference, because
+    `settings.business_logo_upload_id` already references the same upload. `tasks.md` gives it
+    `storage: "file"` (it holds a storage key) but no upload reference. Options: (a) that; (b) also
+    declare it an upload reference, which then disagrees with `objectDeletions.ts`. **Recommended:
+    (a).**
 
 ## Gate 1
 
