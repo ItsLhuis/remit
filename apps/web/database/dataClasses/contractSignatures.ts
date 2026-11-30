@@ -15,7 +15,7 @@ export const contractSignaturesDataClasses = {
       signerName: { subject: signerSubject, sensitivity: "personal", freeText: false },
       signerEmail: { subject: signerSubject, sensitivity: "personal", freeText: false },
       // Personal: `getContractConsentText` in features/contracts/publicQueries.ts quotes
-      // `settings.business_name`, which is personal.
+      // `settings.businessName`, which is personal.
       consentText: { sensitivity: "personal", freeText: false },
       ipAddress: { sensitivity: "personal", freeText: false },
       userAgent: { sensitivity: "personal", freeText: false },

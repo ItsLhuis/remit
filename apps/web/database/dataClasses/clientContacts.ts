@@ -15,7 +15,9 @@ export const clientContactsDataClasses = {
       name: { sensitivity: "personal", freeText: false },
       email: { class: "contactPoint", sensitivity: "personal", freeText: false },
       phone: { class: "contactPoint", sensitivity: "personal", freeText: false },
-      role: { sensitivity: "normal", freeText: false },
+      // Free text: `clientContactFormSchema` in features/clients/schemas.ts takes any text, not a
+      // fixed role.
+      role: { sensitivity: "normal", freeText: true },
       isPrimary: { sensitivity: "normal", freeText: false },
       deletedAt: { sensitivity: "normal", freeText: false },
       createdAt: { sensitivity: "normal", freeText: false },

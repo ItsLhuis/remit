@@ -255,8 +255,15 @@ task 2.
 The owner accepted one amendment found while implementing task 2 (2026-11-30).
 
 - **A16.** `contract_signatures.consent_text` takes sensitivity `personal`: `getContractConsentText`
-  in `apps/web/features/contracts/publicQueries.ts` fills the issuer's `settings.business_name`,
+  in `apps/web/features/contracts/publicQueries.ts` fills the issuer's `settings.businessName`,
   which the registry declares `personal`.
+
+The owner accepted one amendment from the task 2 review (2026-11-30).
+
+- **A17.** `leads.source` takes sensitivity `personal` and free text, and `client_contacts.role`
+  stays `normal` with free text: both are typed freely (`optionalTextSchema` in
+  `apps/web/features/leads/schemas.ts` and `apps/web/features/clients/schemas.ts`), and a lead's
+  referral source can name the person who referred it.
 
 ## Gate 1
 

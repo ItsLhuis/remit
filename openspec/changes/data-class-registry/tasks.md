@@ -146,6 +146,11 @@ Task 4 writes these into the spec's Known limits; none of them is code in this c
   - Done when: the twenty-eight tables declared so far pass every check of task 1.
   - Verify: `pnpm exec vitest run apps/web/database/__tests__/dataClasses.test.ts`,
     `pnpm typecheck`, `pnpm lint`
+  - Follow-up (task 2 review, A17), one commit with the task 2 `Change:` line: declare
+    `leads.source` `personal`, free text, and `client_contacts.role` `normal`, free text, in the
+    registry and in this appendix, and record A17 in `proposal.md` after A16; name the column
+    `settings.businessName` in the comment of `apps/web/database/dataClasses/contractSignatures.ts`
+    and in A16. Same Verify as task 2.
 
 - [ ] 3. Work, logs and files, and the completeness check
   - Do: classify `projects`, `tasks`, `time_entries`, `attachments`, `uploads`, `activity_logs`,
@@ -172,11 +177,15 @@ Task 4 writes these into the spec's Known limits; none of them is code in this c
     `openspec/backlog.md`, under the next free id (GAP-88 today) with owner `audit-principal-shape`:
     audit metadata carries file names (`attachment.added`, `attachment.removed`) and emails (failed
     sign-in in `apps/web/lib/auth/authAudit.ts`, `auth.password_reset.email_requested`, team
-    invitation events), against C12-3. Add to `.agents/rules/database.md` that a schema change
-    declares every new table and column in `apps/web/database/dataClasses/`, and to
+    invitation events), against C12-3. Register beside it, under the next id (GAP-89 today), with
+    owner `proposal-revisions`: proposal views are never recorded, since nothing writes
+    `proposals.first_viewed_at`, `last_viewed_at` or `view_count` (invoices record theirs in
+    `apps/web/features/invoices/publicView.ts`), so the dashboard and the proposal detail page
+    always show 0 views. Add to `.agents/rules/database.md` that a schema change declares every new
+    table and column in `apps/web/database/dataClasses/`, and to
     `docs/architecture/ARCHITECTURE.md`, beside the export manifest and domain inventory duties, the
     registry and its test.
-  - Done when: the spec states what the registry and its test enforce, the gap is registered, and
+  - Done when: the spec states what the registry and its test enforce, both gaps are registered, and
     both guidance files name the duty.
   - Verify: `pnpm exec vitest run --project repository`, `pnpm format:check`, `pnpm lint`
 
@@ -321,19 +330,19 @@ exists until the invitation is accepted).
 **client_contacts** (10) — default `partyMaster`, subject party (root, empty path; `client_id` links
 the contact to the client's party).
 
-- `id`, `client_id`, `role`, `is_primary`, `created_at`, `updated_at`, `deleted_at` → inherit,
-  `normal`.
+- `id`, `client_id`, `is_primary`, `created_at`, `updated_at`, `deleted_at` → inherit, `normal`.
+- `role` → inherit, `normal`, free text (A17).
 - `name` → inherit, `personal`.
 - `email`, `phone` → `contactPoint`, `personal`.
 
 **leads** (15) — default `prospect`, subject party (root, empty path).
 
-- `id`, `source`, `status`, `converted_at`, `converted_to_client_id`, `created_at`, `updated_at`,
-  `deleted_at` → inherit, `normal`.
+- `id`, `status`, `converted_at`, `converted_to_client_id`, `created_at`, `updated_at`, `deleted_at`
+  → inherit, `normal`.
 - `first_name`, `last_name`, `company` (A7) → inherit, `personal`.
 - `email`, `phone` → `contactPoint`, `personal`.
 - `notes` → inherit, `sensitive`, free text (decision 10).
-- `lost_reason` → inherit, `personal`, free text.
+- `source` (A17), `lost_reason` → inherit, `personal`, free text.
 
 **proposals** (29) — default `quote`, subject party via `client_id`; states on `status`: `draft` →
 `quote`, `sent` → `correspondence`, `rejected` → `correspondence`, `accepted` → `contractEvidence`.

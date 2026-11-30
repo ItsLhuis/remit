@@ -14,7 +14,8 @@ export const leadsDataClasses = {
       company: { sensitivity: "personal", freeText: false },
       email: { class: "contactPoint", sensitivity: "personal", freeText: false },
       phone: { class: "contactPoint", sensitivity: "personal", freeText: false },
-      source: { sensitivity: "normal", freeText: false },
+      // Personal: the source is typed freely, and a referral names the person who referred the lead.
+      source: { sensitivity: "personal", freeText: true },
       status: { sensitivity: "normal", freeText: false },
       // Sensitive like `clients.notes`, though stored in plaintext: sensitivity does not imply
       // encryption.
