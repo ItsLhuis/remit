@@ -152,7 +152,7 @@ Task 4 writes these into the spec's Known limits; none of them is code in this c
     `settings.businessName` in the comment of `apps/web/database/dataClasses/contractSignatures.ts`
     and in A16. Same Verify as task 2.
 
-- [ ] 3. Work, logs and files, and the completeness check
+- [x] 3. Work, logs and files, and the completeness check
   - Do: classify `projects`, `tasks`, `time_entries`, `attachments`, `uploads`, `activity_logs`,
     `audit_logs`, `data_exports`, `report_exports` and `object_deletions` per the appendix. Before
     declaring the `audit_logs` targets, search every writer again (`writeAudit` call sites, direct

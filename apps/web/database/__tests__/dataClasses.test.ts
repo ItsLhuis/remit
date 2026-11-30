@@ -1,5 +1,12 @@
 import { getTableColumns, getTableName, is } from "drizzle-orm"
-import { getTableConfig, PgEnumColumn, PgEnumObjectColumn, PgTable } from "drizzle-orm/pg-core"
+import {
+  getTableConfig,
+  PgEnumColumn,
+  PgEnumObjectColumn,
+  PgTable,
+  pgTable,
+  uuid
+} from "drizzle-orm/pg-core"
 
 import { describe, expect, test, vi } from "vitest"
 
@@ -263,6 +270,65 @@ function checkExportedColumns(
   )
 }
 
+function checkEveryTableDeclared(
+  registry: DataClassRegistry,
+  tables: readonly PgTable[]
+): string[] {
+  return tables
+    .map((table) => getTableName(table))
+    .filter((name) => !isDeclared(registry, name))
+    .map((name) => `${name}: not declared`)
+}
+
+function checkUploadsInheritFromReferencingColumn(registry: DataClassRegistry): string[] {
+  if (!isDeclared(registry, "uploads")) return ["uploads: not declared"]
+
+  return (["class", "subject"] as const).flatMap((field) => {
+    const link = registry.uploads[field]
+
+    return typeof link !== "string" && "fromReferencingColumn" in link
+      ? []
+      : [`uploads.${field}: not fromReferencingColumn`]
+  })
+}
+
+function checkUploadForeignKeys(registry: DataClassRegistry, tables: readonly PgTable[]): string[] {
+  return tables.flatMap((table) => {
+    const name = getTableName(table)
+
+    return listUploadForeignKeys(table).flatMap((property) => {
+      const at = `${name}.${property}`
+
+      if (!isDeclared(registry, name) || !Object.hasOwn(registry[name].columns, property)) {
+        return [`${at}: references uploads.id but is not declared`]
+      }
+
+      const tableClass = registry[name].class
+
+      return typeof tableClass !== "string" && "fromReferencingColumn" in tableClass
+        ? [`${at}: references uploads.id from a table classed by its referencing column`]
+        : []
+    })
+  })
+}
+
+function listUploadForeignKeys(table: PgTable): string[] {
+  const properties = new Map(
+    Object.entries(getTableColumns(table)).map(([property, column]) => [column.name, property])
+  )
+
+  return getTableConfig(table).foreignKeys.flatMap((foreignKey) => {
+    const reference = foreignKey.reference()
+    const [column] = reference.columns
+    const [foreignColumn] = reference.foreignColumns
+    const property = column ? properties.get(column.name) : undefined
+    const intoUploadsId =
+      getTableName(reference.foreignTable) === "uploads" && foreignColumn?.name === "id"
+
+    return reference.columns.length === 1 && property && intoUploadsId ? [property] : []
+  })
+}
+
 function findTable(tables: readonly PgTable[], name: string): PgTable | undefined {
   return tables.find((table) => getTableName(table) === name)
 }
@@ -444,12 +510,29 @@ describe("the data-class registry", () => {
     )
   })
 
+  test("declares every schema table", () => {
+    expect(checkEveryTableDeclared(dataClassRegistry, schemaTables)).toEqual([])
+  })
+
+  test("classes uploads and names their subject from the referencing column", () => {
+    expect(checkUploadsInheritFromReferencingColumn(dataClassRegistry)).toEqual([])
+  })
+
+  test("references uploads only from declared columns of tables that class themselves", () => {
+    expect(checkUploadForeignKeys(dataClassRegistry, schemaTables)).toEqual([])
+  })
+
   test.each(schema.dataExportScope.enumValues)(
     "exports no credential or secret column when the scope is %s",
     (scope) => {
       expect(checkExportedColumns(dataClassRegistry, getExportTables(scope))).toEqual([])
     }
   )
+})
+
+const undeclaredTable = pgTable("ghosts", {
+  id: uuid("id").primaryKey(),
+  uploadId: uuid("upload_id").references(() => schema.uploads.id)
 })
 
 describe("the registry checks", () => {
@@ -622,6 +705,46 @@ describe("the registry checks", () => {
     expect(checkExportedColumns(registry, getExportTables("instance"))).toEqual([
       "settings.businessName: exported but a credential",
       "tax_rates.name: exported but secret"
+    ])
+  })
+
+  test("report a schema table the registry leaves out", () => {
+    const tables = [...schemaTables, undeclaredTable]
+
+    expect(checkEveryTableDeclared(without("projects"), tables)).toEqual([
+      "projects: not declared",
+      "ghosts: not declared"
+    ])
+  })
+
+  test("report uploads classed or linked to a subject other than by the referencing column", () => {
+    const registry = withTable("uploads", { class: "operationalLog", subject: { kind: "none" } })
+
+    expect(checkUploadsInheritFromReferencingColumn(registry)).toEqual([
+      "uploads.class: not fromReferencingColumn",
+      "uploads.subject: not fromReferencingColumn"
+    ])
+    expect(checkUploadsInheritFromReferencingColumn(without("uploads"))).toEqual([
+      "uploads: not declared"
+    ])
+  })
+
+  test("report a foreign key into uploads from an undeclared column or a table classed by its referencing column", () => {
+    const { columns } = dataClassRegistry.expenses
+    const registry = withTable(
+      "attachments",
+      { class: { fromReferencingColumn: true } },
+      withTable("expenses", {
+        columns: Object.fromEntries(
+          Object.entries(columns).filter(([property]) => property !== "receiptUploadId")
+        )
+      })
+    )
+
+    expect(checkUploadForeignKeys(registry, [...schemaTables, undeclaredTable])).toEqual([
+      "attachments.uploadId: references uploads.id from a table classed by its referencing column",
+      "expenses.receiptUploadId: references uploads.id but is not declared",
+      "ghosts.uploadId: references uploads.id but is not declared"
     ])
   })
 })
