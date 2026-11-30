@@ -1,0 +1,210 @@
+# Data classification
+
+Every column of every table names what kind of record it is, how sensitive it is, whether it holds
+typed text and whose data it is. Contributors declare it at the schema change, and a test refuses a
+table or column that is not declared. Erasure, export, retention, AI exclusion and BI views are to
+read the registry; today only its test reads it.
+
+## Status
+
+verified
+
+## Requirements
+
+### Requirement: Every column declares a data class, a sensitivity, a free-text flag and a subject link
+
+The system SHALL declare, in `apps/web/database/dataClasses/`, every table exported by
+`@/database/schema` and every column of it, each column with a sensitivity and a free-text flag and
+with a class and a subject taken from its table or overridden on the column, and every link the
+declaration names SHALL resolve in the schema.
+
+#### Scenario: A column or a table is not declared
+
+- WHEN a schema table gains a column the registry does not name, or the schema gains a table the
+  registry does not declare
+- THEN the test fails and names the column or the table
+
+#### Scenario: The registry names what the schema lacks
+
+- WHEN a declaration names a column or a table the schema does not have
+- THEN the test fails and names it
+
+#### Scenario: An inherited class or subject does not resolve
+
+- WHEN a `fromParent` property in a table's class or subject is not a foreign key of the table, or
+  points at a table the registry does not declare
+- THEN the test fails
+
+#### Scenario: A subject path does not reach a root of its kind
+
+- WHEN a hop of a subject path is not a foreign key into a declared table, the path ends at a table
+  that is not a root of its kind, or a table that is not a root declares an empty path
+- THEN the test fails
+
+#### Scenario: A by-value, polymorphic or state rule names a missing column or value
+
+- WHEN a by-value subject, a polymorphic type or id column, or a state rule names a column the table
+  lacks, a by-value subject names no kind, a polymorphic target names a table the schema lacks, or
+  an enum value of a polymorphic type column or a state column is not mapped
+- THEN the test fails
+
+#### Scenario: An upload reference does not resolve
+
+- WHEN `uploads` does not take its class and subject from the referencing column, a foreign key into
+  `uploads.id` comes from an undeclared column or from a table that also takes its class from the
+  referencing column, a `storageKey` reference is not a text column carrying `storage: "file"`, or a
+  `blockUploadIds` reference is not a `jsonb` column
+- THEN the test fails
+
+Enforced by: `apps/web/database/__tests__/dataClasses.test.ts`
+
+### Requirement: A secret column is a credential
+
+The system SHALL class every column of sensitivity `secret` as `credential` in every state of its
+row.
+
+#### Scenario: A secret column with another class
+
+- WHEN a column is declared `secret` and its own class, its table's default class or the class of
+  any state of its table is not `credential`
+- THEN the test fails and names the column
+
+#### Scenario: A secret column whose class comes from another row
+
+- WHEN a column is declared `secret` in a table that takes its class from a parent row or from the
+  referencing column, and the column does not override its class with `credential`
+- THEN the test fails, because no row-free check can prove the inherited class is a credential
+
+Enforced by: `apps/web/database/__tests__/dataClasses.test.ts`
+
+### Requirement: An encrypted column is sensitive or secret
+
+The system SHALL declare every column built with `encryptedColumn()` with sensitivity `sensitive` or
+`secret`.
+
+#### Scenario: An encrypted column declared below sensitive
+
+- WHEN a column that `getEncryptedColumns()` returns is declared `normal` or `personal`
+- THEN the test fails and names the column
+
+#### Scenario: An encrypted column of a declared table is not declared
+
+- WHEN `getEncryptedColumns()` returns a column of a declared table that the declaration does not
+  name
+- THEN the test fails and names the column
+
+Enforced by: `apps/web/database/__tests__/dataClasses.test.ts`
+
+### Requirement: A credential or secret column never travels in an export
+
+The system SHALL include in a data export, for every export scope, no column classed `credential` in
+any state of its row and no column of sensitivity `secret`.
+
+#### Scenario: The export manifest includes a credential
+
+- WHEN `getExportTables` includes, for the `instance` or the `client` scope, a column whose class or
+  any state's class is `credential`
+- THEN the test fails and names the column
+
+#### Scenario: The export manifest includes a secret column
+
+- WHEN `getExportTables` includes, for either scope, a column declared `secret`
+- THEN the test fails and names the column
+
+Enforced by: `apps/web/database/__tests__/dataClasses.test.ts`
+
+## How it works
+
+`apps/web/database/dataClasses/types.ts` holds the vocabulary: the closed list of lifecycle classes,
+the four sensitivities, the subject link forms and the subject roots of each kind. Each schema file
+under `apps/web/database/schema/` has a module of the same base name, and
+`apps/web/database/dataClasses/index.ts` merges them into `dataClassRegistry`, keyed by SQL table
+name, with columns keyed by Drizzle property as the export manifest keys them. Each module
+`satisfies TableDeclaration<ColumnKey<typeof table>>`, so `pnpm typecheck` also rejects a missing or
+misspelt column. The modules import their tables as types only, so the registry loads without
+`apps/web/lib/config/env.ts`.
+
+A table declares a default class and subject, optionally a `states` rule that picks the class from
+an enum column, and every column. A column states `sensitivity` and `freeText` always, and `class`
+or `subject` only to override the table. A class or subject may come from another row: `fromParent`
+names the foreign keys of the parent rows, and `fromReferencingColumn`, which only `uploads` uses,
+takes them from the column that references the upload. An object-storage key carries
+`storage: "file"`; an upload referenced with no foreign key behind it carries `uploadReference`.
+
+A subject link follows a foreign-key path to a root (`party` or `principal`), names the kinds a
+value identifies (`byValue`), maps a type column to target tables (`polymorphic`), or says `none` or
+`indirect` (a JSON value that may name anyone).
+
+`apps/web/database/__tests__/dataClasses.test.ts` runs in the web `node` project, so `pnpm test`,
+`pnpm check` and `vitest related` reach it at every schema change. It stubs
+`apps/web/lib/config/env.ts` with the encryption key alone, the one value
+`apps/web/database/schema/helpers.ts` reads when the schema loads; reading any other key throws.
+Each check is a function of the registry, the schema tables, the encrypted-column list or the export
+tables, and a fixture in the same file proves each one fails. A column whose class comes from
+another row has no class a check can resolve without rows: the export check reads its sensitivity
+alone.
+
+The export manifest (`apps/web/features/dataExport/services/exportManifest.ts`) keeps its own
+allowlist; the export check is the only link between the two.
+
+## Decisions
+
+### D1: Lifecycle, sensitivity and free text are separate axes
+
+The class names a lifecycle, which erasure and retention need; the sensitivity (`normal`,
+`personal`, `sensitive`, `secret`) is what AI, BI and the export need; the free-text flag lists the
+columns that may mention anyone. `clients.name` and `clients.notes` share a class but not a
+sensitivity, and `settings.paymentIban` is sensitive under any class. Rejected: one list carrying
+both, which forces either a class per sensitivity or a sensitivity per class.
+
+### D2: A table default, and every column named
+
+Each table declares its default class and subject, and every column is still named, inheriting the
+default or overriding it, so a new column never inherits silently. Rejected: a full declaration on
+every column, which buries the few overrides; an implicit default for unnamed columns, which lets a
+new column land unclassified.
+
+### D3: Row-dependent classes resolve from the parent row
+
+`line_items` and `attachments` take class and subject from their parent row, `uploads` from the
+column that references the upload, and a document's state picks its class: a draft invoice or draft
+contract is `workRecord`, a draft proposal stays `quote`. File storage is a marker on the column,
+not a class. Rejected: a `file` class, which names a storage kind, not a lifecycle, since an invoice
+PDF and a receipt follow their documents.
+
+### D4: Subject links point at today's subject roots
+
+A subject, when a row has one, is a `party` or a `principal`, reached through a checked foreign-key
+path that ends at `clients`, `client_contacts` or `leads` for a party and at `users` for a
+principal. A value that no foreign key resolves to a person, such as a signer's or a recipient's
+email, is a `byValue` subject that names the kinds it may identify. Rejected: free-form subject
+descriptions, which no test can check.
+
+### D5: A TypeScript module beside the schema, tested in the unit project
+
+The registry is code beside the schema, typed against each table. Its test runs without a database,
+where contributors hit it at the schema change. Rejected: running beside the export manifest test in
+the integration project, which needs the test Postgres and which `pnpm test`, `pnpm check` and
+`vitest related` never run.
+
+## Known limits
+
+- Custom fields are not covered; `custom-fields` extends the registry.
+- Per-row resolution of `fromParent`, `fromReferencingColumn`, `states`, polymorphic and by-value
+  subjects belongs to the consumers, none of which exist yet.
+- GAP-12: A draft invoice or draft contract is `workRecord`, yet a draft invoice already claims its
+  number until `issuance-series`.
+- The Portuguese customer-facing quote is a fiscal document only once `legal-entities` gives the
+  registry an entity regime.
+- Subject roots are today's tables (`clients`, `client_contacts`, `leads`, `users`) until `parties`
+  re-points the paths.
+- `verifications` is `indirect`: Better Auth encodes the identifier per flow.
+- A name column never identifies a subject by value on its own (`email_logs.recipient_name`,
+  `contract_signatures.signer_name`); a consumer matches on the email column.
+- Nothing tests that the registry's upload references without a foreign key agree with
+  `readUploadReferences` in `apps/web/lib/storage/objectDeletions.ts`.
+- `audit_logs.target_entity_type` is text, so the test cannot prove the polymorphic target list
+  complete; a writer that passes a new value is caught only by review.
+- GAP-26: Sensitivity does not imply encryption: the test requires every encrypted column to be
+  `sensitive` or `secret`, not the reverse; `leads.notes` is `sensitive` and stored in plaintext.
+- GAP-88: Audit metadata carries file names and emails, against C12-3.

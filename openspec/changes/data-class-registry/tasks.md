@@ -168,7 +168,7 @@ Task 4 writes these into the spec's Known limits; none of them is code in this c
   - Verify: `pnpm exec vitest run apps/web/database/__tests__/dataClasses.test.ts`,
     `pnpm typecheck`, `pnpm lint`, `pnpm test`
 
-- [ ] 4. Spec, guidance and the audit metadata gap
+- [x] 4. Spec, guidance and the audit metadata gap
   - Do: write `openspec/specs/data-classification/spec.md` with the `write-spec` skill: the
     requirements "Every column declares a data class, a sensitivity, a free-text flag and a subject
     link", "A secret column is a credential", "An encrypted column is sensitive or secret" and "A

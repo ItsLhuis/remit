@@ -230,6 +230,10 @@ built-in layout (`apps/web/features/invoices/pdfRenderJob.ts`).
   `apps/web/features/dataExport/__tests__/manifest.integration.test.ts` fails when a new column is
   neither included nor excluded. Bearer tokens, provider secrets and the Better Auth tables are
   excluded; `clients.notes`, an encrypted column, travels in plaintext as the owner's own record.
+- Every column declares a data class, a sensitivity, a free-text flag and a subject link in the
+  registry under `apps/web/database/dataClasses/`. `apps/web/database/__tests__/dataClasses.test.ts`
+  fails when a table or column is not declared, and when the export manifest includes a credential
+  or a secret column (`openspec/specs/data-classification/spec.md`).
 
 ## Security model and roles
 

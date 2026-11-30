@@ -26,6 +26,14 @@
   `apps/web/database/schema/attachments.ts` does.
 - Do not add `tenantId` columns or row-level tenancy.
 
+## Data classes
+
+A schema change declares every new table and column in `apps/web/database/dataClasses/`, in the
+module named after its schema file: a data class, a sensitivity, a free-text flag and a subject
+link, as `openspec/specs/data-classification/spec.md` states.
+`apps/web/database/__tests__/dataClasses.test.ts` fails on a table or column the registry does not
+declare.
+
 ## Foreign keys
 
 Foreign key `onDelete` behavior follows the relationship semantics, not a single global default:
