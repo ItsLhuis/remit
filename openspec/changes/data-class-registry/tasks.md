@@ -136,7 +136,7 @@ Task 4 writes these into the spec's Known limits; none of them is code in this c
     case proving it; remove the group-label comments of `apps/web/database/dataClasses/settings.ts`.
     Same Verify as task 1.
 
-- [ ] 2. Parties, prospects and documents
+- [x] 2. Parties, prospects and documents
   - Do: classify `clients`, `client_contacts`, `leads`, `proposals`, `proposal_otps`, `contracts`,
     `contract_signatures`, `invoices`, `credit_notes`, `line_items`, `payments`, `expenses`,
     `recurring_invoices` and `email_logs` per the appendix, including the `states` rules on
@@ -368,8 +368,8 @@ the contact to the client's party).
 **contract_signatures** (10) — default `contractEvidence`, subject party via `contract_id` →
 `client_id`.
 
-- `id`, `contract_id`, `consent_text` (the text the signer agreed to, part of the signature
-  evidence), `signed_pdf_upload_id`, `signed_at`, `created_at` → inherit, `normal`.
+- `id`, `contract_id`, `signed_pdf_upload_id`, `signed_at`, `created_at` → inherit, `normal`.
+- `consent_text` → inherit, `personal` (A16: the consent sentence quotes `settings.business_name`).
 - `ip_address`, `user_agent` → inherit, `personal`.
 - `signer_name`, `signer_email` → subject kinds party by value `signer_name`, `signer_email` (A1),
   `personal`.

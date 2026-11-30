@@ -1,6 +1,20 @@
 import { apiTokensDataClasses } from "./apiTokens"
 import { authDataClasses } from "./auth"
+import { clientContactsDataClasses } from "./clientContacts"
+import { clientsDataClasses } from "./clients"
+import { contractsDataClasses } from "./contracts"
+import { contractSignaturesDataClasses } from "./contractSignatures"
+import { creditNotesDataClasses } from "./creditNotes"
+import { emailLogsDataClasses } from "./emailLogs"
+import { expensesDataClasses } from "./expenses"
+import { invoicesDataClasses } from "./invoices"
+import { leadsDataClasses } from "./leads"
+import { lineItemsDataClasses } from "./lineItems"
 import { organizationsDataClasses } from "./organizations"
+import { paymentsDataClasses } from "./payments"
+import { proposalOtpsDataClasses } from "./proposalOtps"
+import { proposalsDataClasses } from "./proposals"
+import { recurringInvoicesDataClasses } from "./recurringInvoices"
 import { settingsDataClasses } from "./settings"
 import { taxRatesDataClasses } from "./taxRates"
 import { templatesDataClasses } from "./templates"
@@ -15,7 +29,21 @@ export * from "./types"
 export const dataClassRegistry: DataClassRegistry = {
   ...apiTokensDataClasses,
   ...authDataClasses,
+  ...clientContactsDataClasses,
+  ...clientsDataClasses,
+  ...contractsDataClasses,
+  ...contractSignaturesDataClasses,
+  ...creditNotesDataClasses,
+  ...emailLogsDataClasses,
+  ...expensesDataClasses,
+  ...invoicesDataClasses,
+  ...leadsDataClasses,
+  ...lineItemsDataClasses,
   ...organizationsDataClasses,
+  ...paymentsDataClasses,
+  ...proposalOtpsDataClasses,
+  ...proposalsDataClasses,
+  ...recurringInvoicesDataClasses,
   ...settingsDataClasses,
   ...taxRatesDataClasses,
   ...templatesDataClasses,

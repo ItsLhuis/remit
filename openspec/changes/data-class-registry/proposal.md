@@ -252,6 +252,12 @@ task 2.
 - **A15.** The group-label comments of `apps/web/database/dataClasses/settings.ts` are removed;
   comments that explain a non-obvious choice stay (`.agents/rules/comments.md`).
 
+The owner accepted one amendment found while implementing task 2 (2026-11-30).
+
+- **A16.** `contract_signatures.consent_text` takes sensitivity `personal`: `getContractConsentText`
+  in `apps/web/features/contracts/publicQueries.ts` fills the issuer's `settings.business_name`,
+  which the registry declares `personal`.
+
 ## Gate 1
 
 approved
