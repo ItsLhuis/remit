@@ -34,6 +34,20 @@ link, as `openspec/specs/data-classification/spec.md` states.
 `apps/web/database/__tests__/dataClasses.test.ts` fails on a table or column the registry does not
 declare.
 
+- A column a person types outside a closed set declares `freeText: true`: a name, a category, a
+  note, a reason, or a JSON value that carries typed text (`audit_logs.metadata`). A person's or a
+  business's own identity fields (a name, an email, an address) stay `freeText: false`: they are
+  `personal` already.
+- A column is `personal` when it names or describes a person: identity and contact fields, typed
+  text on a document (its notes, a rejection reason, a payment reference), a file name or a storage
+  key built from one, and text filled in from a `personal` column. It is `sensitive` when it holds
+  notes kept about a person (`clients.notes`, `leads.notes`) or payment details, and every
+  `encryptedColumn()` is `sensitive` or `secret`.
+- A column that holds an object-storage key carries `storage: "file"`. A column that references an
+  upload without a foreign key into `uploads.id` also carries `uploadReference` (`storageKey`, or
+  `blockUploadIds` for a `jsonb` column of blocks), and only when `readUploadReferences` in
+  `apps/web/lib/storage/objectDeletions.ts` counts it.
+
 ## Foreign keys
 
 Foreign key `onDelete` behavior follows the relationship semantics, not a single global default:

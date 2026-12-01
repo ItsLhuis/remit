@@ -161,7 +161,9 @@ write succeeds and before revalidation/final return. Use the existing event and 
 that feature. Do not add broad event plumbing just to satisfy a generic pattern.
 
 Audit metadata uses shared request helpers. Required audit fields are `actorUserId`,
-`targetEntityType`, `targetEntityId`, `metadata`, `ipAddress`, and `userAgent`.
+`targetEntityType`, `targetEntityId`, `metadata`, `ipAddress`, and `userAgent`. A writer that passes
+a new `targetEntityType` adds it to the target map in `apps/web/database/dataClasses/auditLogs.ts`,
+with the table its id points at, or `null` when it names no row.
 
 ## Splitting `mutations.ts`
 

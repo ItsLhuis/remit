@@ -8,7 +8,7 @@ export const apiTokensDataClasses = {
     subject: { kind: "principal", path: ["createdByUserId"] },
     columns: {
       id: { sensitivity: "normal", freeText: false },
-      name: { sensitivity: "normal", freeText: false },
+      name: { sensitivity: "normal", freeText: true },
       tokenHash: { class: "credential", sensitivity: "secret", freeText: false },
       // Not secret: the list shows it so an owner can tell tokens apart.
       tokenPrefix: { class: "credential", sensitivity: "normal", freeText: false },

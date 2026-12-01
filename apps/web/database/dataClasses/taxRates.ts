@@ -8,7 +8,7 @@ export const taxRatesDataClasses = {
     subject: { kind: "none" },
     columns: {
       id: { sensitivity: "normal", freeText: false },
-      name: { sensitivity: "normal", freeText: false },
+      name: { sensitivity: "normal", freeText: true },
       percentage: { sensitivity: "normal", freeText: false },
       isDefault: { sensitivity: "normal", freeText: false },
       deletedAt: { sensitivity: "normal", freeText: false },

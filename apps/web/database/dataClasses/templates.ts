@@ -9,7 +9,7 @@ export const templatesDataClasses = {
     columns: {
       id: { sensitivity: "normal", freeText: false },
       type: { sensitivity: "normal", freeText: false },
-      name: { sensitivity: "normal", freeText: false },
+      name: { sensitivity: "normal", freeText: true },
       description: { sensitivity: "normal", freeText: true },
       subject: { sensitivity: "normal", freeText: true },
       // Image blocks carry an `uploadId` with no foreign key behind it, which

@@ -13,7 +13,7 @@ export const expensesDataClasses = {
       clientId: { sensitivity: "normal", freeText: false },
       amountCents: { sensitivity: "normal", freeText: false },
       currency: { sensitivity: "normal", freeText: false },
-      category: { sensitivity: "normal", freeText: false },
+      category: { sensitivity: "normal", freeText: true },
       description: { sensitivity: "normal", freeText: true },
       spentAt: { sensitivity: "normal", freeText: false },
       receiptUploadId: { sensitivity: "normal", freeText: false },

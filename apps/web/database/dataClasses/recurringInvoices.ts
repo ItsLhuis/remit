@@ -11,7 +11,7 @@ export const recurringInvoicesDataClasses = {
       clientId: { sensitivity: "normal", freeText: false },
       projectId: { sensitivity: "normal", freeText: false },
       templateId: { sensitivity: "normal", freeText: false },
-      name: { sensitivity: "normal", freeText: false },
+      name: { sensitivity: "normal", freeText: true },
       status: { sensitivity: "normal", freeText: false },
       cadence: { sensitivity: "normal", freeText: false },
       cadenceDay: { sensitivity: "normal", freeText: false },

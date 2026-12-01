@@ -9,7 +9,7 @@ export const projectsDataClasses = {
     columns: {
       id: { sensitivity: "normal", freeText: false },
       clientId: { sensitivity: "normal", freeText: false },
-      name: { sensitivity: "normal", freeText: false },
+      name: { sensitivity: "normal", freeText: true },
       description: { sensitivity: "normal", freeText: true },
       status: { sensitivity: "normal", freeText: false },
       currency: { sensitivity: "normal", freeText: false },

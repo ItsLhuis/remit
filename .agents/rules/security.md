@@ -54,7 +54,10 @@ the stage (`password` or `second_factor`) in its metadata. Regenerating recovery
 
 Required fields per entry: `actorUserId` (or `null` for pre-auth events), `targetEntityType`,
 `targetEntityId`, `metadata` (JSONB with relevant context), `ipAddress`, `userAgent`. The
-`audit_log` table is insert-only; no UPDATE or DELETE operations ever exist for it.
+`audit_log` table is insert-only; no UPDATE or DELETE operations ever exist for it. A writer that
+passes a new `targetEntityType` adds it to the target map in
+`apps/web/database/dataClasses/auditLogs.ts`, with the table its id points at, or `null` when it
+names no row.
 
 Actions and routes that write audit metadata must use shared request metadata helpers. Do not parse
 `x-forwarded-for` or `x-real-ip` inline.

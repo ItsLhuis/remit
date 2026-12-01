@@ -237,6 +237,16 @@ lower than the same kind of notes about a client.
 `storageKey` upload reference on the logo, which gives the upload a second referencing column that
 `readUploadReferences` does not count.
 
+### D11: Free text is what a person types outside a closed set
+
+A column a person types outside a closed set is free text, so a name or a category a person chooses
+is free text: `projects.name`, `recurring_invoices.name`, `templates.name`, `api_tokens.name`,
+`tax_rates.name`, `expenses.category`, `leads.source` and `client_contacts.role`, beside the notes,
+reasons, titles and descriptions. `audit_logs.metadata` and `activity_logs.message_args` are free
+text because some events copy typed text into them. A person's or a business's own identity fields
+are not: they are `personal` already. Rejected: flagging only long-form text such as notes, under
+which a project named after a person escapes the flag.
+
 ## Known limits
 
 - GAP-90: Custom fields are not covered; `custom-fields` extends the registry.
