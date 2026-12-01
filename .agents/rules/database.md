@@ -37,10 +37,10 @@ declare.
 - A column a person types outside a closed set declares `freeText: true`: a name, a category, a
   unit, a file name, a note, a reason, or a JSON value that carries typed text
   (`audit_logs.metadata`). A person's or a business's own identity fields (a name, an email, an
-  address) and the business's own payment details (`settings.paymentBankName`) stay
-  `freeText: false`: they are `personal` or `sensitive` already. A value with a technical format is
-  not free text: a document number prefix, the SMTP, S3 backup and Stripe publishable-key settings,
-  and `webhook_endpoints.url`.
+  address) and the business's own bank name (`settings.paymentBankName`) stay `freeText: false`:
+  they are `personal` or `sensitive` already. A value with a technical format is not free text: a
+  document number prefix, the SMTP, S3 backup and Stripe publishable-key settings, and
+  `webhook_endpoints.url`.
 - A column is `personal` when it names or describes a person: identity and contact fields, a note or
   a reason on a document or a payment, a payment reference, a file name or a storage key built from
   one, and text filled in from a `personal` column. It is `sensitive` when it holds notes kept about
