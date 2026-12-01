@@ -24,7 +24,7 @@ Shared for every task:
   verdict, that the consequence is R9's fallback 1: Ory Polis as a sidecar beside Better Auth (owner
   `owner`).
 
-- [ ] 1. Add the dependencies and the `auth_spike` harness
+- [x] 1. Add the dependencies and the `auth_spike` harness
   - Do: add to `apps/web` `devDependencies`, exact versions: `@better-auth/sso`,
     `@better-auth/scim`, `@better-auth/passkey`, `@better-auth/oauth-provider`, `@better-auth/mcp`,
     `@better-auth/cimd` at `1.7.25`; `msw`, `jose`, `samlify`, `@simplewebauthn/server` at the

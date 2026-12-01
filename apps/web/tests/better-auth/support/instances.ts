@@ -1,0 +1,155 @@
+import { randomBytes, randomUUID } from "node:crypto"
+
+import { betterAuth, type BetterAuthOptions, type BetterAuthPlugin } from "better-auth"
+import { drizzleAdapter } from "better-auth/adapters/drizzle"
+import { emailOTP, magicLink, organization, twoFactor } from "better-auth/plugins"
+import { defaultAc, ownerAc } from "better-auth/plugins/organization/access"
+
+import { database } from "@/tests/integration/database"
+
+import { buildSpikeTables } from "./spikeSchema"
+
+export const SPIKE_BASE_URL = "http://localhost:3000"
+export const PORTAL_BASE_PATH = "/api/portal-auth"
+export const PORTAL_COOKIE_PREFIX = "remit_portal"
+
+export type PortalMessage =
+  | {
+      kind: "email-otp"
+      email: string
+      otp: string
+      type: "sign-in" | "email-verification" | "forget-password" | "change-email"
+    }
+  | { kind: "magic-link"; email: string; url: string; token: string }
+
+// `options` is merged shallowly over the instance's own: a nested object such as `session` or
+// `advanced` passed here replaces the instance's one whole.
+export type SpikeInstanceOptions<Plugins extends BetterAuthPlugin[]> = {
+  secret?: string
+  plugins?: Plugins
+  options?: Omit<BetterAuthOptions, "database" | "plugins">
+}
+
+const limitedOrganizationRole = defaultAc.newRole({
+  organization: [],
+  member: [],
+  invitation: [],
+  team: [],
+  ac: ["read"]
+})
+
+// The workforce side as `apps/web/lib/auth/index.ts` configures it, without the parts that need the
+// application around it (email transport, audit plugins, Redis rate limiting).
+export function buildWorkforceAuth<const Plugins extends BetterAuthPlugin[] = []>(
+  extra: SpikeInstanceOptions<Plugins> = {}
+) {
+  const options = {
+    appName: "Remit",
+    secret: extra.secret ?? generateSecret(),
+    baseURL: SPIKE_BASE_URL,
+    basePath: "/api/auth",
+    advanced: { database: { generateId: () => randomUUID() } },
+    emailAndPassword: {
+      enabled: true,
+      autoSignIn: true,
+      minPasswordLength: 12,
+      maxPasswordLength: 128,
+      revokeSessionsOnPasswordReset: true
+    },
+    session: {
+      expiresIn: 60 * 60 * 24 * 30,
+      updateAge: 60 * 60 * 24,
+      cookieCache: { enabled: true, maxAge: 5 * 60 }
+    },
+    rateLimit: { enabled: false },
+    plugins: [
+      twoFactor({ issuer: "Remit" }),
+      organization({
+        creatorRole: "owner",
+        // Off for production's reason: ids come from `randomUUID`, so invitation ids are opaque.
+        requireEmailVerificationOnInvitation: false,
+        roles: {
+          owner: ownerAc,
+          accountant: limitedOrganizationRole,
+          assistant: limitedOrganizationRole
+        }
+      }),
+      ...(extra.plugins ?? [])
+    ],
+    ...extra.options
+  }
+  const tables = buildSpikeTables(options)
+  const auth = betterAuth({
+    ...options,
+    database: drizzleAdapter(database, { provider: "pg", schema: tables })
+  })
+
+  return { auth, tables }
+}
+
+// The external-contact side: its own base path, cookie prefix and `portal_` tables, signing in by
+// email OTP and magic link, with every message kept in `outbox` instead of sent.
+export function buildPortalAuth<const Plugins extends BetterAuthPlugin[] = []>(
+  extra: SpikeInstanceOptions<Plugins> = {}
+) {
+  const outbox: PortalMessage[] = []
+  const options = {
+    appName: "Remit",
+    secret: extra.secret ?? generateSecret(),
+    baseURL: SPIKE_BASE_URL,
+    basePath: PORTAL_BASE_PATH,
+    advanced: {
+      cookiePrefix: PORTAL_COOKIE_PREFIX,
+      database: { generateId: () => randomUUID() }
+    },
+    user: { modelName: portalModelName("user") },
+    session: { modelName: portalModelName("session") },
+    account: { modelName: portalModelName("account") },
+    verification: { modelName: portalModelName("verification") },
+    rateLimit: { enabled: false },
+    plugins: [
+      emailOTP({
+        sendVerificationOTP: async ({ email, otp, type }) => {
+          outbox.push({ kind: "email-otp", email, otp, type })
+        }
+      }),
+      magicLink({
+        sendMagicLink: ({ email, url, token }) => {
+          outbox.push({ kind: "magic-link", email, url, token })
+        }
+      }),
+      ...(extra.plugins ?? [])
+    ].map(withPortalModelNames),
+    ...extra.options
+  }
+  const tables = buildSpikeTables(options)
+  const auth = betterAuth({
+    ...options,
+    database: drizzleAdapter(database, { provider: "pg", schema: tables })
+  })
+
+  return { auth, tables, outbox }
+}
+
+function generateSecret(): string {
+  return randomBytes(32).toString("base64url")
+}
+
+function portalModelName(model: string): string {
+  return `portal_${model}`
+}
+
+// Renames every table a plugin declares, which is what each plugin's own `schema` option does one
+// model at a time; core models keep the name set on the instance options.
+function withPortalModelNames<Plugin extends BetterAuthPlugin>(plugin: Plugin): Plugin {
+  if (!plugin.schema) return plugin
+
+  const schema = Object.fromEntries(
+    Object.entries(plugin.schema).map(([model, table]) => [
+      model,
+      { ...table, modelName: portalModelName(model) }
+    ])
+  )
+
+  return { ...plugin, schema }
+}
