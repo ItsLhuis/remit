@@ -55,8 +55,8 @@ export const auditLogsDataClasses = {
       actorRole: { sensitivity: "normal", freeText: false },
       targetEntityType: { subject: targetSubject, sensitivity: "normal", freeText: false },
       targetEntityId: { subject: targetSubject, sensitivity: "normal", freeText: false },
-      // Personal: some events record a file name or an email address here, not only ids.
-      metadata: { subject: { kind: "indirect" }, sensitivity: "personal", freeText: false },
+      // Free text: some events record emails, names, file names and typed text, not only ids.
+      metadata: { subject: { kind: "indirect" }, sensitivity: "personal", freeText: true },
       ipAddress: { sensitivity: "personal", freeText: false },
       userAgent: { sensitivity: "personal", freeText: false },
       createdAt: { sensitivity: "normal", freeText: false }

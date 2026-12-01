@@ -274,6 +274,13 @@ The owner accepted one amendment from the task 2 review (2026-11-30).
   `apps/web/features/leads/schemas.ts` and `apps/web/features/clients/schemas.ts`), and a lead's
   referral source can name the person who referred it.
 
+The owner decided one amendment from the task 4 third review (2026-12-01).
+
+- **A18.** `audit_logs.metadata` is declared free text, keeping subject `indirect` and sensitivity
+  `personal`: events copy free text a person typed into it, the termination reason of
+  `contract.terminated` (`contracts.termination_reason`, itself free text) and the search filter of
+  `expense.exported` (A7).
+
 ## Gate 1
 
 approved

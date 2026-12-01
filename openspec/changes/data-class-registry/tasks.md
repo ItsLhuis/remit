@@ -93,7 +93,8 @@ Task 4 writes these into the spec's Known limits; none of them is code in this c
   complete (A6); a writer that passes a new value is caught only by review.
 - Sensitivity does not imply encryption: the test requires every encrypted column to be `sensitive`
   or `secret` (A8), not the reverse; `leads.notes` is `sensitive` and stored in plaintext (GAP-26).
-- Audit metadata carries file names and emails, against C12-3 (A7); task 4 registers the gap.
+- Audit metadata carries emails, names, file names and free text, against C12-3 (A7); task 4
+  registers the gap.
 
 ## Tasks
 
@@ -201,6 +202,13 @@ Task 4 writes these into the spec's Known limits; none of them is code in this c
     writer of `audit_logs`: add `proposal.accepted` and `proposal.rejected` (respondent email),
     `auth.password_reset.cli_issued` (email and name), `contract.terminated` (termination reason)
     and `expense.exported` (search filter). Same Verify as task 4.
+  - Follow-up (task 4 third review, A18), one commit with the task 4 `Change:` line: declare
+    `audit_logs.metadata` free text in `apps/web/database/dataClasses/auditLogs.ts`, with a comment
+    naming the emails, names, file names and typed text that events record there, and in this
+    appendix; record A18 in `proposal.md` after A17; word the audit metadata Known limit above as
+    emails, names, file names and free text. Verify:
+    `pnpm exec vitest run apps/web/database/__tests__/dataClasses.test.ts`, `pnpm typecheck`, plus
+    the task 4 Verify.
 
 ## Appendix: column assignments
 
@@ -525,7 +533,8 @@ invitation emails leave both null).
   `api_tokens`, `webhook_endpoint`: `webhook_endpoints`, and `instance`, `report`, `team_invitation`
   → `null` (no table); `normal`.
 - `ip_address`, `user_agent` → inherit, `personal`.
-- `metadata` → subject `indirect`, `personal` (A7; C12-3 wants ids only, see the gap of task 4).
+- `metadata` → subject `indirect`, `personal`, free text (A7, A18; C12-3 wants ids only, see the gap
+  of task 4).
 
 **data_exports** (15) — default `operationalLog`, subject principal via `requested_by_user_id`.
 
