@@ -2,8 +2,8 @@
 
 Every column of every table names what kind of record it is, how sensitive it is, whether it holds
 typed text and whose data it is. Contributors declare it at the schema change, and a test refuses a
-table or column that is not declared. Erasure, export, retention, AI exclusion and BI views are to
-read the registry; today only its test reads it.
+table or column that is not declared. Only its test reads the registry; erasure, export, retention,
+AI exclusion and BI views are its intended readers (`openspec/backlog.md`).
 
 ## Status
 
@@ -65,8 +65,8 @@ row.
 
 #### Scenario: A secret column with another class
 
-- WHEN a column is declared `secret` and its own class, its table's default class or the class of
-  any state of its table is not `credential`
+- WHEN a column is declared `secret` and a class it resolves to (its own class, or else its table's
+  default class and the class of each state of its table) is not `credential`
 - THEN the test fails and names the column
 
 #### Scenario: A secret column whose class comes from another row
@@ -102,8 +102,9 @@ any state of its row and no column of sensitivity `secret`.
 
 #### Scenario: The export manifest includes a credential
 
-- WHEN `getExportTables` includes, for the `instance` or the `client` scope, a column whose class or
-  any state's class is `credential`
+- WHEN `getExportTables` includes, for the `instance` or the `client` scope, a column that resolves
+  to `credential` (its own class, or else its table's default class or the class of any state of its
+  table)
 - THEN the test fails and names the column
 
 #### Scenario: The export manifest includes a secret column
@@ -117,7 +118,7 @@ Enforced by: `apps/web/database/__tests__/dataClasses.test.ts`
 
 `apps/web/database/dataClasses/types.ts` holds the vocabulary: the closed list of lifecycle classes,
 the four sensitivities, the subject link forms and the subject roots of each kind. Each schema file
-under `apps/web/database/schema/` has a module of the same base name, and
+that defines tables under `apps/web/database/schema/` has a module of the same base name, and
 `apps/web/database/dataClasses/index.ts` merges them into `dataClassRegistry`, keyed by SQL table
 name, with columns keyed by Drizzle property as the export manifest keys them. Each module
 `satisfies TableDeclaration<ColumnKey<typeof table>>`, so `pnpm typecheck` also rejects a missing or
@@ -133,7 +134,8 @@ takes them from the column that references the upload. An object-storage key car
 
 A subject link follows a foreign-key path to a root (`party` or `principal`), names the kinds a
 value identifies (`byValue`), maps a type column to target tables (`polymorphic`), or says `none` or
-`indirect` (a JSON value that may name anyone).
+`indirect` (a value, such as a JSON payload or Better Auth's encoded identifier, that may name
+anyone).
 
 `apps/web/database/__tests__/dataClasses.test.ts` runs in the web `node` project, so `pnpm test`,
 `pnpm check` and `vitest related` reach it at every schema change. It stubs
@@ -189,22 +191,22 @@ the integration project, which needs the test Postgres and which `pnpm test`, `p
 
 ## Known limits
 
-- Custom fields are not covered; `custom-fields` extends the registry.
-- Per-row resolution of `fromParent`, `fromReferencingColumn`, `states`, polymorphic and by-value
-  subjects belongs to the consumers, none of which exist yet.
+- GAP-90: Custom fields are not covered; `custom-fields` extends the registry.
+- GAP-91: Per-row resolution of `fromParent`, `fromReferencingColumn`, `states`, polymorphic and
+  by-value subjects belongs to the consumers, none of which exist yet.
 - GAP-12: A draft invoice or draft contract is `workRecord`, yet a draft invoice already claims its
   number until `issuance-series`.
-- The Portuguese customer-facing quote is a fiscal document only once `legal-entities` gives the
-  registry an entity regime.
-- Subject roots are today's tables (`clients`, `client_contacts`, `leads`, `users`) until `parties`
-  re-points the paths.
-- `verifications` is `indirect`: Better Auth encodes the identifier per flow.
-- A name column never identifies a subject by value on its own (`email_logs.recipient_name`,
+- GAP-92: The Portuguese customer-facing quote is a fiscal document only once `legal-entities` gives
+  the registry an entity regime.
+- GAP-93: Subject roots are today's tables (`clients`, `client_contacts`, `leads`, `users`) until
+  `parties` re-points the paths.
+- GAP-94: `verifications` is `indirect`: Better Auth encodes the identifier per flow.
+- GAP-95: A name column never identifies a subject by value on its own (`email_logs.recipient_name`,
   `contract_signatures.signer_name`); a consumer matches on the email column.
-- Nothing tests that the registry's upload references without a foreign key agree with
+- GAP-96: Nothing tests that the registry's upload references without a foreign key agree with
   `readUploadReferences` in `apps/web/lib/storage/objectDeletions.ts`.
-- `audit_logs.target_entity_type` is text, so the test cannot prove the polymorphic target list
-  complete; a writer that passes a new value is caught only by review.
+- GAP-97: `audit_logs.target_entity_type` is text, so the test cannot prove the polymorphic target
+  list complete; a writer that passes a new value is caught only by review.
 - GAP-26: Sensitivity does not imply encryption: the test requires every encrypted column to be
   `sensitive` or `secret`, not the reverse; `leads.notes` is `sensitive` and stored in plaintext.
 - GAP-88: Audit metadata carries file names and emails, against C12-3.

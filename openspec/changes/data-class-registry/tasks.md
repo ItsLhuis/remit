@@ -188,6 +188,14 @@ Task 4 writes these into the spec's Known limits; none of them is code in this c
   - Done when: the spec states what the registry and its test enforce, both gaps are registered, and
     both guidance files name the duty.
   - Verify: `pnpm exec vitest run --project repository`, `pnpm format:check`, `pnpm lint`
+  - Follow-up (task 4 review), one commit with the task 4 `Change:` line: word the secret-column and
+    export scenarios of the spec by the class a column resolves to (its own class, or else its
+    table's default class and each state's class); add `contract.signed` to GAP-88 and to A7; reword
+    GAP-89 to say only `remit:seed-demo` sets `proposals.view_count` and the dashboard flags an
+    unviewed proposal rather than showing a count; register the spec's unnumbered Known limits as
+    GAP-90 to GAP-97 and prefix each bullet with its id; state the spec intro in the present; limit
+    the one-module-per-schema-file claim to files that define tables; describe `indirect` as any
+    value that may name anyone. Same Verify as task 4.
 
 ## Appendix: column assignments
 

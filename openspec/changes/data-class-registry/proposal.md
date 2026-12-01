@@ -207,8 +207,9 @@ before any task is implemented.
   `leads.company`. Checked: the senders write the provider's error message into
   `email_logs.error_message`, which can quote the recipient address; a client export's filename and
   storage key carry the client's name. Audit metadata carries file names (`attachment.added`,
-  `attachment.removed`) and emails (failed sign-in, password reset request, team invitation events),
-  against C12-3; task 4 registers that as a gap owned by `audit-principal-shape`.
+  `attachment.removed`) and emails (failed sign-in, password reset request, team invitation events,
+  `contract.signed`), against C12-3; task 4 registers that as a gap owned by
+  `audit-principal-shape`.
 - **A8.** The test fails when a column returned by `getEncryptedColumns()` is neither `sensitive`
   nor `secret`. Checked: today these are `clients.notes`, `settings.payment_iban`, the six
   `settings` credentials and `webhook_endpoints.secret`, all `sensitive` or `secret` in the
