@@ -209,4 +209,4 @@ the integration project, which needs the test Postgres and which `pnpm test`, `p
   list complete; a writer that passes a new value is caught only by review.
 - GAP-26: Sensitivity does not imply encryption: the test requires every encrypted column to be
   `sensitive` or `secret`, not the reverse; `leads.notes` is `sensitive` and stored in plaintext.
-- GAP-88: Audit metadata carries file names and emails, against C12-3.
+- GAP-88: Audit metadata carries emails, names, file names and free text, against C12-3.

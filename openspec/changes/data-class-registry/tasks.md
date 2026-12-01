@@ -196,6 +196,11 @@ Task 4 writes these into the spec's Known limits; none of them is code in this c
     GAP-90 to GAP-97 and prefix each bullet with its id; state the spec intro in the present; limit
     the one-module-per-schema-file claim to files that define tables; describe `indirect` as any
     value that may name anyone. Same Verify as task 4.
+  - Follow-up (task 4 re-review), one commit with the task 4 `Change:` line: list in GAP-88, A7 and
+    the spec's GAP-88 bullet every audit event whose metadata carries a person's data, from every
+    writer of `audit_logs`: add `proposal.accepted` and `proposal.rejected` (respondent email),
+    `auth.password_reset.cli_issued` (email and name), `contract.terminated` (termination reason)
+    and `expense.exported` (search filter). Same Verify as task 4.
 
 ## Appendix: column assignments
 

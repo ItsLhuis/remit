@@ -207,9 +207,17 @@ before any task is implemented.
   `leads.company`. Checked: the senders write the provider's error message into
   `email_logs.error_message`, which can quote the recipient address; a client export's filename and
   storage key carry the client's name. Audit metadata carries file names (`attachment.added`,
-  `attachment.removed`) and emails (failed sign-in, password reset request, team invitation events,
-  `contract.signed`), against C12-3; task 4 registers that as a gap owned by
-  `audit-principal-shape`.
+  `attachment.removed`), emails (`auth.login.failed` at the password stage,
+  `auth.password_reset.email_requested`, `auth.password_reset.cli_issued`, `team.member.invited`,
+  `team.invitation.canceled`, `contract.signed`, `proposal.accepted`, `proposal.rejected`), a
+  person's name (`auth.password_reset.cli_issued`) and free text a person typed (the termination
+  reason of `contract.terminated`, the search filter of `expense.exported`), against C12-3; task 4
+  registers that as a gap owned by `audit-principal-shape`. Checked: every writer of `audit_logs`,
+  that is the `writeAudit` call sites and their wrappers, the direct inserts in
+  `apps/web/features/trash/purge.ts`, `apps/web/features/dataExport/systemWrites.ts` and
+  `apps/web/scripts/reset-password.ts`, `writeOperationalAudit` and the raw insert of
+  `apps/web/scripts/core/keyRotation/audit.ts`. No other metadata carries a person's data: MCP tool
+  calls record a search only as having been made, and report file names are a slug and a date.
 - **A8.** The test fails when a column returned by `getEncryptedColumns()` is neither `sensitive`
   nor `secret`. Checked: today these are `clients.notes`, `settings.payment_iban`, the six
   `settings` credentials and `webhook_endpoints.secret`, all `sensitive` or `secret` in the
