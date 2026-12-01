@@ -130,12 +130,13 @@ an enum column, and every column. A column states `sensitivity` and `freeText` a
 or `subject` only to override the table. A class or subject may come from another row: `fromParent`
 names the foreign keys of the parent rows, and `fromReferencingColumn`, which only `uploads` uses,
 takes them from the column that references the upload. An object-storage key carries
-`storage: "file"`; an upload referenced with no foreign key behind it carries `uploadReference`.
+`storage: "file"`; a column that is an upload's only reference, with no foreign key behind it,
+carries `uploadReference` (D10).
 
 A subject link follows a foreign-key path to a root (`party` or `principal`), names the kinds a
 value identifies (`byValue`), maps a type column to target tables (`polymorphic`), or says `none` or
 `indirect` (a value, such as a JSON payload or Better Auth's encoded identifier, that may name
-anyone). A `null` polymorphic target names no table, and a row of that type has no subject.
+anyone). A `null` polymorphic target names no table, and the link then identifies no subject.
 
 `apps/web/database/__tests__/dataClasses.test.ts` runs in the web `node` project, so `pnpm test`,
 `pnpm check` and `vitest related` reach it at every schema change. It stubs
@@ -193,7 +194,7 @@ the integration project, which needs the test Postgres and which `pnpm test`, `p
 
 The closed list is the R12-1 list without `file` (D3), plus `credential`, `configuration`,
 `principal`, `workRecord` and `quote`: bearer tokens and secrets, instance and integration settings,
-workforce users, billable work and proposals fit no R12-1 class. Recipient view tracking
+workforce users, billable work and draft proposals fit no R12-1 class. Recipient view tracking
 (`first_viewed_at`, `last_viewed_at` and `view_count` on invoices and proposals) is `operationalLog`
 with the document's subject, the recipient: it records the recipient's behaviour, not the document's
 content. Rejected: the R12-1 list as it stands, under which those columns had no class; `hr` for
@@ -202,13 +203,39 @@ time is not attendance.
 
 ### D7: Email logs are correspondence, and the reminder claim stays with the invoice
 
-`email_logs` is `correspondence`: each row is the evidence that a document, a reminder or an
-invitation was sent. `invoices.last_reminder_sent_at` inherits the invoice's class: `claimReminder`
-in `apps/web/features/invoices/jobs.ts` reads it only as the reminder job's once-a-day claim, so it
-is the business's own dunning state, and the evidence of each reminder is its `email_logs` row and
-its `invoice.reminder_sent` audit row. Rejected: `operationalLog` for `email_logs`, a lifecycle of
-months where the evidence that a document was sent is kept for years, and for
+`email_logs` is `correspondence`: each row records a send of a document, a reminder or an
+invitation, and its outcome. `invoices.last_reminder_sent_at` inherits the invoice's class:
+`claimReminder` in `apps/web/features/invoices/jobs.ts` reads it only as the reminder job's
+once-a-day claim, so it is the business's own dunning state, and each reminder is recorded by its
+`email_logs` row and its `invoice.reminder_sent` audit row. Rejected: `operationalLog` for
+`email_logs`, a lifecycle of months where the record of a document's send is kept for years, and for
 `invoices.last_reminder_sent_at`, which records no recipient behaviour.
+
+### D8: The instance's own business details are party master with no subject
+
+The `business_*` and `payment_*` columns of `settings` override the table's `configuration` class
+with `partyMaster` and keep its subject `none`: they are a business's master data, but the
+instance's own business is not a party row any foreign key could lead to. Rejected: a `party`
+subject, since no party row exists for the instance's own business until `legal-entities` and
+`parties` land.
+
+### D9: Lead notes are sensitive like client notes, document notes are personal
+
+`leads.notes` is `sensitive`, like `clients.notes`; the document notes (`invoices.notes`,
+`proposals.notes`, `payments.notes`) are `personal`, as the other typed text on those documents is
+(`proposals.rejection_reason`, `payments.reference`). Client notes are free text a freelancer keeps
+about a person, which the product names a sensitive class, and a lead's notes are the same notes
+kept before the lead becomes a client. Rejected: `personal` for `leads.notes`, which classes the
+same notes about a person lower before conversion than after.
+
+### D10: The organization logo is a file with no upload reference
+
+`organizations.logo` carries `storage: "file"` and no `uploadReference`:
+`apps/web/features/settings/business/mutations.ts` writes into it the storage key of the upload that
+`settings.business_logo_upload_id` already references by foreign key, and `readUploadReferences` in
+`apps/web/lib/storage/objectDeletions.ts` counts no upload reference for it. Rejected: a
+`storageKey` upload reference on the logo, which gives the upload a second referencing column that
+`readUploadReferences` does not count.
 
 ## Known limits
 
