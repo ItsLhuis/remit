@@ -130,8 +130,8 @@ an enum column, and every column. A column states `sensitivity` and `freeText` a
 or `subject` only to override the table. A class or subject may come from another row: `fromParent`
 names the foreign keys of the parent rows, and `fromReferencingColumn`, which only `uploads` uses,
 takes them from the column that references the upload. An object-storage key carries
-`storage: "file"`; a column that is an upload's only reference, with no foreign key behind it,
-carries `uploadReference` (D10).
+`storage: "file"`; a column that references an upload no foreign key references carries
+`uploadReference` (D10).
 
 A subject link follows a foreign-key path to a root (`party` or `principal`), names the kinds a
 value identifies (`byValue`), maps a type column to target tables (`polymorphic`), or says `none` or
@@ -213,20 +213,20 @@ once-a-day claim, so it is the business's own dunning state, and each reminder i
 
 ### D8: The instance's own business details are party master with no subject
 
-The `business_*` and `payment_*` columns of `settings` override the table's `configuration` class
-with `partyMaster` and keep its subject `none`: they are a business's master data, but the
-instance's own business is not a party row any foreign key could lead to. Rejected: a `party`
-subject, since no party row exists for the instance's own business until `legal-entities` and
-`parties` land.
+The `business_*` columns of `settings`, and its `payment_iban`, `payment_bank_name` and
+`payment_instructions`, override the table's `configuration` class with `partyMaster` and keep its
+subject `none`: they are a business's master data, but the instance's own business is not a party
+row any foreign key could lead to. Rejected: a `party` subject, since no party row exists for the
+instance's own business until `legal-entities` and `parties` land.
 
 ### D9: Lead notes are sensitive like client notes, document notes are personal
 
 `leads.notes` is `sensitive`, like `clients.notes`; the document notes (`invoices.notes`,
 `proposals.notes`, `payments.notes`) are `personal`, as the other typed text on those documents is
 (`proposals.rejection_reason`, `payments.reference`). Client notes are free text a freelancer keeps
-about a person, which the product names a sensitive class, and a lead's notes are the same notes
-kept before the lead becomes a client. Rejected: `personal` for `leads.notes`, which classes the
-same notes about a person lower before conversion than after.
+about a person, which the product names a sensitive class, and a lead's notes are the same kind of
+notes about a person, kept before any client exists. Rejected: `personal` for `leads.notes`, which
+classes notes about a prospect lower than the same kind of notes about a client.
 
 ### D10: The organization logo is a file with no upload reference
 
