@@ -30,7 +30,8 @@ export const activityLogsDataClasses = {
       entityId: { sensitivity: "normal", freeText: false },
       action: { sensitivity: "normal", freeText: false },
       messageKey: { sensitivity: "normal", freeText: false },
-      messageArgs: { subject: { kind: "indirect" }, sensitivity: "personal", freeText: false },
+      // Free text: some events copy typed text here, such as a contract title, not only names.
+      messageArgs: { subject: { kind: "indirect" }, sensitivity: "personal", freeText: true },
       readAt: { sensitivity: "normal", freeText: false },
       createdAt: { sensitivity: "normal", freeText: false }
     }

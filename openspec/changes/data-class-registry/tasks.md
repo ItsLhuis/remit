@@ -209,6 +209,12 @@ Task 4 writes these into the spec's Known limits; none of them is code in this c
     emails, names, file names and free text. Verify:
     `pnpm exec vitest run apps/web/database/__tests__/dataClasses.test.ts`, `pnpm typecheck`, plus
     the task 4 Verify.
+  - Follow-up (task 4 final review, A19), one commit with the task 4 `Change:` line: declare
+    `activity_logs.message_args` free text in `apps/web/database/dataClasses/activityLogs.ts`, with
+    a comment naming the contract title that `contract.signed` copies there, and in this appendix;
+    record A19 in `proposal.md` after A18. Verify:
+    `pnpm exec vitest run apps/web/database/__tests__/dataClasses.test.ts`, `pnpm typecheck`, plus
+    the task 4 Verify.
 
 ## Appendix: column assignments
 
@@ -517,7 +523,7 @@ invitation emails leave both null).
 
 - `id`, `entity_type`, `entity_id`, `action`, `message_key`, `read_at`, `created_at` → inherit,
   `normal`.
-- `message_args` → subject `indirect`, `personal`.
+- `message_args` → subject `indirect`, `personal`, free text (A19).
 
 **audit_logs** (10) — default `audit`, subject principal via `actor_user_id`.
 

@@ -281,6 +281,13 @@ The owner decided one amendment from the task 4 third review (2026-12-01).
   `contract.terminated` (`contracts.termination_reason`, itself free text) and the search filter of
   `expense.exported` (A7).
 
+The owner decided one amendment from the task 4 final review (2026-12-01).
+
+- **A19.** `activity_logs.message_args` is declared free text, keeping subject `indirect` and
+  sensitivity `personal`: `contract.signed` copies the contract title into it (`contracts.title`,
+  itself free text); the other events copy client, lead, project and retainer names, the expense
+  category, document numbers and figures, none of them free text.
+
 ## Gate 1
 
 approved
