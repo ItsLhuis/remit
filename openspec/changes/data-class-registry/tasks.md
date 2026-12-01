@@ -216,6 +216,38 @@ Task 4 writes these into the spec's Known limits; none of them is code in this c
     `pnpm exec vitest run apps/web/database/__tests__/dataClasses.test.ts`, `pnpm typecheck`, plus
     the task 4 Verify.
 
+- [ ] 5. Goal-backward review findings
+  - Do, in `openspec/specs/data-classification/spec.md` with the `write-spec` skill:
+    - add a Decision for decision 1: the class list extends R12-1 with `credential`,
+      `configuration`, `principal`, `workRecord` and `quote`, and recipient view tracking is
+      `operationalLog`; rejected: the R12-1 list as it stands, under which columns had no class;
+    - add a Decision for decision 6 and A2: `email_logs` is `correspondence`, and
+      `invoices.last_reminder_sent_at` stays with the invoice; rejected: `operationalLog`;
+    - state in How it works that a `null` polymorphic target names no table and such a row has no
+      subject;
+    - narrow the GAP-26 Known limit to `leads.notes`, and register the general limit (sensitivity
+      does not imply encryption: `settings.paymentBankName` and `settings.paymentInstructions` are
+      `sensitive` and stored in plaintext) under the next free gap id, owner `accepted`, with its
+      own Known limit bullet.
+
+    In `apps/web/database/__tests__/dataClasses.test.ts`, add a fixture that makes a column whose
+    class comes from another row (`line_items.description`) `secret`, and expect
+    `line_items.description: secret but not a credential`.
+
+    In `openspec/backlog.md`, register three gaps owned by `owner`, under the next free ids:
+    - the audit sections of `.agents/rules/actions.md` and `.agents/rules/security.md` do not say
+      that a writer passing a new `targetEntityType` adds it to the target map in
+      `apps/web/database/dataClasses/auditLogs.ts`;
+    - the "Data classes" section of `.agents/rules/database.md` does not name `storage: "file"` or
+      `uploadReference` for a new storage-key or upload-reference column;
+    - no rule states when a column is `personal` rather than `sensitive`, or free text.
+
+  - Done when: the spec carries both Decisions and the `null` target, every Known limit has a
+    registered gap whose text matches it, the new fixture fails its check, and the three convention
+    gaps are registered.
+  - Verify: `pnpm exec vitest run apps/web/database/__tests__/dataClasses.test.ts`,
+    `pnpm exec vitest run tests/docs`, `pnpm typecheck`, `pnpm format:check`, `pnpm lint`
+
 ## Appendix: column assignments
 
 Table and column names are SQL names. Each table names its default class and subject; each bullet
