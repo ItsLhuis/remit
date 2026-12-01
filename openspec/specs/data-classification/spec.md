@@ -241,11 +241,14 @@ lower than the same kind of notes about a client.
 
 A column a person types outside a closed set is free text, so a name or a category a person chooses
 is free text: `projects.name`, `recurring_invoices.name`, `templates.name`, `api_tokens.name`,
-`tax_rates.name`, `expenses.category`, `leads.source` and `client_contacts.role`, beside the notes,
-reasons, titles and descriptions. `audit_logs.metadata` and `activity_logs.message_args` are free
-text because some events copy typed text into them. A person's or a business's own identity fields
-are not: they are `personal` already. Rejected: flagging only long-form text such as notes, under
-which a project named after a person escapes the flag.
+`tax_rates.name`, `expenses.category`, `leads.source`, `client_contacts.role`, `line_items.unit` and
+`uploads.filename`, beside the notes, reasons, titles and descriptions. `audit_logs.metadata` and
+`activity_logs.message_args` are free text because some events copy typed text into them. A person's
+or a business's own identity fields, and the business's own payment details
+(`settings.payment_bank_name`), are not: they are `personal` or `sensitive` already. A value with a
+technical format is not free text either: the document number prefixes, the SMTP, S3 backup and
+Stripe publishable-key settings, and `webhook_endpoints.url`. Rejected: flagging only long-form text
+such as notes, under which a project named after a person escapes the flag.
 
 ## Known limits
 

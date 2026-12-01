@@ -14,7 +14,7 @@ export const lineItemsDataClasses = {
       taxRateId: { sensitivity: "normal", freeText: false },
       position: { sensitivity: "normal", freeText: false },
       description: { sensitivity: "normal", freeText: true },
-      unit: { sensitivity: "normal", freeText: false },
+      unit: { sensitivity: "normal", freeText: true },
       quantity: { sensitivity: "normal", freeText: false },
       unitPriceCents: { sensitivity: "normal", freeText: false },
       discountType: { sensitivity: "normal", freeText: false },

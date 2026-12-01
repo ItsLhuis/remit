@@ -9,7 +9,7 @@ export const uploadsDataClasses = {
     columns: {
       id: { sensitivity: "normal", freeText: false },
       // Personal: the name a file had on the uploader's disk often carries a person's name.
-      filename: { sensitivity: "personal", freeText: false },
+      filename: { sensitivity: "personal", freeText: true },
       path: { sensitivity: "normal", freeText: false, storage: "file" },
       bucket: { sensitivity: "normal", freeText: false },
       mimeType: { sensitivity: "normal", freeText: false },
