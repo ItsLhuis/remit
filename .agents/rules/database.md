@@ -38,15 +38,16 @@ declare.
   note, a reason, or a JSON value that carries typed text (`audit_logs.metadata`). A person's or a
   business's own identity fields (a name, an email, an address) stay `freeText: false`: they are
   `personal` already.
-- A column is `personal` when it names or describes a person: identity and contact fields, typed
-  text on a document (its notes, a rejection reason, a payment reference), a file name or a storage
-  key built from one, and text filled in from a `personal` column. It is `sensitive` when it holds
-  notes kept about a person (`clients.notes`, `leads.notes`) or payment details, and every
-  `encryptedColumn()` is `sensitive` or `secret`.
+- A column is `personal` when it names or describes a person: identity and contact fields, a note or
+  a reason on a document or a payment, a payment reference, a file name or a storage key built from
+  one, and text filled in from a `personal` column. It is `sensitive` when it holds notes kept about
+  a person (`clients.notes`, `leads.notes`) or the business's own bank and payment details in
+  `settings`, and every `encryptedColumn()` is `sensitive` or `secret`.
 - A column that holds an object-storage key carries `storage: "file"`. A column that references an
-  upload without a foreign key into `uploads.id` also carries `uploadReference` (`storageKey`, or
-  `blockUploadIds` for a `jsonb` column of blocks), and only when `readUploadReferences` in
-  `apps/web/lib/storage/objectDeletions.ts` counts it.
+  upload without a foreign key into `uploads.id` carries `uploadReference`, only when
+  `readUploadReferences` in `apps/web/lib/storage/objectDeletions.ts` counts it: `storageKey` on a
+  text column that also carries `storage: "file"`, or `blockUploadIds` on a `jsonb` column of
+  blocks.
 
 ## Foreign keys
 
