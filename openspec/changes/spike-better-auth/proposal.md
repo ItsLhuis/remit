@@ -52,12 +52,12 @@ Auth).
      with no real network; `client_credentials` works only within an administrator-set scope
      ceiling; the contact instance exposes none of these endpoints.
 - In: the six plugins and the test-only libraries the mock IdPs and the software authenticator need,
-  as `devDependencies` of `apps/web` (open question 2).
+  as `devDependencies` of `apps/web` (decision 2).
 - In: each failed or partial proof becomes a gap in `openspec/backlog.md`; a failure of proof 1 or 4
   names the Polis sidecar fallback as its consequence. GAP-31 closes if proof 7 passes.
 - Out: any UI, page, route handler or product feature; any change to `apps/web/lib/auth/index.ts` or
-  the production auth configuration; any Drizzle schema or migration (open question 1); the MFA
-  policy and its enforcement (`mfa-policy`); the role catalog and scoped assignments
+  the production auth configuration; any Drizzle schema or migration (decision 1); the MFA policy
+  and its enforcement (`mfa-policy`); the role catalog and scoped assignments
   (`authorization-catalog`); the client portal itself; conformance against real Entra, Okta or
   Google Workspace tenants; an upgrade beyond 1.7.25; replacing Remit's API tokens or the current
   `/api/mcp` authentication.
@@ -78,46 +78,43 @@ Auth).
   cookies, audit entries and rate limits; `pnpm test:integration` keeps truncating only the `public`
   schema.
 
-## Open questions
+## Decisions
 
-1. **Where do the spike's auth tables live?** The proofs need tables Remit does not have (SSO
-   providers, SCIM connections and sources, passkeys, OAuth clients and tokens, JWKS, CIMD cache,
-   the `portal_*` set, an `auth_method` session field).
-   - (a) A dedicated Postgres schema `auth_spike`, created when a suite starts and dropped when it
-     ends. The tables are derived at runtime from Better Auth's own table definitions for the exact
-     plugin options under test, and both instances use the Drizzle adapter that production uses. No
-     Drizzle schema file, no migration, and `public` is never touched. A snapshot of the derived
-     table and field list (pure-function output) fails the guard when an upgrade changes what a
-     plugin stores, which is the moment Remit would need a migration.
-   - (b) Add the tables to `apps/web/database/schema` with a generated migration now.
-   - (c) Better Auth's Kysely migrator on its own `pg` connection (adds the `pg` driver and tests a
-     different adapter than production).
-   - Recommended: (a). It proves the plugins on the production adapter without a one-way schema
-     change before the adopting changes (`mfa-policy`, `authorization-catalog`, the portal) decide
-     column names and data classes.
-2. **Which dependencies may the spike add?** Recommended: `devDependencies` of `apps/web` only:
-   `@better-auth/sso`, `@better-auth/scim`, `@better-auth/passkey`, `@better-auth/oauth-provider`,
-   `@better-auth/mcp` and `@better-auth/cimd` pinned exactly to `1.7.25` (they peer on
-   `better-auth ^1.7.25` and must move in lockstep with it); `msw` for the OIDC IdP on the wire (the
-   testing rule's HTTP mocking tool); `jose` to sign the mock IdP's tokens; `samlify` for the mock
-   SAML IdP; `@simplewebauthn/server` for the software authenticator's CBOR and COSE encoding;
-   `@peculiar/x509` to generate the SAML signing certificates at test time, so no key is committed.
-   All MIT. An adopting change moves a plugin to `dependencies`.
-3. **Which `auth_method` values does the stamp use?** Recommended: one text value per sign-in path,
-   `password`, `password_totp`, `password_backup_code`, `passkey`, `sso_oidc`, `sso_saml`,
-   `email_otp`, `magic_link`, from which RFC 8176 `amr` values can be derived later. The alternative
-   is to store an `amr` array directly (`["pwd", "otp"]`), which fits token claims but loses the SSO
-   protocol. The final vocabulary is fixed by `mfa-policy`; the spike proves the mechanism.
-4. **What happens to a proof that fails?** Recommended: the spike runs every proof regardless. A
-   failed or partial proof stays committed as `test.fails` with its gap id in the test name, so the
-   suite passes today and turns red when an upgrade fixes the behaviour; the evidence goes in the
-   task; a gap is opened; Better Auth is never patched or worked around inside the spike.
-5. **Where do the verdicts live once the change closes?** Recommended: the tests themselves, the
-   verdicts and evidence in this change's `tasks.md` (recoverable from git after the folder is
-   removed), the gaps in `openspec/backlog.md`, and one paragraph in
-   `docs/architecture/ARCHITECTURE.md` under Authentication naming the guard suite and the version
-   it guards. No capability spec, because no user-observable behaviour exists yet.
+Taken by the owner at Gate 1; each was the recommended answer.
+
+1. **Tables.** The spike's auth tables live in a dedicated Postgres schema `auth_spike`, created
+   when a suite starts and dropped when it ends. They are derived at runtime from Better Auth's own
+   table definitions for the plugin options under test, and both instances use the Drizzle adapter
+   production uses. No Drizzle schema file, no migration, and `public` is never touched. A snapshot
+   of the derived table and field list (pure-function output) fails the guard when an upgrade
+   changes what a plugin stores. Rejected: product tables with a generated migration now (a one-way
+   schema change before `mfa-policy`, `authorization-catalog` and the portal decide column names and
+   data classes); Better Auth's Kysely migrator on a `pg` connection (adds a driver and tests a
+   different adapter than production).
+2. **Dependencies.** `devDependencies` of `apps/web` only: `@better-auth/sso`, `@better-auth/scim`,
+   `@better-auth/passkey`, `@better-auth/oauth-provider`, `@better-auth/mcp` and `@better-auth/cimd`
+   pinned exactly to `1.7.25`, in lockstep with `better-auth`; `msw` for the OIDC IdP on the wire;
+   `jose` to sign the mock IdP's tokens; `samlify` for the mock SAML IdP; `@simplewebauthn/server`
+   for the software authenticator's CBOR and COSE encoding; `@peculiar/x509` to generate SAML
+   certificates at test time, so no key is committed. All MIT. An adopting change moves a plugin to
+   `dependencies`. Rejected: caret ranges (a later install could resolve a plugin ahead of
+   `better-auth`); hand-written mocks (more code, more room for mock bugs).
+3. **`auth_method` values.** One text value per sign-in path: `password`, `password_totp`,
+   `password_backup_code`, `passkey`, `sso_oidc`, `sso_saml`, `email_otp`, `magic_link`; RFC 8176
+   `amr` values can be derived from it. `mfa-policy` fixes the final vocabulary; the spike proves
+   the mechanism. Rejected: an `amr` array (loses the SSO protocol).
+4. **Failed proofs.** Every proof runs regardless. A failed or partial proof stays committed as
+   `test.fails` with its gap id in the test name, so the suite passes today and turns red when an
+   upgrade fixes the behaviour; the evidence goes in the task; a gap is opened; Better Auth is never
+   patched or worked around inside the spike. Rejected: stopping at the first failure; dropping the
+   failing test.
+5. **Where verdicts live.** The tests themselves; verdicts and evidence in this change's `tasks.md`
+   (recoverable from git once the folder is removed); gaps in `openspec/backlog.md`; one paragraph
+   under Authentication in `docs/architecture/ARCHITECTURE.md` naming the guard suite and the
+   version it guards. No capability spec, because no user-observable behaviour exists yet.
+
+## Open questions
 
 ## Gate 1
 
-pending
+approved
