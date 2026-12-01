@@ -135,7 +135,7 @@ takes them from the column that references the upload. An object-storage key car
 A subject link follows a foreign-key path to a root (`party` or `principal`), names the kinds a
 value identifies (`byValue`), maps a type column to target tables (`polymorphic`), or says `none` or
 `indirect` (a value, such as a JSON payload or Better Auth's encoded identifier, that may name
-anyone).
+anyone). A `null` polymorphic target names no table, and a row of that type has no subject.
 
 `apps/web/database/__tests__/dataClasses.test.ts` runs in the web `node` project, so `pnpm test`,
 `pnpm check` and `vitest related` reach it at every schema change. It stubs
@@ -189,6 +189,27 @@ where contributors hit it at the schema change. Rejected: running beside the exp
 the integration project, which needs the test Postgres and which `pnpm test`, `pnpm check` and
 `vitest related` never run.
 
+### D6: The class list extends R12-1 with the classes its columns lacked
+
+The closed list is the R12-1 list without `file` (D3), plus `credential`, `configuration`,
+`principal`, `workRecord` and `quote`: bearer tokens and secrets, instance and integration settings,
+workforce users, billable work and proposals fit no R12-1 class. Recipient view tracking
+(`first_viewed_at`, `last_viewed_at` and `view_count` on invoices and proposals) is `operationalLog`
+with the document's subject, the recipient: it records the recipient's behaviour, not the document's
+content. Rejected: the R12-1 list as it stands, under which those columns had no class; `hr` for
+workforce users and billable time, since a freelancer's own account is not an HR record and billable
+time is not attendance.
+
+### D7: Email logs are correspondence, and the reminder claim stays with the invoice
+
+`email_logs` is `correspondence`: each row is the evidence that a document, a reminder or an
+invitation was sent. `invoices.last_reminder_sent_at` inherits the invoice's class: `claimReminder`
+in `apps/web/features/invoices/jobs.ts` reads it only as the reminder job's once-a-day claim, so it
+is the business's own dunning state, and the evidence of each reminder is its `email_logs` row and
+its `invoice.reminder_sent` audit row. Rejected: `operationalLog` for `email_logs`, a lifecycle of
+months where the evidence that a document was sent is kept for years, and for
+`invoices.last_reminder_sent_at`, which records no recipient behaviour.
+
 ## Known limits
 
 - GAP-90: Custom fields are not covered; `custom-fields` extends the registry.
@@ -207,6 +228,8 @@ the integration project, which needs the test Postgres and which `pnpm test`, `p
   `readUploadReferences` in `apps/web/lib/storage/objectDeletions.ts`.
 - GAP-97: `audit_logs.target_entity_type` is text, so the test cannot prove the polymorphic target
   list complete; a writer that passes a new value is caught only by review.
-- GAP-26: Sensitivity does not imply encryption: the test requires every encrypted column to be
-  `sensitive` or `secret`, not the reverse; `leads.notes` is `sensitive` and stored in plaintext.
+- GAP-26: `leads.notes` is `sensitive` and stored in plaintext, while `clients.notes` is encrypted.
+- GAP-98: Sensitivity does not imply encryption: the test requires every encrypted column to be
+  `sensitive` or `secret`, not the reverse; `settings.paymentBankName` and
+  `settings.paymentInstructions` are `sensitive` and stored in plaintext.
 - GAP-88: Audit metadata carries emails, names, file names and free text, against C12-3.

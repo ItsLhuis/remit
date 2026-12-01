@@ -681,6 +681,14 @@ describe("the registry checks", () => {
     ])
   })
 
+  test("report a secret column whose class comes from another row", () => {
+    const registry = withColumn("line_items", "description", { sensitivity: "secret" })
+
+    expect(checkSecretsAreCredentials(registry)).toEqual([
+      "line_items.description: secret but not a credential"
+    ])
+  })
+
   test("report an encrypted column declared normal and one the registry does not name", () => {
     const registry = withColumn("settings", "paymentIban", { sensitivity: "normal" })
     const encrypted = [

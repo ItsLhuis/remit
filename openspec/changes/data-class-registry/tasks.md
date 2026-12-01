@@ -216,7 +216,7 @@ Task 4 writes these into the spec's Known limits; none of them is code in this c
     `pnpm exec vitest run apps/web/database/__tests__/dataClasses.test.ts`, `pnpm typecheck`, plus
     the task 4 Verify.
 
-- [ ] 5. Goal-backward review findings
+- [x] 5. Goal-backward review findings
   - Do, in `openspec/specs/data-classification/spec.md` with the `write-spec` skill:
     - add a Decision for decision 1: the class list extends R12-1 with `credential`,
       `configuration`, `principal`, `workRecord` and `quote`, and recipient view tracking is
