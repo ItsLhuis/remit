@@ -108,7 +108,9 @@ Shared for every task:
     role and `projection.reconcileUser` writes the grant into a test-owned grant table through the
     supplied transaction; removing the user from the group removes the grant; `active: false`
     reaches the callback and deletes the user's sessions; a request without the bearer is refused; a
-    throwing `reconcileUser` rolls the SCIM request back (no user, no grant).
+    throwing `reconcileUser` rolls the SCIM request back (no user, no grant). SCIM requires adapter
+    transactions, which production's Drizzle adapter does not enable: turn them on for this instance
+    only and record in the verdict that adopting SCIM needs them in production.
   - Done when: each behaviour has its own test and the verdict is recorded.
   - Verify:
     `pnpm --filter @remit/web exec vitest run --config vitest.integration.config.ts tests/better-auth/scimProjection.integration.test.ts`
@@ -128,13 +130,15 @@ Shared for every task:
 
 - [ ] 8. Proof 7: `oauth-provider`, `mcp` and `cimd` on the workforce instance only (GAP-31)
   - Do: `oauthMcpCimd.integration.test.ts` on the workforce instance with `jwt()`,
-    `oauthProvider()`, `mcp({ resource })` and `cimd({ fetchClientMetadataResource })` where the
-    transport is an in-process function serving a client metadata document: the RFC 9728
-    protected-resource metadata and the authorization server metadata are served; a CIMD client
-    completes authorization code with PKCE and receives an access token whose audience is the MCP
-    resource; a `client_credentials` request beyond the administrator-set scope ceiling is refused
-    and one within it succeeds; dynamic client registration is off by default; the portal instance
-    answers 404 for every one of these endpoints.
+    `mcp({ resource })` and `cimd({ fetchClientMetadataResource })`; in 1.7.25 `mcp()` builds its
+    own `oauthProvider()` and cannot be combined with a separate one, so the `client_credentials`
+    scope ceiling is configured through the options `mcp()` passes to it (if it cannot be, record
+    that as partial). The transport is an in-process function serving a client metadata document:
+    the RFC 9728 protected-resource metadata and the authorization server metadata are served; a
+    CIMD client completes authorization code with PKCE and receives an access token whose audience
+    is the MCP resource; a `client_credentials` request beyond the administrator-set scope ceiling
+    is refused and one within it succeeds; dynamic client registration is off by default; the portal
+    instance answers 404 for every one of these endpoints.
   - Done when: each behaviour has its own test and the verdict is recorded.
   - Verify:
     `pnpm --filter @remit/web exec vitest run --config vitest.integration.config.ts tests/better-auth/oauthMcpCimd.integration.test.ts`
