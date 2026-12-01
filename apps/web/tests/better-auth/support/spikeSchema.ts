@@ -44,9 +44,11 @@ type ConstrainableColumn<Builder> = {
 
 // Column types follow Better Auth's own Drizzle generator for Postgres
 // (`@better-auth/drizzle-adapter`'s `generateDrizzleSchema`), so the tables are the ones an adopting
-// change would generate, except that every id and every reference to one is `uuid`: the instances
-// generate ids with `randomUUID`, as `apps/web/lib/auth/index.ts` does. No column carries a database
-// default, because the adapter writes each field's `defaultValue` on create.
+// change would generate, with two exceptions. Every id and every reference to one is `uuid`: the
+// instances generate ids with `randomUUID`, as `apps/web/lib/auth/index.ts` does. Every date is
+// `timestamptz`, as `apps/web/database/schema/auth.ts` declares them, where the generator emits a
+// timestamp without time zone. No column carries a database default, because the adapter writes each
+// field's `defaultValue` on create.
 export function buildSpikeTables(options: BetterAuthOptions): SpikeTables {
   const authTables = getAuthTables(options)
   const resolvedSchema = getSchema(options)
