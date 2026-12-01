@@ -225,8 +225,8 @@ instance's own business until `legal-entities` and `parties` land.
 `proposals.notes`, `payments.notes`) are `personal`, as the other typed text on those documents is
 (`proposals.rejection_reason`, `payments.reference`). Client notes are free text a freelancer keeps
 about a person, which the product names a sensitive class, and a lead's notes are the same kind of
-notes about a person, kept before any client exists. Rejected: `personal` for `leads.notes`, which
-classes notes about a prospect lower than the same kind of notes about a client.
+notes about a person. Rejected: `personal` for `leads.notes`, which classes notes about a prospect
+lower than the same kind of notes about a client.
 
 ### D10: The organization logo is a file with no upload reference
 

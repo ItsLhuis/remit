@@ -249,13 +249,21 @@ Task 4 writes these into the spec's Known limits; none of them is code in this c
     `pnpm exec vitest run tests/docs`, `pnpm typecheck`, `pnpm format:check`, `pnpm lint`
   - Follow-up (task 5 review), one commit with the task 5 `Change:` line: say in How it works that a
     `null` polymorphic target identifies no subject through the link, and that a column carries
-    `uploadReference` only when it references an upload no foreign key references; add Decisions D8
-    (the instance's own business details are party master with no subject, decision 6), D9
-    (`leads.notes` is `sensitive` like `clients.notes`, document notes are `personal`, decision 10)
-    and D10 (`organizations.logo` carries `storage: "file"` and no upload reference, decision 12 and
-    A13); name draft proposals, not proposals, in D6; say in D7 that an `email_logs` row records a
-    send and its outcome. Same Verify as task 5. A second follow-up commit corrects D8, D9 and the
-    `uploadReference` sentence.
+    `uploadReference` only when it is an upload's only reference with no foreign key behind it; add
+    Decisions D8 (the instance's own business details are party master with no subject, decision 6),
+    D9 (`leads.notes` is `sensitive` like `clients.notes`, document notes are `personal`,
+    decision 10) and D10 (`organizations.logo` carries `storage: "file"` and no upload reference,
+    decision 12 and A13); name draft proposals, not proposals, in D6; say in D7 that an `email_logs`
+    row records a send and its outcome. Same Verify as task 5.
+  - Follow-up (task 5 re-review), one commit with the task 5 `Change:` line: say in How it works
+    that a column carries `uploadReference` when it references an upload no foreign key references,
+    since template and contract blocks share upload ids; name in D8 the `business_*` columns and
+    `payment_iban`, `payment_bank_name` and `payment_instructions`, not every `payment_*` column;
+    drop from D9 the claim that a lead's notes pass to the client on conversion. Same Verify as
+    task 5.
+  - Follow-up (task 5 third review, owner decision), one commit with the task 5 `Change:` line: drop
+    from D9 the claim that a lead's notes are kept before any client exists, since a converted lead
+    stays editable; give the re-review its own bullet. Same Verify as task 5.
 
 ## Appendix: column assignments
 
