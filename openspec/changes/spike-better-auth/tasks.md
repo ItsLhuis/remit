@@ -46,7 +46,7 @@ Shared for every task:
   - Verify:
     `pnpm --filter @remit/web exec vitest run --config vitest.integration.config.ts tests/better-auth/spikeSchema.integration.test.ts`
 
-- [ ] 2. Proof 1: two-instance isolation
+- [x] 2. Proof 1: two-instance isolation
   - Do: `twoInstanceIsolation.integration.test.ts`. The portal instance adds `twoFactor` and
     `passkey` as optional factors. Prove: email OTP sign-in and magic-link sign-in on the portal
     create rows only in `portal_*` tables; a workforce sign-up creates rows only in the workforce
@@ -59,7 +59,45 @@ Shared for every task:
   - Done when: each isolation property has its own test and the verdict is recorded.
   - Verify:
     `pnpm --filter @remit/web exec vitest run --config vitest.integration.config.ts tests/better-auth/twoInstanceIsolation.integration.test.ts`
-  - Verdict:
+  - Verdict: partial. Every isolation property holds except one 404: Better Auth keeps its core
+    email and password routes on the portal and refuses them with 400 (GAP-99). Consequence of the
+    failed assertion: R9's fallback 1, Ory Polis as a sidecar beside Better Auth (owner `owner`).
+    Evidence, `twoInstanceIsolation.integration.test.ts` (the portal adds
+    `twoFactor({ allowPasswordless: true })` and `passkey`):
+    - "email OTP sign-in writes only portal tables when a contact signs in" and "magic-link sign-in
+      writes only portal tables when a contact follows the link": `portal_user` and `portal_session`
+      gain rows, no workforce table does; the magic link yields a portal session.
+    - "workforce sign-up writes only workforce tables when a user registers with a password":
+      `user`, `account` and `session` gain rows, no `portal_*` table does.
+    - "a portal session cookie resolves to no workforce session when the instances have distinct
+      secrets / one shared secret" and the workforce-to-portal pair: the cookies are sent as issued
+      and renamed into the receiver's prefix; the receiver returns no session, while the issuing
+      instance resolves the same cookies. A mutation check (receiver reading the issuer's tables
+      with the shared secret) made the assertion fail, so the refusal under a shared secret comes
+      from the separate tables, under distinct secrets from the signature.
+    - "one email address is two unrelated users when it signs up on both instances": `user` and
+      `portal_user` each hold one row for the address, with different ids.
+    - "organization endpoints answer 404 when called under the portal base path":
+      `/api/portal-auth/organization/create` is 404, the workforce route is not.
+    - "email and password sign-up is refused and writes nothing when called under the portal base
+      path": the portal answers a non-2xx and no table gains a row.
+    - `test.fails` "GAP-99: email and password sign-up answers 404 when called under the portal base
+      path": observed 400 `EMAIL_PASSWORD_SIGN_UP_DISABLED` (`/sign-in/email` likewise 400
+      `EMAIL_PASSWORD_DISABLED`). Outside the suite, `disabledPaths: ["/sign-up/email"]` made it
+      404; not applied, per decision 4.
+    - "portal-only endpoints answer 404 when called under the workforce base path":
+      `/api/auth/email-otp/send-verification-otp` and `/api/auth/sign-in/magic-link` are 404, both
+      answer under `/api/portal-auth`.
+    - "session cookies carry the remit_portal prefix only when the portal issues them": every portal
+      cookie starts `remit_portal.`, no workforce cookie contains it.
+    - "TOTP enrolment completes on the portal when the contact has no password": enable and verify
+      leave one verified `portal_twoFactor` row and `twoFactorEnabled` on the `portal_user`; the
+      workforce `twoFactor` table stays empty.
+    - Not guarded, observed outside the suite: with a shared secret and `session.cookieCache` on the
+      portal, a workforce `session_token` and `session_data` pair renamed to `remit_portal.*`
+      resolved to the workforce user on the portal, because the cached session is trusted on its
+      HMAC alone. The proof holds as built because the portal does not cache sessions in a cookie;
+      distinct secrets close it.
 
 - [ ] 3. Proof 5: passkeys with user verification required
   - Do: `support/softwareAuthenticator.ts`: an ES256 software authenticator that answers
