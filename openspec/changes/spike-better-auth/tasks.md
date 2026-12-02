@@ -18,11 +18,11 @@ Shared for every task:
   committed.
 - Every proof task fills its `Verdict:` line in the same commit: `passed`, `failed` or `partial`,
   then the evidence (test names and what each asserts, and for a failure the observed behaviour). A
-  failed or partial assertion stays as `test.fails` with the gap id in its name, a new gap (`GAP-99`
-  onwards) is added to the `openspec/backlog.md` Gaps table with an owner, and Better Auth is never
-  patched or worked around (decision 4). A failure of proof 1 or proof 4 writes, in its gap and its
-  verdict, that the consequence is R9's fallback 1: Ory Polis as a sidecar beside Better Auth (owner
-  `owner`).
+  failed or partial assertion stays as `test.fails` with the gap id in its name, a new gap
+  (`GAP-103` onwards; ids already used in `git log` are never reused) is added to the
+  `openspec/backlog.md` Gaps table with an owner, and Better Auth is never patched or worked around
+  (decision 4). A failure of proof 1 or proof 4 writes, in its gap and its verdict, that the
+  consequence is R9's fallback 1: Ory Polis as a sidecar beside Better Auth (owner `owner`).
 
 - [x] 1. Add the dependencies and the `auth_spike` harness
   - Do: add to `apps/web` `devDependencies`, exact versions: `@better-auth/sso`,
@@ -61,7 +61,7 @@ Shared for every task:
     `pnpm --filter @remit/web exec vitest run --config vitest.integration.config.ts tests/better-auth/twoInstanceIsolation.integration.test.ts`
   - Verdict: passed. Tables, sessions and cookies stay apart, and every workforce-only route answers
     404 on the portal: the portal lists its email and password routes in `disabledPaths`
-    (`support/instances.ts`). Two Better Auth instances must not share a secret (GAP-100). Evidence,
+    (`support/instances.ts`). Two Better Auth instances must not share a secret (GAP-102). Evidence,
     `twoInstanceIsolation.integration.test.ts` (the portal adds
     `twoFactor({ allowPasswordless: true })` and `passkey`):
     - "email OTP sign-in writes only portal tables when a contact signs in" and "magic-link sign-in
@@ -97,7 +97,7 @@ Shared for every task:
     - "TOTP enrolment completes on the portal when the contact has no password": enable and verify
       leave one verified `portal_twoFactor` row and `twoFactorEnabled` on the `portal_user`; the
       workforce `twoFactor` table stays empty.
-    - The secret rule (GAP-100, owner `portal-accounts`): a cached session is trusted on its
+    - The secret rule (GAP-102, owner `portal-accounts`): a cached session is trusted on its
       signature alone. "a workforce session crosses into the portal when both instances share a
       secret and cache sessions in cookies" and "a portal session crosses into the workforce
       instance when both instances share a secret and cache sessions in cookies" record the hazard

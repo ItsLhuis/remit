@@ -242,7 +242,7 @@ describe("two Better Auth instances in one process", () => {
   )
 
   // A cached session is trusted on its signature alone, so two instances that share a secret accept
-  // each other's: each instance needs its own secret (GAP-100 in `openspec/backlog.md`).
+  // each other's: each instance needs its own secret (GAP-102 in `openspec/backlog.md`).
   test("a workforce session crosses into the portal when both instances share a secret and cache sessions in cookies", async () => {
     const { workforce, portal } = buildInstances({
       secrets: shareOneSecret(),
