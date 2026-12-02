@@ -12,6 +12,8 @@ import { buildSpikeTables } from "./spikeSchema"
 export const SPIKE_BASE_URL = "http://localhost:3000"
 export const PORTAL_BASE_PATH = "/api/portal-auth"
 export const PORTAL_COOKIE_PREFIX = "remit_portal"
+// The session cookie cache `apps/web/lib/auth/index.ts` runs the workforce with.
+export const SESSION_COOKIE_CACHE = { enabled: true, maxAge: 5 * 60 }
 
 export type PortalMessage =
   | {
@@ -39,10 +41,12 @@ const limitedOrganizationRole = defaultAc.newRole({
 })
 
 // The portal has no passwords, yet Better Auth mounts its core email and password routes on every
-// instance (answering 400 with `emailAndPassword` off) and `emailOTP` serves a password reset that
-// creates a credential account, so each answers 404 instead. `/reset-password/:token` cannot be
-// listed, since the check matches exact paths; it only reads tokens `/request-password-reset`
-// writes. The check runs in the HTTP handler, so an `auth.api` call still reaches these routes.
+// instance and only sign-up and sign-in check `emailAndPassword.enabled`; the others stay live, and
+// `emailOTP` serves a password reset that creates a credential account, so each answers 404
+// instead. `/reset-password/:token` cannot be listed, since the check matches exact paths; it only
+// reads tokens `/request-password-reset` writes. The check runs in the HTTP handler only, so an
+// `auth.api` call still reaches these routes: `auth.api.requestPasswordResetEmailOTP` followed by
+// `auth.api.resetPasswordEmailOTP` gives a contact a credential account.
 const PORTAL_DISABLED_PATHS = [
   "/sign-up/email",
   "/sign-in/email",
@@ -76,7 +80,7 @@ export function buildWorkforceAuth<const Plugins extends BetterAuthPlugin[] = []
     session: {
       expiresIn: 60 * 60 * 24 * 30,
       updateAge: 60 * 60 * 24,
-      cookieCache: { enabled: true, maxAge: 5 * 60 }
+      cookieCache: SESSION_COOKIE_CACHE
     },
     rateLimit: { enabled: false },
     plugins: [

@@ -87,8 +87,10 @@ Shared for every task:
       answered 400 (401 for `/verify-password`, 200 for the two `emailOTP` reset requests; its reset
       creates a credential account). `/reset-password/:token` cannot be listed (exact-path match)
       and reads only tokens `/request-password-reset` writes; `/set-password` is server-only.
-      Caveat: Better Auth checks `disabledPaths` in its HTTP handler only, so a server-side
-      `auth.api.signUpEmail` call on the portal still reaches the 400 path.
+      Caveat: Better Auth checks `disabledPaths` in its HTTP handler only, so server-side `auth.api`
+      calls on the portal bypass it: `auth.api.signUpEmail` still reaches the 400 path, and
+      `auth.api.requestPasswordResetEmailOTP` followed by `auth.api.resetPasswordEmailOTP` still
+      creates a credential account for a portal user, a fact `portal-accounts` must know.
     - "portal-only endpoints answer 404 when called under the workforce base path":
       `/api/auth/email-otp/send-verification-otp` and `/api/auth/sign-in/magic-link` are 404, both
       answer under `/api/portal-auth`.

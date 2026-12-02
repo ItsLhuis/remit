@@ -17,6 +17,7 @@ import {
   buildWorkforceAuth,
   PORTAL_BASE_PATH,
   PORTAL_COOKIE_PREFIX,
+  SESSION_COOKIE_CACHE,
   SPIKE_BASE_URL
 } from "./support/instances"
 import { createSpikeSchema, dropSpikeSchema, type SpikeTables } from "./support/spikeSchema"
@@ -26,8 +27,6 @@ const WORKFORCE_BASE_PATH = "/api/auth"
 const WORKFORCE_COOKIE_PREFIX = "better-auth"
 const PASSWORD = "Correct-Horse-Battery-1"
 const SIGN_UP_BODY = { email: "staff@example.test", password: PASSWORD, name: "Staff" }
-// The cookie cache the workforce instance runs with, as production does.
-const SESSION_COOKIE_CACHE = { enabled: true, maxAge: 5 * 60 }
 
 const secretCases = [
   { label: "distinct secrets", secrets: () => ({}) },
