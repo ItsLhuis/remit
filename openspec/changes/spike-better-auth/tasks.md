@@ -157,7 +157,7 @@ Shared for every task:
       (registration 400); dropping `authenticatorSelection` turned the options pair and both refusal
       pairs red.
 
-- [ ] 4. Proof 2: OIDC SSO against a mock IdP
+- [x] 4. Proof 2: OIDC SSO against a mock IdP
   - Do: `support/mockOidcIdp.ts`: an MSW handler set for discovery, JWKS, authorize and token
     endpoints, signing ID tokens with a `jose` key generated per run, with a groups claim.
     `oidcSso.integration.test.ts` on the workforce instance with `sso()` and the organization
@@ -169,7 +169,65 @@ Shared for every task:
   - Done when: each behaviour has its own test and the verdict is recorded.
   - Verify:
     `pnpm --filter @remit/web exec vitest run --config vitest.integration.config.ts tests/better-auth/oidcSso.integration.test.ts`
-  - Verdict:
+  - Verdict: passed. An instance-level provider signs a user in by authorization code with state and
+    PKCE, the ID token's signature and audience are checked, and a Remit `provisionUser` maps the
+    groups claim to a role. The plugin verifies the ID token against the provider's JWKS with
+    `audience: config.clientId` and `issuer: provider.issuer` (`@better-auth/sso` 1.7.25
+    `dist/index.mjs` lines 3881 to 3889, through `validateOIDCIdToken` at line 567 and
+    `@better-auth/core`'s `verifyIdToken`) and sends the verifier only when the provider's
+    `oidcConfig.pkce` is set (lines 3697 and 3848; the register schema defaults it to `true`, line
+    1862). Evidence, `oidcSso.integration.test.ts` on the workforce instance with
+    `sso({ provisionUser })` and the organization plugin, against `support/mockOidcIdp.ts` (MSW
+    handlers on `https://idp.example.test` for discovery, JWKS, authorize and token,
+    `onUnhandledRequest: "error"`; an RS256 key pair generated per IdP; the token endpoint checks
+    the client secret, the redirect URI and the PKCE verifier; the ID token carries a `groups`
+    claim):
+    - "a provider registers for the whole instance from the IdP discovery document when an
+      administrator registers it": `auth.api.registerSSOProvider` with the owner's session and no
+      `organizationId` fetches the discovery document and stores one `ssoProvider` row with
+      `organizationId` null, the domain, `pkce: true` and the discovered authorization, token and
+      JWKS endpoints.
+    - "sign-in redirects to the IdP with a state and an S256 PKCE challenge when a user starts SSO":
+      `/sign-in/sso` returns the IdP's authorization URL with the client id, the redirect URI
+      `/api/auth/sso/callback/acme-oidc`, a 32-character `state`, `code_challenge_method=S256` and a
+      43-character `code_challenge`, and sets the signed state cookie.
+    - "the callback creates a user, a linked account and a session when the IdP returns a valid ID
+      token": the browser's visit to the mock's authorize endpoint returns a code, and the callback
+      driven through `auth.handler` with the sign-in's cookies answers 302 to the callback URL, sets
+      a session cookie that `getSession` resolves to the IdP user, and leaves one `user` row and one
+      `account` row with `providerId` `acme-oidc` and `accountId` the ID token's `sub`.
+    - "the token endpoint receives the PKCE verifier of the challenge when the callback exchanges
+      the code": the one token request carries a `code_verifier` whose S256 hash is the sign-in's
+      `code_challenge`.
+    - "provisionUser maps the IdP groups claim to a Remit role when a user signs in for the first
+      time": a test-owned `auth_spike.sso_role_grant` table gains exactly (the new user,
+      `accountant`) from the groups `acme-finance` and `acme-everyone`. The groups reach
+      `provisionUser`'s `userInfo` only because the provider is registered with
+      `mapping: { extraFields: { groups: "groups" } }`: without it `userInfo` holds only the id,
+      email, name, image and email-verified fields (line 3915).
+    - "an ID token signed by another key / issued for another audience is refused and creates no
+      session when the callback completes": the callback answers 302 with
+      `error=invalid_provider&error_description=token_not_verified`, sets no session cookie and
+      writes no user, account, session or grant. The key test signs with a key the JWKS does not
+      publish under the published key id; a temporary logger showed `JWSSignatureVerificationFailed`
+      for it and `JWTClaimValidationFailed` on `aud` for the audience test.
+    - Mutation checks: registering with `pkce: false` and no `extraFields`, with the mock signing
+      the two faulty tokens correctly, turned every test but the callback one red (no challenge, no
+      verifier, no grant, no refusal); calling the callback without the sign-in's cookies turned the
+      five tests that complete a sign-in red (`state_mismatch`); an empty `trustedOrigins` made
+      registration fail ("Untrusted OIDC discovery URL").
+    - For the change that adopts SSO, read in the source and not asserted: every IdP origin must be
+      in `trustedOrigins`, since discovery is refused from any other origin; registration requires
+      only a session (lines 3321 to 3323: any signed-in user may register up to `providersLimit`,
+      default 10, providers, and an organization owner or admin may bind one to an organization), so
+      R9-8's instance-level-only rule is Remit's to enforce, for example by listing the `/sso/*`
+      management routes in `disabledPaths` and registering from a role-checked server action;
+      `organizationProvisioning` adds a membership only for a provider bound to an organization
+      (line 186), so the role mapping is Remit's own callback; `provisionUser` runs only for a newly
+      registered user unless `provisionUserOnEveryLogin` is set (line 4015), after the account
+      transaction has created the session (line 3945), so a later group change at the IdP reaches
+      Remit only with that option, which `authorization-catalog` decides; the flow sends and checks
+      no `nonce`, the code being bound by state and PKCE.
 
 - [ ] 5. Proof 3: SAML SSO against a mock IdP
   - Do: `support/mockSamlIdp.ts`: a `samlify` identity provider with a signing key and certificate
