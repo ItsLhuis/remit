@@ -208,8 +208,9 @@ Shared for every task:
       `mapping: { extraFields: { groups: "groups" } }`: without it `userInfo` holds only the id,
       email, name, image and email-verified fields (line 3915).
     - "the callback is refused and creates no session when its state does not match the sign-in's
-      state cookie": two sign-ins are started and the second is authorized at the IdP; its callback
-      sent with the first sign-in's cookies answers 302 with `error=state_mismatch` (Better Auth's
+      state cookie": two sign-ins with different `state` parameters are started and the second is
+      authorized at the IdP; its callback sent with the first sign-in's cookies, which carry that
+      sign-in's state cookie, answers 302 with `error=state_mismatch` (Better Auth's
       `parseGenericState` compares the `state` query parameter with the signed state cookie), sets
       no session cookie, makes no token request and creates no user.
     - "an ID token signed by another key / issued for another audience is refused and creates no
@@ -226,9 +227,11 @@ Shared for every task:
       verifier, no grant, no refusal); calling the callback without the sign-in's cookies turned the
       five tests that complete a sign-in red (`state_mismatch`); an empty `trustedOrigins` made
       registration fail ("Untrusted OIDC discovery URL"); sending the second sign-in's own cookies
-      with its callback turned the state test red (the sign-in succeeds); pointing discovery's
-      `jwks_uri` at an unserved path left both refusal tests' `token_not_verified` assertions green
-      and turned them red only on the JWKS assertion.
+      with its callback turned the state test red (the sign-in succeeds); dropping the first
+      sign-in's state cookie still answers `state_mismatch` and turned the state test red only on
+      its state cookie assertion; pointing discovery's `jwks_uri` at an unserved path left both
+      refusal tests' `token_not_verified` assertions green and turned them red only on the JWKS
+      assertion.
     - For the change that adopts SSO, read in the source and not asserted: every IdP origin must be
       in `trustedOrigins`, since discovery is refused from any other origin; registration requires
       only a session (lines 3321 to 3323: any signed-in user may register up to `providersLimit`,
@@ -236,16 +239,24 @@ Shared for every task:
       or admin may bind one to an organization), and a provider without an organization belongs to
       the user who registered it, who alone may list, read, update and delete it (lines 2226 and
       2256 to 2257), so R9-8's instance-level rule is Remit's to enforce (GAP-103, owner
-      `authorization-catalog`): a `providersLimit` returning 0 for anyone but an administrator, or
-      the `/sso/*` management routes in `disabledPaths` behind a role-checked server action, and
-      never a provider with `pkce: false`; `organizationProvisioning` adds a membership only for a
-      provider bound to an organization (line 186), so the role mapping is Remit's own callback;
-      `provisionUser` runs only for a newly registered user unless `provisionUserOnEveryLogin` is
-      set (line 4015), after the account transaction has committed the user, account and session
-      (line 3945), so a throwing `provisionUser` leaves them committed with no role, and a later
-      group change at the IdP reaches Remit only with that option, both for `authorization-catalog`
-      to decide; the flow sends and checks no `nonce`, which is safe for this confidential code flow
-      while PKCE and state hold, the premise the state test and the PKCE verifier test guard.
+      `authorization-catalog`). A `providersLimit` returning 0 for anyone but an administrator stops
+      other users registering, but each provider stays manageable only by the administrator who
+      registered it, not by another administrator, and a server-side `auth.api` call meets the same
+      ownership check. `disabledPaths` matches exact paths (`better-auth` `dist/api/index.mjs` lines
+      169 to 171): a pattern such as `/sso/*` matches nothing, and `/sign-in/sso` and
+      `/sso/callback/:providerId` must stay open, so closing management to HTTP lists
+      `/sso/register`, `/sso/providers`, `/sso/get-provider`, `/sso/update-provider` and
+      `/sso/delete-provider`, plus `/sso/request-domain-verification` and `/sso/verify-domain` when
+      `domainVerification` is enabled (lines 4536 to 4539), with a role-checked server action in
+      their place. Never a provider with `pkce: false`. `organizationProvisioning` adds a membership
+      only for a provider bound to an organization (line 186), so the role mapping is Remit's own
+      callback; `provisionUser` runs only for a newly registered user unless
+      `provisionUserOnEveryLogin` is set (line 4015), after the account transaction has committed
+      the user, account and session (line 3945), so a throwing `provisionUser` leaves them committed
+      with no role, and a later group change at the IdP reaches Remit only with that option, both
+      for `authorization-catalog` to decide; the flow sends and checks no `nonce`, which is safe for
+      this confidential code flow while PKCE and state hold, the premise the state test and the PKCE
+      verifier test guard.
 
 - [ ] 5. Proof 3: SAML SSO against a mock IdP
   - Do: `support/mockSamlIdp.ts`: a `samlify` identity provider with a signing key and certificate

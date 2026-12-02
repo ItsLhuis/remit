@@ -101,7 +101,7 @@ function requireTable(tables: SpikeTables, model: string): PgTable {
 }
 
 // The registrant is a plain signed-up user with no organization or role: the plugin checks only for
-// a session, and a provider registered without an organization belongs to that user (GAP-103).
+// a session, and a provider registered without an organization belongs to that user.
 async function registerProvider(auth: SsoAuth, idp: MockOidcIdp): Promise<void> {
   const { headers } = await auth.api.signUpEmail({
     body: { ...REGISTRANT, name: "Remit Registrant" },
@@ -325,6 +325,10 @@ describe("OIDC single sign-on on the workforce instance", () => {
     )
     const redirect = new URL(callback.headers.get("location") ?? "")
 
+    expect(browserSignIn.cookies.get("cookie")).toContain(".state=")
+    expect(browserSignIn.authorizationUrl.searchParams.get("state")).not.toBe(
+      foreignSignIn.authorizationUrl.searchParams.get("state")
+    )
     expect(callback.status).toBe(302)
     expect(redirect.searchParams.get("error")).toBe("state_mismatch")
     expect(setsSessionCookie(callback)).toBe(false)
