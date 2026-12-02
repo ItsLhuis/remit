@@ -30,6 +30,7 @@ export type MockOidcIdp = {
   clientId: string
   clientSecret: string
   handlers: RequestHandler[]
+  jwksRequests: string[]
   tokenRequests: RecordedTokenRequest[]
 }
 
@@ -38,7 +39,6 @@ type PendingAuthorization = {
   redirectUri: string
   codeChallenge: string | null
   codeChallengeMethod: string | null
-  nonce: string | null
 }
 
 type ClientCredentials = {
@@ -48,8 +48,9 @@ type ClientCredentials = {
 
 // An OpenID Connect provider served on the wire through MSW: discovery, JWKS, an authorization
 // endpoint that signs in the directory user named by `login_hint` without a login page, and a token
-// endpoint that checks the client secret, the redirect URI and the PKCE verifier as a real IdP
-// would. Keys are generated per IdP, so none is ever committed.
+// endpoint that checks the client secret (HTTP Basic, the one method discovery advertises), the
+// redirect URI and the PKCE verifier as a real IdP would. Keys are generated per IdP, so none is
+// ever committed.
 export async function createMockOidcIdp({
   users,
   idTokenFault
@@ -69,6 +70,7 @@ export async function createMockOidcIdp({
     use: "sig"
   }
   const pendingAuthorizations = new Map<string, PendingAuthorization>()
+  const jwksRequests: string[] = []
   const tokenRequests: RecordedTokenRequest[] = []
   const endpoints = {
     discovery: `${issuer}/.well-known/openid-configuration`,
@@ -77,8 +79,7 @@ export async function createMockOidcIdp({
     jwks: `${issuer}/jwks`
   }
 
-  const signIdToken = (authorization: PendingAuthorization): Promise<string> => {
-    const { user, nonce } = authorization
+  const signIdToken = ({ user }: PendingAuthorization): Promise<string> => {
     const audience = idTokenFault === "foreign-audience" ? "another-client" : clientId
     const key: CryptoKey =
       idTokenFault === "foreign-key" ? foreignKey.privateKey : signingKey.privateKey
@@ -87,8 +88,7 @@ export async function createMockOidcIdp({
       email: user.email,
       email_verified: true,
       name: user.name,
-      groups: user.groups,
-      ...(nonce ? { nonce } : {})
+      groups: user.groups
     })
       .setProtectedHeader({ alg: SIGNING_ALGORITHM, kid: SIGNING_KEY_ID, typ: "JWT" })
       .setIssuer(issuer)
@@ -114,26 +114,24 @@ export async function createMockOidcIdp({
         scopes_supported: ["openid", "email", "profile", "offline_access"]
       })
     ),
-    http.get(endpoints.jwks, () => HttpResponse.json({ keys: [publicJwk] })),
+    http.get(endpoints.jwks, ({ request }) => {
+      jwksRequests.push(request.url)
+
+      return HttpResponse.json({ keys: [publicJwk] })
+    }),
     http.get(endpoints.authorization, ({ request }) => {
       const query = new URL(request.url).searchParams
       const redirectUri = query.get("redirect_uri")
+      const state = query.get("state")
+      const user = users.find((candidate) => candidate.email === query.get("login_hint"))
 
-      if (query.get("client_id") !== clientId || !redirectUri) {
+      if (query.get("client_id") !== clientId || !redirectUri || !user) {
         return HttpResponse.json({ error: "invalid_request" }, { status: 400 })
       }
 
       const callback = new URL(redirectUri)
-      const state = query.get("state")
-      const user = users.find((candidate) => candidate.email === query.get("login_hint"))
 
       if (state) callback.searchParams.set("state", state)
-
-      if (!user) {
-        callback.searchParams.set("error", "access_denied")
-
-        return redirectTo(callback)
-      }
 
       const code = randomUUID()
 
@@ -141,8 +139,7 @@ export async function createMockOidcIdp({
         user,
         redirectUri,
         codeChallenge: query.get("code_challenge"),
-        codeChallengeMethod: query.get("code_challenge_method"),
-        nonce: query.get("nonce")
+        codeChallengeMethod: query.get("code_challenge_method")
       })
       callback.searchParams.set("code", code)
 
@@ -150,7 +147,7 @@ export async function createMockOidcIdp({
     }),
     http.post(endpoints.token, async ({ request }) => {
       const form = new URLSearchParams(await request.text())
-      const client = readClientCredentials(request.headers, form)
+      const client = readBasicCredentials(request.headers)
       const code = form.get("code") ?? ""
       const codeVerifier = form.get("code_verifier")
       const authorization = pendingAuthorizations.get(code)
@@ -181,7 +178,7 @@ export async function createMockOidcIdp({
     })
   ]
 
-  return { issuer, clientId, clientSecret, handlers, tokenRequests }
+  return { issuer, clientId, clientSecret, handlers, jwksRequests, tokenRequests }
 }
 
 // RFC 7636 section 4.2: the S256 challenge is the base64url SHA-256 of the verifier.
@@ -199,12 +196,10 @@ function isPkceSatisfied(
   return toS256Challenge(codeVerifier) === authorization.codeChallenge
 }
 
-function readClientCredentials(headers: Headers, form: URLSearchParams): ClientCredentials {
+function readBasicCredentials(headers: Headers): ClientCredentials {
   const authorization = headers.get("authorization")
 
-  if (!authorization?.startsWith("Basic ")) {
-    return { clientId: form.get("client_id"), clientSecret: form.get("client_secret") }
-  }
+  if (!authorization?.startsWith("Basic ")) return { clientId: null, clientSecret: null }
 
   const decoded = Buffer.from(authorization.slice("Basic ".length), "base64").toString()
   const separator = decoded.indexOf(":")

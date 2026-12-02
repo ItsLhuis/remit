@@ -31,7 +31,7 @@ import {
 const WORKFORCE_BASE_PATH = "/api/auth"
 const PROVIDER_ID = "acme-oidc"
 const CALLBACK_URL = `${SPIKE_BASE_URL}/dashboard`
-const ADMINISTRATOR = { email: "owner@remit.example", password: "Correct-Horse-Battery-1" }
+const REGISTRANT = { email: "registrant@remit.example", password: "Correct-Horse-Battery-1" }
 const EMPLOYEE: MockIdpUser = {
   sub: "acme-employee-7",
   email: "employee@acme.example",
@@ -44,8 +44,7 @@ const REMIT_ROLE_BY_GROUP = new Map([
   ["acme-administrators", "owner"]
 ])
 
-// A test-owned stand-in for the grant table `authorization-catalog` will define, beside the spike's
-// Better Auth tables so dropping the schema removes it too.
+// A test-owned grant table, in the spike schema so dropping it removes this too.
 const roleGrants = pgSchema(SPIKE_SCHEMA_NAME).table(
   "sso_role_grant",
   {
@@ -101,10 +100,11 @@ function requireTable(tables: SpikeTables, model: string): PgTable {
   return table
 }
 
-// Registered without an organization: SSO is configured for the whole instance, never per entity.
+// The registrant is a plain signed-up user with no organization or role: the plugin checks only for
+// a session, and a provider registered without an organization belongs to that user (GAP-103).
 async function registerProvider(auth: SsoAuth, idp: MockOidcIdp): Promise<void> {
   const { headers } = await auth.api.signUpEmail({
-    body: { ...ADMINISTRATOR, name: "Remit Owner" },
+    body: { ...REGISTRANT, name: "Remit Registrant" },
     returnHeaders: true
   })
 
@@ -214,7 +214,7 @@ describe("OIDC single sign-on on the workforce instance", () => {
     await dropSpikeSchema()
   })
 
-  test("a provider registers for the whole instance from the IdP discovery document when an administrator registers it", async () => {
+  test("a provider registers without an organization from the IdP discovery document when a signed-in user registers it", async () => {
     const idp = await useIdp()
 
     await registerProvider(auth, idp)
@@ -297,7 +297,7 @@ describe("OIDC single sign-on on the workforce instance", () => {
     )
   })
 
-  test("provisionUser maps the IdP groups claim to a Remit role when a user signs in for the first time", async () => {
+  test("IdP groups map to a Remit role when a user signs in by SSO for the first time", async () => {
     const idp = await useIdp()
 
     await registerProvider(auth, idp)
@@ -307,6 +307,29 @@ describe("OIDC single sign-on on the workforce instance", () => {
     const grants = await database.select().from(roleGrants)
 
     expect(grants).toEqual([{ userId: employee?.id, role: "accountant" }])
+  })
+
+  // The plugin sends no nonce, so the state and the PKCE verifier alone bind a code to the browser
+  // that started the sign-in.
+  test("the callback is refused and creates no session when its state does not match the sign-in's state cookie", async () => {
+    const idp = await useIdp()
+
+    await registerProvider(auth, idp)
+
+    const browserSignIn = await startSignIn(auth, EMPLOYEE.email)
+    const foreignSignIn = await startSignIn(auth, EMPLOYEE.email)
+    const foreignCallbackUrl = await authorizeAtIdp(foreignSignIn.authorizationUrl)
+
+    const callback = await auth.handler(
+      new Request(foreignCallbackUrl, { headers: browserSignIn.cookies })
+    )
+    const redirect = new URL(callback.headers.get("location") ?? "")
+
+    expect(callback.status).toBe(302)
+    expect(redirect.searchParams.get("error")).toBe("state_mismatch")
+    expect(setsSessionCookie(callback)).toBe(false)
+    expect(idp.tokenRequests).toHaveLength(0)
+    expect(await findEmployee()).toBeUndefined()
   })
 
   test.each<{ idTokenFault: IdTokenFault; description: string }>([
@@ -327,6 +350,7 @@ describe("OIDC single sign-on on the workforce instance", () => {
       expect(callback.status).toBe(302)
       expect(redirect.searchParams.get("error")).toBe("invalid_provider")
       expect(redirect.searchParams.get("error_description")).toBe("token_not_verified")
+      expect(idp.jwksRequests.length).toBeGreaterThan(0)
       expect(setsSessionCookie(callback)).toBe(false)
       expect(await findEmployee()).toBeUndefined()
       expect(await database.$count(accountTable, sql`"providerId" = ${PROVIDER_ID}`)).toBe(0)
