@@ -279,10 +279,10 @@ Shared for every task:
     `build/src/flow.js` `postFlow`, from line 703); the plugin then repeats the assertion signature
     and audience checks (lines 2869 to 2873), consumes the AuthnRequest record named by
     `InResponseTo` (line 1484), refuses a response without one unless `saml.allowIdpInitiated` is
-    set (line 1482), and reserves the assertion ID once (`saml-used-assertion:`, lines 2933 to
-    2949). Evidence, `samlSso.integration.test.ts` on the workforce instance with `sso()`, against
-    `support/mockSamlIdp.ts` (in process, no network: a `samlify` IdP metadata document with an
-    HTTP-Redirect SSO endpoint and an RSA-2048 signing certificate, both generated per run by
+    set (lines 1518 to 1520), and reserves the assertion ID once (`saml-used-assertion:`, lines 2933
+    to 2949). Evidence, `samlSso.integration.test.ts` on the workforce instance with `sso()`,
+    against `support/mockSamlIdp.ts` (in process, no network: a `samlify` IdP metadata document with
+    an HTTP-Redirect SSO endpoint and an RSA-2048 signing certificate, both generated per run by
     `@peculiar/x509` over Node's global WebCrypto; responses rendered from its own template, the
     assertion signed with RSA-SHA256 by `samlify`'s `SamlLib.constructSAMLSignature`; one fault
     switch per test), every ACS request a cross-site form POST with the IdP's origin and no Remit
@@ -330,20 +330,30 @@ Shared for every task:
       registering with `wantAssertionsSigned: false` left all four refusals green (`samlify` 2.15.1
       verifies the signature and audience whatever the SP metadata says) and turned only the
       registration test red.
-    - For the change that adopts SAML, read in the source and not asserted: the assertion-ID
-      reservation (`internalAdapter.reserveVerificationValue`, `better-auth`
-      `dist/db/internal-adapter.mjs` lines 950 to 951) writes a base64url SHA-256 digest as the
-      `verification` id whenever `advanced.database.generateId` is a function (`@better-auth/core`
-      `get-id-field.mjs` line 39), so `verification.id` must stay `text`, as production's
-      `verifications.id` is: a `uuid` id column makes every SAML sign-in answer 500, which is why
-      the harness types that one id `text`. Keep `enableInResponseToValidation` and
-      `allowIdpInitiated` at their defaults and set `wantAssertionsSigned: true`: the plugin's own
-      checks are then a second layer behind `samlify`, which the plugin pins only as `^2.13.1`. A
-      refusal reaches the user as the generic `saml_error`; the reason is not logged. The harness
-      also hides `drizzle-kit/api`'s enumerable `Array.prototype.random`, which broke `samlify`'s
-      XPath metadata extraction in this process only; production never loads `drizzle-kit/api`.
-      `@peculiar/x509` 3 needs a Reflect polyfill, so `reflect-metadata` 0.2.2 joined the test-only
-      `devDependencies`.
+    - For the change that adopts SAML, read in the source and not asserted: Better Auth's single-use
+      checks key their row by a deterministic id (`encodeDeterministicId` over a SHA-256 digest,
+      created with `forceAllowId`), which is the base64url digest and not a UUID whenever
+      `advanced.database.generateId` is a function (`@better-auth/core` `get-id-field.mjs` line 39).
+      A search of `better-auth`, `@better-auth/core` and the six plugins finds two models that
+      receive one. `verification`, through `internalAdapter.reserveVerificationValue` (`better-auth`
+      `dist/db/internal-adapter.mjs` lines 950 to 969), which the SAML assertion-ID reservation, the
+      DPoP proof replay store (`@better-auth/core` `dist/oauth2/dpop.mjs` line 60), SIWE's email
+      claim (`dist/plugins/siwe/index.mjs` line 176) and `revokeUnprovenAccountAccess`
+      (`dist/db/revoke-unproven-account-access.mjs` line 35) call. `oauthClientAssertion`, through
+      the OAuth provider's `private_key_jwt` assertion `jti` check (`@better-auth/oauth-provider`
+      `dist/authorize-*.mjs` lines 4138 to 4149). No other `forceAllowId` write (the organization
+      adapter, `createWithHooks`) derives its id: each keeps the one the configured generator or its
+      caller gives. Both ids must be `text` in the change that adopts SAML or the OAuth provider, as
+      production's `verifications.id` is: a `uuid` id column makes every SAML sign-in answer 500 and
+      would fail every `private_key_jwt` client assertion (the insert throws, the replay re-read is
+      swallowed and the token endpoint answers 500), which is why the harness types exactly those
+      two ids `text`. Keep `enableInResponseToValidation` and `allowIdpInitiated` at their defaults
+      and set `wantAssertionsSigned: true`: the plugin's own checks are then a second layer behind
+      `samlify`, which the plugin pins only as `^2.13.1`. A refusal reaches the user as the generic
+      `saml_error`; the reason is not logged. The harness also hides `drizzle-kit/api`'s enumerable
+      `Array.prototype.random`, which broke `samlify`'s XPath metadata extraction in this process
+      only; production never loads `drizzle-kit/api`. `@peculiar/x509` 3 needs a Reflect polyfill,
+      so `reflect-metadata` 0.2.2 joined the test-only `devDependencies`.
 
 - [ ] 6. Proof 4: SCIM group-to-role projection and deactivation
   - Do: `scimProjection.integration.test.ts` on the workforce instance with `scim()`: create a

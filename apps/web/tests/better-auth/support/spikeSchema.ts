@@ -49,16 +49,31 @@ type ConstrainableColumn<Builder> = {
   references(ref: () => PgColumn, actions: { onDelete: UpdateDeleteAction }): Builder
 }
 
+// The models Better Auth writes a deterministic id into. A single-use check keys its row by
+// `encodeDeterministicId` over a SHA-256 digest of the guarded value and creates it with
+// `forceAllowId`, so the primary key makes a second insert lose. Whenever
+// `advanced.database.generateId` is a function that id is the base64url digest, not a UUID
+// (`@better-auth/core` `get-id-field.mjs`), so a `uuid` column fails every such insert. The call
+// sites: `verification` through `internalAdapter.reserveVerificationValue`, which the SSO plugin's
+// SAML assertion-ID reservation, the DPoP proof replay store (`createDpopReplayStore`), SIWE's email
+// claim and `revokeUnprovenAccountAccess` call; `oauthClientAssertion` through the OAuth provider's
+// `private_key_jwt` assertion `jti` check. Production's `verifications.id` is `text` as well.
+const DETERMINISTIC_ID_MODELS: ReadonlySet<string> = new Set([
+  "verification",
+  "oauthClientAssertion"
+])
+
 // Column types follow Better Auth's own Drizzle generator for Postgres
 // (`@better-auth/drizzle-adapter`'s `generateDrizzleSchema`), so the tables are the ones an adopting
-// change would generate, with two exceptions. Every id and every reference to one is `uuid`: the
-// instances generate ids with `randomUUID`, as `apps/web/lib/auth/index.ts` does. The `verification`
-// id alone stays `text`, as `verifications.id` is in production: Better Auth's single-use checks
-// (`internalAdapter.reserveVerificationValue`, which the SSO plugin's SAML assertion replay check
-// calls) write a base64url SHA-256 digest as the id whenever `generateId` is a function. Every date is
-// `timestamptz`, as `apps/web/database/schema/auth.ts` declares them, where the generator emits a
-// timestamp without time zone. No column carries a database default, because the adapter writes each
-// field's `defaultValue` on create.
+// change would generate, with two exceptions. Every id and every reference to one is `uuid`, as
+// the instances generate ids with `randomUUID` the way `apps/web/lib/auth/index.ts` does, except
+// the ids of `DETERMINISTIC_ID_MODELS`, which are `text`. That is stricter than production, which
+// types the `users`, `organizations`, `members` and `invitations` ids `uuid` but the `sessions`,
+// `accounts`, `verifications` and `two_factors` ids `text`, so a write fails here but not in
+// production only when it brings its own non-UUID id. Every date is `timestamptz`, as
+// `apps/web/database/schema/auth.ts` declares them, where the generator emits a timestamp without
+// time zone. No column carries a database default, because the adapter writes each field's
+// `defaultValue` on create.
 export function buildSpikeTables(options: BetterAuthOptions): SpikeTables {
   const authTables = getAuthTables(options)
   const resolvedSchema = getSchema(options)
@@ -76,7 +91,7 @@ export function buildSpikeTables(options: BetterAuthOptions): SpikeTables {
 
   for (const [model, authTable] of Object.entries(authTables)) {
     const columns: Record<string, PgColumnBuilderBase> = {
-      id: model === "verification" ? text("id").primaryKey() : uuid("id").primaryKey()
+      id: DETERMINISTIC_ID_MODELS.has(model) ? text("id").primaryKey() : uuid("id").primaryKey()
     }
     const fieldIndexes: string[] = []
 
