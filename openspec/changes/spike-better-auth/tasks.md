@@ -59,10 +59,10 @@ Shared for every task:
   - Done when: each isolation property has its own test and the verdict is recorded.
   - Verify:
     `pnpm --filter @remit/web exec vitest run --config vitest.integration.config.ts tests/better-auth/twoInstanceIsolation.integration.test.ts`
-  - Verdict: partial. Every isolation property holds except one 404: Better Auth keeps its core
-    email and password routes on the portal and refuses them with 400 (GAP-99). Consequence of the
-    failed assertion: R9's fallback 1, Ory Polis as a sidecar beside Better Auth (owner `owner`).
-    Evidence, `twoInstanceIsolation.integration.test.ts` (the portal adds
+  - Verdict: passed. Tables, sessions and cookies stay apart, and every workforce-only route answers
+    404 on the portal: the portal lists its email and password routes in `disabledPaths`
+    (`support/instances.ts`). Two Better Auth instances must not share a secret (GAP-100). Evidence,
+    `twoInstanceIsolation.integration.test.ts` (the portal adds
     `twoFactor({ allowPasswordless: true })` and `passkey`):
     - "email OTP sign-in writes only portal tables when a contact signs in" and "magic-link sign-in
       writes only portal tables when a contact follows the link": `portal_user` and `portal_session`
@@ -79,12 +79,16 @@ Shared for every task:
       `portal_user` each hold one row for the address, with different ids.
     - "organization endpoints answer 404 when called under the portal base path":
       `/api/portal-auth/organization/create` is 404, the workforce route is not.
-    - "email and password sign-up is refused and writes nothing when called under the portal base
-      path": the portal answers a non-2xx and no table gains a row.
-    - `test.fails` "GAP-99: email and password sign-up answers 404 when called under the portal base
-      path": observed 400 `EMAIL_PASSWORD_SIGN_UP_DISABLED` (`/sign-in/email` likewise 400
-      `EMAIL_PASSWORD_DISABLED`). Outside the suite, `disabledPaths: ["/sign-up/email"]` made it
-      404; not applied, per decision 4.
+    - "email and password routes answer 404 and write nothing when called under the portal base
+      path": `/sign-up/email`, `/sign-in/email`, `/request-password-reset`, `/reset-password`,
+      `/change-password`, `/verify-password` and `emailOTP`'s `/email-otp/request-password-reset`,
+      `/forget-password/email-otp` and `/email-otp/reset-password` each answer 404 under
+      `/api/portal-auth` through `disabledPaths`, and no table gains a row. Without the option they
+      answered 400 (401 for `/verify-password`, 200 for the two `emailOTP` reset requests; its reset
+      creates a credential account). `/reset-password/:token` cannot be listed (exact-path match)
+      and reads only tokens `/request-password-reset` writes; `/set-password` is server-only.
+      Caveat: Better Auth checks `disabledPaths` in its HTTP handler only, so a server-side
+      `auth.api.signUpEmail` call on the portal still reaches the 400 path.
     - "portal-only endpoints answer 404 when called under the workforce base path":
       `/api/auth/email-otp/send-verification-otp` and `/api/auth/sign-in/magic-link` are 404, both
       answer under `/api/portal-auth`.
@@ -93,11 +97,17 @@ Shared for every task:
     - "TOTP enrolment completes on the portal when the contact has no password": enable and verify
       leave one verified `portal_twoFactor` row and `twoFactorEnabled` on the `portal_user`; the
       workforce `twoFactor` table stays empty.
-    - Not guarded, observed outside the suite: with a shared secret and `session.cookieCache` on the
-      portal, a workforce `session_token` and `session_data` pair renamed to `remit_portal.*`
-      resolved to the workforce user on the portal, because the cached session is trusted on its
-      HMAC alone. The proof holds as built because the portal does not cache sessions in a cookie;
-      distinct secrets close it.
+    - The secret rule (GAP-100, owner `portal-accounts`): a cached session is trusted on its
+      signature alone. "a workforce session crosses into the portal when both instances share a
+      secret and cache sessions in cookies" and "a portal session crosses into the workforce
+      instance when both instances share a secret and cache sessions in cookies" record the hazard
+      as present behaviour: with one secret and `session.cookieCache` on the portal (the workforce
+      caches as production does), the `session_token` and `session_data` pair renamed into the other
+      prefix resolves to the issuing instance's user. "a workforce session cookie resolves to no
+      portal session when both instances cache sessions in cookies with distinct secrets" and the
+      portal-to-workforce pair are the guard: the same crossing returns no session. Swapping the
+      secrets between the two pairs turns all four red, and the shared-secret pair also fails with
+      the portal's cookie cache off.
 
 - [ ] 3. Proof 5: passkeys with user verification required
   - Do: `support/softwareAuthenticator.ts`: an ES256 software authenticator that answers

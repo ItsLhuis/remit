@@ -38,6 +38,23 @@ const limitedOrganizationRole = defaultAc.newRole({
   ac: ["read"]
 })
 
+// The portal has no passwords, yet Better Auth mounts its core email and password routes on every
+// instance (answering 400 with `emailAndPassword` off) and `emailOTP` serves a password reset that
+// creates a credential account, so each answers 404 instead. `/reset-password/:token` cannot be
+// listed, since the check matches exact paths; it only reads tokens `/request-password-reset`
+// writes. The check runs in the HTTP handler, so an `auth.api` call still reaches these routes.
+const PORTAL_DISABLED_PATHS = [
+  "/sign-up/email",
+  "/sign-in/email",
+  "/request-password-reset",
+  "/reset-password",
+  "/change-password",
+  "/verify-password",
+  "/email-otp/request-password-reset",
+  "/forget-password/email-otp",
+  "/email-otp/reset-password"
+]
+
 // The workforce side as `apps/web/lib/auth/index.ts` configures it, without the parts that need the
 // application around it (email transport, audit plugins, Redis rate limiting).
 export function buildWorkforceAuth<const Plugins extends BetterAuthPlugin[] = []>(
@@ -106,6 +123,7 @@ export function buildPortalAuth<const Plugins extends BetterAuthPlugin[] = []>(
     session: { modelName: portalModelName("session") },
     account: { modelName: portalModelName("account") },
     verification: { modelName: portalModelName("verification") },
+    disabledPaths: PORTAL_DISABLED_PATHS,
     rateLimit: { enabled: false },
     plugins: [
       emailOTP({

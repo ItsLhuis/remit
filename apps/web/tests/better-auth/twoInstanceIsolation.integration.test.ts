@@ -26,10 +26,22 @@ const WORKFORCE_BASE_PATH = "/api/auth"
 const WORKFORCE_COOKIE_PREFIX = "better-auth"
 const PASSWORD = "Correct-Horse-Battery-1"
 const SIGN_UP_BODY = { email: "staff@example.test", password: PASSWORD, name: "Staff" }
+// The cookie cache the workforce instance runs with, as production does.
+const SESSION_COOKIE_CACHE = { enabled: true, maxAge: 5 * 60 }
+
+const secretCases = [
+  { label: "distinct secrets", secrets: () => ({}) },
+  { label: "one shared secret", secrets: shareOneSecret }
+]
 
 type InstanceSecrets = {
   workforce?: string
   portal?: string
+}
+
+type InstanceSetup = {
+  secrets?: InstanceSecrets
+  portalCachesSessions?: boolean
 }
 
 type Instances = ReturnType<typeof buildInstances>
@@ -41,19 +53,7 @@ type SignedIn = {
   cookies: Headers
 }
 
-const secretCases = [
-  { label: "distinct secrets", secrets: () => ({}) },
-  {
-    label: "one shared secret",
-    secrets: () => {
-      const secret = randomBytes(32).toString("base64url")
-
-      return { workforce: secret, portal: secret }
-    }
-  }
-]
-
-function buildInstances(secrets: InstanceSecrets = {}) {
+function buildInstances({ secrets = {}, portalCachesSessions = false }: InstanceSetup = {}) {
   return {
     workforce: buildWorkforceAuth({ secret: secrets.workforce }),
     // A contact has no password, so the second factor is enrolled without one.
@@ -62,9 +62,19 @@ function buildInstances(secrets: InstanceSecrets = {}) {
       plugins: [
         twoFactor({ issuer: "Remit", allowPasswordless: true }),
         passkey({ rpID: "localhost", rpName: "Remit", origin: SPIKE_BASE_URL })
-      ]
+      ],
+      // `session` replaces the portal's own whole, so it restates the portal's session model name.
+      options: portalCachesSessions
+        ? { session: { modelName: "portal_session", cookieCache: SESSION_COOKIE_CACHE } }
+        : undefined
     })
   }
+}
+
+function shareOneSecret(): InstanceSecrets {
+  const secret = randomBytes(32).toString("base64url")
+
+  return { workforce: secret, portal: secret }
 }
 
 async function signUpWorkforce(
@@ -204,7 +214,7 @@ describe("two Better Auth instances in one process", () => {
   test.each(secretCases)(
     "a portal session cookie resolves to no workforce session when the instances have $label",
     async ({ secrets }) => {
-      const { workforce, portal } = buildInstances(secrets())
+      const { workforce, portal } = buildInstances({ secrets: secrets() })
       const contact = await signInByEmailOtp(portal, "contact@example.test")
 
       const workforceSession = await workforce.auth.api.getSession({
@@ -219,7 +229,7 @@ describe("two Better Auth instances in one process", () => {
   test.each(secretCases)(
     "a workforce session cookie resolves to no portal session when the instances have $label",
     async ({ secrets }) => {
-      const { workforce, portal } = buildInstances(secrets())
+      const { workforce, portal } = buildInstances({ secrets: secrets() })
       const staff = await signUpWorkforce(workforce, "staff@example.test")
 
       const portalSession = await portal.auth.api.getSession({
@@ -230,6 +240,60 @@ describe("two Better Auth instances in one process", () => {
       expect(portalSession).toBeNull()
     }
   )
+
+  // A cached session is trusted on its signature alone, so two instances that share a secret accept
+  // each other's: each instance needs its own secret (GAP-100 in `openspec/backlog.md`).
+  test("a workforce session crosses into the portal when both instances share a secret and cache sessions in cookies", async () => {
+    const { workforce, portal } = buildInstances({
+      secrets: shareOneSecret(),
+      portalCachesSessions: true
+    })
+    const staff = await signUpWorkforce(workforce, "staff@example.test")
+
+    const portalSession = await portal.auth.api.getSession({
+      headers: presentCookiesAs(staff.cookies, WORKFORCE_COOKIE_PREFIX, PORTAL_COOKIE_PREFIX)
+    })
+
+    expect(portalSession?.user.id).toBe(staff.userId)
+  })
+
+  test("a portal session crosses into the workforce instance when both instances share a secret and cache sessions in cookies", async () => {
+    const { workforce, portal } = buildInstances({
+      secrets: shareOneSecret(),
+      portalCachesSessions: true
+    })
+    const contact = await signInByEmailOtp(portal, "contact@example.test")
+
+    const workforceSession = await workforce.auth.api.getSession({
+      headers: presentCookiesAs(contact.cookies, PORTAL_COOKIE_PREFIX, WORKFORCE_COOKIE_PREFIX)
+    })
+
+    expect(workforceSession?.user.id).toBe(contact.userId)
+  })
+
+  test("a workforce session cookie resolves to no portal session when both instances cache sessions in cookies with distinct secrets", async () => {
+    const { workforce, portal } = buildInstances({ portalCachesSessions: true })
+    const staff = await signUpWorkforce(workforce, "staff@example.test")
+
+    const portalSession = await portal.auth.api.getSession({
+      headers: presentCookiesAs(staff.cookies, WORKFORCE_COOKIE_PREFIX, PORTAL_COOKIE_PREFIX)
+    })
+
+    expect(await workforce.auth.api.getSession({ headers: staff.cookies })).not.toBeNull()
+    expect(portalSession).toBeNull()
+  })
+
+  test("a portal session cookie resolves to no workforce session when both instances cache sessions in cookies with distinct secrets", async () => {
+    const { workforce, portal } = buildInstances({ portalCachesSessions: true })
+    const contact = await signInByEmailOtp(portal, "contact@example.test")
+
+    const workforceSession = await workforce.auth.api.getSession({
+      headers: presentCookiesAs(contact.cookies, PORTAL_COOKIE_PREFIX, WORKFORCE_COOKIE_PREFIX)
+    })
+
+    expect(await portal.auth.api.getSession({ headers: contact.cookies })).not.toBeNull()
+    expect(workforceSession).toBeNull()
+  })
 
   test("one email address is two unrelated users when it signs up on both instances", async () => {
     const { workforce, portal } = buildInstances()
@@ -265,32 +329,36 @@ describe("two Better Auth instances in one process", () => {
     expect(underWorkforce.status).not.toBe(404)
   })
 
-  test("email and password sign-up is refused and writes nothing when called under the portal base path", async () => {
+  test("email and password routes answer 404 and write nothing when called under the portal base path", async () => {
     const { portal } = buildInstances()
+    // Listed by hand rather than read from the portal's options: this list is the guard.
+    const passwordRoutes = [
+      "/sign-up/email",
+      "/sign-in/email",
+      "/request-password-reset",
+      "/reset-password",
+      "/change-password",
+      "/verify-password",
+      "/email-otp/request-password-reset",
+      "/forget-password/email-otp",
+      "/email-otp/reset-password"
+    ]
 
-    const response = await portal.auth.handler(
-      postJson(`${PORTAL_BASE_PATH}/sign-up/email`, SIGN_UP_BODY)
+    const statuses = await Promise.all(
+      passwordRoutes.map(async (route) => {
+        const response = await portal.auth.handler(
+          postJson(`${PORTAL_BASE_PATH}${route}`, SIGN_UP_BODY)
+        )
+
+        return [route, response.status] as const
+      })
     )
 
-    expect(response.ok).toBe(false)
+    expect(Object.fromEntries(statuses)).toEqual(
+      Object.fromEntries(passwordRoutes.map((route) => [route, 404]))
+    )
     expect(await listTablesWithRows(allTables)).toEqual([])
   })
-
-  // Better Auth mounts its core email and password routes on every instance and refuses them with
-  // 400 when `emailAndPassword` is off. An expected failure, so an upgrade that answers 404 turns it
-  // red; the gap is recorded in `openspec/backlog.md`.
-  test.fails(
-    "GAP-99: email and password sign-up answers 404 when called under the portal base path",
-    async () => {
-      const { portal } = buildInstances()
-
-      const response = await portal.auth.handler(
-        postJson(`${PORTAL_BASE_PATH}/sign-up/email`, SIGN_UP_BODY)
-      )
-
-      expect(response.status).toBe(404)
-    }
-  )
 
   test("portal-only endpoints answer 404 when called under the workforce base path", async () => {
     const { workforce, portal } = buildInstances()
@@ -330,6 +398,7 @@ describe("two Better Auth instances in one process", () => {
   test("TOTP enrolment completes on the portal when the contact has no password", async () => {
     const { portal } = buildInstances()
     const contact = await signInByEmailOtp(portal, "contact@example.test")
+
     const enrolment = await portal.auth.api.enableTwoFactor({
       headers: contact.cookies,
       body: {}
