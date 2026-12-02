@@ -258,7 +258,7 @@ Shared for every task:
       this confidential code flow while PKCE and state hold, the premise the state test and the PKCE
       verifier test guard.
 
-- [ ] 5. Proof 3: SAML SSO against a mock IdP
+- [x] 5. Proof 3: SAML SSO against a mock IdP
   - Do: `support/mockSamlIdp.ts`: a `samlify` identity provider with a signing key and certificate
     generated per run by `@peculiar/x509`, producing POST-binding responses.
     `samlSso.integration.test.ts` on the workforce instance: register a SAML provider from the IdP
@@ -269,7 +269,81 @@ Shared for every task:
   - Done when: each behaviour has its own test and the verdict is recorded.
   - Verify:
     `pnpm --filter @remit/web exec vitest run --config vitest.integration.config.ts tests/better-auth/samlSso.integration.test.ts`
-  - Verdict:
+  - Verdict: passed. A SAML provider registered from IdP metadata signs a user in by an SP-initiated
+    POST-binding response; an unsigned response, one signed by another certificate or by another
+    key, and one for another audience create no session; a replayed response is refused, and the
+    plugin's replay protection holds on its own. Who may register a provider is GAP-103, as for
+    OIDC. `@better-auth/sso` 1.7.25 hands each response to `samlify` 2.15.1
+    (`sp.parseLoginResponse`, `dist/index.mjs` line 2846), whose POST flow checks the signature
+    against the metadata certificate, the audience, the recipient and the time window (`samlify`
+    `build/src/flow.js` `postFlow`, from line 703); the plugin then repeats the assertion signature
+    and audience checks (lines 2869 to 2873), consumes the AuthnRequest record named by
+    `InResponseTo` (line 1484), refuses a response without one unless `saml.allowIdpInitiated` is
+    set (line 1482), and reserves the assertion ID once (`saml-used-assertion:`, lines 2933 to
+    2949). Evidence, `samlSso.integration.test.ts` on the workforce instance with `sso()`, against
+    `support/mockSamlIdp.ts` (in process, no network: a `samlify` IdP metadata document with an
+    HTTP-Redirect SSO endpoint and an RSA-2048 signing certificate, both generated per run by
+    `@peculiar/x509` over Node's global WebCrypto; responses rendered from its own template, the
+    assertion signed with RSA-SHA256 by `samlify`'s `SamlLib.constructSAMLSignature`; one fault
+    switch per test), every ACS request a cross-site form POST with the IdP's origin and no Remit
+    cookie, and a capturing `logger`:
+    - "a SAML provider registers without an organization from the IdP metadata when a signed-in user
+      registers it": `auth.api.registerSSOProvider` with a plain signed-up user's session, the IdP
+      metadata XML and `wantAssertionsSigned: true` stores one `ssoProvider` row with
+      `organizationId` null; `/sso/saml2/sp/metadata` serves SP metadata with the entity ID,
+      `WantAssertionsSigned="true"` and the ACS `/api/auth/sso/saml2/sp/acs/acme-saml`.
+    - "sign-in redirects to the IdP with an AuthnRequest and a relay state when a user starts SAML
+      SSO": `/sign-in/sso` returns the IdP's SSO URL with a DEFLATE-encoded AuthnRequest naming the
+      ACS and the SP issuer, and a 32-character `RelayState`.
+    - "a signed response posted to the ACS endpoint creates a user, a linked account and a session":
+      302 to the callback URL, a session cookie `getSession` resolves to the IdP user (name from
+      `displayName`), one `user` row and one `account` row with `providerId` `acme-saml` and
+      `accountId` the NameID.
+    - "an unsigned response / a response signed by another certificate / a response signed by
+      another key under the trusted certificate / a response for another audience is refused and
+      creates no session when it is posted to the ACS endpoint": each changes one thing against the
+      success test; 302 to Better Auth's `/api/auth/error` with `error=saml_error` and
+      `error_description=Invalid SAML response`, the plugin logged "SAML response validation failed"
+      (the step that wraps `samlify`'s parse, so neither relay state nor provider lookup refused
+      it), no session cookie, no user, account or session row. The plugin drops `samlify`'s reason;
+      a temporary probe through `samlify` with the same SP and IdP metadata gave
+      `FAILED_TO_VERIFY_SIGNATURE`, `ERROR_UNMATCH_CERTIFICATE_DECLARATION_IN_METADATA` (a
+      certificate in `KeyInfo` is trusted only when the metadata declares it, `libsaml.js` line
+      633), `invalid signature` and `ERR_AUDIENCE_MISMATCH`.
+    - "a replayed response is refused and creates no session when its AuthnRequest was already
+      answered": the accepted form posted again answers 302 with `error=invalid_saml_response` and
+      `error_description=Unknown or expired request ID`, no cookie, no new session or account.
+    - "an IdP-initiated response is refused and creates no session when unsolicited responses are
+      left at the default": a signed response without `InResponseTo` answers
+      `error=unsolicited_response`.
+    - With `sso({ saml: { allowIdpInitiated: true } })`: "an IdP-initiated response creates a
+      session when unsolicited responses are allowed", and "a replayed IdP-initiated response is
+      refused by its assertion ID when unsolicited responses are allowed" (`error=replay_detected`,
+      "SAML assertion has already been used", no new session), which guards the assertion-ID
+      reservation itself, since no AuthnRequest record or relay state is consumed on that path.
+    - Mutation checks: the mock signing every faulty response correctly for the right audience
+      turned the four refusal tests red; the default instance with `allowIdpInitiated: true` turned
+      the IdP-initiated refusal red; `enableInResponseToValidation: false` turned the replay test
+      red (the replay was then refused as `invalid_state`, the relay state being single-use) and the
+      IdP-initiated refusal red (line 1480 returns before the `allowIdpInitiated` check); a second,
+      fresh IdP-initiated response in place of the replay turned the assertion-ID test red;
+      registering with `wantAssertionsSigned: false` left all four refusals green (`samlify` 2.15.1
+      verifies the signature and audience whatever the SP metadata says) and turned only the
+      registration test red.
+    - For the change that adopts SAML, read in the source and not asserted: the assertion-ID
+      reservation (`internalAdapter.reserveVerificationValue`, `better-auth`
+      `dist/db/internal-adapter.mjs` lines 950 to 951) writes a base64url SHA-256 digest as the
+      `verification` id whenever `advanced.database.generateId` is a function (`@better-auth/core`
+      `get-id-field.mjs` line 39), so `verification.id` must stay `text`, as production's
+      `verifications.id` is: a `uuid` id column makes every SAML sign-in answer 500, which is why
+      the harness types that one id `text`. Keep `enableInResponseToValidation` and
+      `allowIdpInitiated` at their defaults and set `wantAssertionsSigned: true`: the plugin's own
+      checks are then a second layer behind `samlify`, which the plugin pins only as `^2.13.1`. A
+      refusal reaches the user as the generic `saml_error`; the reason is not logged. The harness
+      also hides `drizzle-kit/api`'s enumerable `Array.prototype.random`, which broke `samlify`'s
+      XPath metadata extraction in this process only; production never loads `drizzle-kit/api`.
+      `@peculiar/x509` 3 needs a Reflect polyfill, so `reflect-metadata` 0.2.2 joined the test-only
+      `devDependencies`.
 
 - [ ] 6. Proof 4: SCIM group-to-role projection and deactivation
   - Do: `scimProjection.integration.test.ts` on the workforce instance with `scim()`: create a

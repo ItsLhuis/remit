@@ -27,6 +27,13 @@ export const SPIKE_SCHEMA_NAME = "auth_spike"
 
 const spikeSchema = pgSchema(SPIKE_SCHEMA_NAME)
 
+// Importing `drizzle-kit/api` assigns an enumerable `Array.prototype.random`, which every
+// `for...in` over an array then visits. The `xpath` package `samlify` runs on iterates arrays that
+// way, so while it stays enumerable samlify extracts no multi-attribute metadata element: the SSO
+// plugin finds no IdP SingleSignOnService and no SP AssertionConsumerService. Production never
+// loads `drizzle-kit/api`.
+Object.defineProperty(Array.prototype, "random", { enumerable: false })
+
 // Keyed by model name, the key the Drizzle adapter looks a model up by.
 export type SpikeTables = Record<string, PgTable>
 
@@ -45,7 +52,10 @@ type ConstrainableColumn<Builder> = {
 // Column types follow Better Auth's own Drizzle generator for Postgres
 // (`@better-auth/drizzle-adapter`'s `generateDrizzleSchema`), so the tables are the ones an adopting
 // change would generate, with two exceptions. Every id and every reference to one is `uuid`: the
-// instances generate ids with `randomUUID`, as `apps/web/lib/auth/index.ts` does. Every date is
+// instances generate ids with `randomUUID`, as `apps/web/lib/auth/index.ts` does. The `verification`
+// id alone stays `text`, as `verifications.id` is in production: Better Auth's single-use checks
+// (`internalAdapter.reserveVerificationValue`, which the SSO plugin's SAML assertion replay check
+// calls) write a base64url SHA-256 digest as the id whenever `generateId` is a function. Every date is
 // `timestamptz`, as `apps/web/database/schema/auth.ts` declares them, where the generator emits a
 // timestamp without time zone. No column carries a database default, because the adapter writes each
 // field's `defaultValue` on create.
@@ -64,8 +74,10 @@ export function buildSpikeTables(options: BetterAuthOptions): SpikeTables {
     return column
   }
 
-  for (const authTable of Object.values(authTables)) {
-    const columns: Record<string, PgColumnBuilderBase> = { id: uuid("id").primaryKey() }
+  for (const [model, authTable] of Object.entries(authTables)) {
+    const columns: Record<string, PgColumnBuilderBase> = {
+      id: model === "verification" ? text("id").primaryKey() : uuid("id").primaryKey()
+    }
     const fieldIndexes: string[] = []
 
     for (const [key, field] of Object.entries(authTable.fields)) {
