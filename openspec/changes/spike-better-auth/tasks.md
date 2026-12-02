@@ -132,8 +132,8 @@ Shared for every task:
     `passkeyUserVerification.integration.test.ts`, each case on the workforce instance (user signed
     in by email and password) and the portal instance (contact signed in by email OTP), every
     ceremony through `auth.handler` with the challenge cookie, answered by
-    `support/softwareAuthenticator.ts` (ES256, `none` attestation, a key pair per run, UP always
-    set, UV switchable):
+    `support/softwareAuthenticator.ts` (ES256, `none` attestation, a key pair per authenticator, UP
+    always set, UV switchable):
     - "registration and authentication options require user verification on the workforce / portal
       instance when it is required": `authenticatorSelection.userVerification` and
       `userVerification` are `"required"`.
@@ -153,8 +153,9 @@ Shared for every task:
       with a passkey row, assertion 200 with a session cookie). A passkey is a second factor only on
       an instance configured with `"required"`, which `mfa-policy` must set.
     - Mutation checks: an authenticator that always sets UV turned the two refusal pairs red (200
-      instead of 400); one that never sets UV turned the two sign-in pairs red (registration 400);
-      dropping `authenticatorSelection` turned the options pair and both refusal pairs red.
+      instead of 400); one that never sets UV turned the two pairs that first register with UV red
+      (registration 400); dropping `authenticatorSelection` turned the options pair and both refusal
+      pairs red.
 
 - [ ] 4. Proof 2: OIDC SSO against a mock IdP
   - Do: `support/mockOidcIdp.ts`: an MSW handler set for discovery, JWKS, authorize and token
