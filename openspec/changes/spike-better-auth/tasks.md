@@ -111,7 +111,7 @@ Shared for every task:
       secrets between the two pairs turns all four red, and the shared-secret pair also fails with
       the portal's cookie cache off.
 
-- [ ] 3. Proof 5: passkeys with user verification required
+- [x] 3. Proof 5: passkeys with user verification required
   - Do: `support/softwareAuthenticator.ts`: an ES256 software authenticator that answers
     registration and authentication options with an attestation (`none`) and an assertion, with a
     switch for the UV flag, using `@simplewebauthn/server` helpers for CBOR and COSE.
@@ -122,7 +122,39 @@ Shared for every task:
   - Done when: the four behaviours are tested on both instances and the verdict is recorded.
   - Verify:
     `pnpm --filter @remit/web exec vitest run --config vitest.integration.config.ts tests/better-auth/passkeyUserVerification.integration.test.ts`
-  - Verdict:
+  - Verdict: passed. With `authenticatorSelection: { userVerification: "required" }` the plugin
+    refuses a ceremony without the UV flag on both instances; left at its default it only prefers UV
+    and accepts a ceremony without it, as R9 read. The plugin passes
+    `requireUserVerification: options.authenticatorSelection?.userVerification === "required"` to
+    `verifyRegistrationResponse` and `verifyAuthenticationResponse` (`@better-auth/passkey` 1.7.25
+    `dist/index.mjs` lines 444 and 577), overriding `@simplewebauthn/server`'s own default of
+    `true`; the options default to `"preferred"` (lines 264 and 364). Evidence,
+    `passkeyUserVerification.integration.test.ts`, each case on the workforce instance (user signed
+    in by email and password) and the portal instance (contact signed in by email OTP), every
+    ceremony through `auth.handler` with the challenge cookie, answered by
+    `support/softwareAuthenticator.ts` (ES256, `none` attestation, a key pair per run, UP always
+    set, UV switchable):
+    - "registration and authentication options require user verification on the workforce / portal
+      instance when it is required": `authenticatorSelection.userVerification` and
+      `userVerification` are `"required"`.
+    - "a registration without user verification is refused on the … instance when it is required":
+      `/passkey/verify-registration` answers 400 (logged "User verification was required, but user
+      could not be verified") and no `passkey` / `portal_passkey` row exists.
+    - "an assertion without user verification is refused and creates no session on the … instance
+      when it is required": a passkey registered with UV, then `/passkey/verify-authentication`
+      without UV answers 400 (logged "User verification required, but user could not be verified"),
+      sets no session cookie, and `session` / `portal_session` gains no row.
+    - "an assertion with user verification signs in on the … instance when it is required": 200, the
+      response names the user, a session cookie is set and the instance's own session table gains
+      one row.
+    - The default, as evidence: "options only prefer user verification on the … instance when it is
+      left at the default" (`"preferred"` in both options) and "a passkey without user verification
+      registers and signs in on the … instance when it is left at the default" (registration 200
+      with a passkey row, assertion 200 with a session cookie). A passkey is a second factor only on
+      an instance configured with `"required"`, which `mfa-policy` must set.
+    - Mutation checks: an authenticator that always sets UV turned the two refusal pairs red (200
+      instead of 400); one that never sets UV turned the two sign-in pairs red (registration 400);
+      dropping `authenticatorSelection` turned the options pair and both refusal pairs red.
 
 - [ ] 4. Proof 2: OIDC SSO against a mock IdP
   - Do: `support/mockOidcIdp.ts`: an MSW handler set for discovery, JWKS, authorize and token
