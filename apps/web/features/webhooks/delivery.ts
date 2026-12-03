@@ -36,6 +36,13 @@ type DeliveryRow = {
   active: boolean
 }
 
+type DeliveryTransaction = Parameters<Parameters<typeof database.transaction>[0]>[0]
+
+type DisabledEndpoint = {
+  endpointId: string
+  consecutiveFailures: number
+}
+
 // Thrown after a failed attempt has been recorded, so BullMQ schedules the next one with backoff.
 // The message names nothing about the endpoint: the worker logs it, and a URL can carry a token in
 // its query string.
@@ -68,11 +75,22 @@ export async function sendWebhookDelivery(
 
   const decision = decideWebhookDelivery(result.outcome, attemptNumber)
 
-  const recorded = await recordAttempt(row, { attemptNumber, attemptedAt, result, decision })
+  const recorded = await database.transaction(async (transaction) => {
+    const attempt = { attemptNumber, attemptedAt, result, decision }
+
+    if (!(await recordAttempt(transaction, row, attempt))) return null
+
+    return {
+      disabled:
+        result.outcome === "endpoint_inactive"
+          ? null
+          : await settleEndpoint(transaction, row.endpointId, decision)
+    }
+  })
 
   if (!recorded) return null
 
-  if (result.outcome !== "endpoint_inactive") await settleEndpoint(row.endpointId, decision)
+  if (recorded.disabled) await reportEndpointDisabled(recorded.disabled)
 
   if (decision !== "retry") await pruneDeliveries(row.endpointId, attemptedAt)
 
@@ -89,15 +107,25 @@ export async function settleExhaustedWebhookDelivery(
   deliveryId: string,
   now: Date = new Date()
 ): Promise<boolean> {
-  const [settled] = await database
-    .update(webhookDeliveries)
-    .set({ status: "failed", completedAt: now })
-    .where(and(eq(webhookDeliveries.id, deliveryId), eq(webhookDeliveries.status, "pending")))
-    .returning({ endpointId: webhookDeliveries.endpointId })
+  const settled = await database.transaction(async (transaction) => {
+    const [delivery] = await transaction
+      .update(webhookDeliveries)
+      .set({ status: "failed", completedAt: now })
+      .where(and(eq(webhookDeliveries.id, deliveryId), eq(webhookDeliveries.status, "pending")))
+      .returning({ endpointId: webhookDeliveries.endpointId })
+
+    if (!delivery) return null
+
+    return {
+      endpointId: delivery.endpointId,
+      disabled: await settleEndpoint(transaction, delivery.endpointId, "failed")
+    }
+  })
 
   if (!settled) return false
 
-  await settleEndpoint(settled.endpointId, "failed")
+  if (settled.disabled) await reportEndpointDisabled(settled.disabled)
+
   await pruneDeliveries(settled.endpointId, now)
 
   return true
@@ -165,6 +193,7 @@ type RecordedAttempt = {
 }
 
 async function recordAttempt(
+  transaction: DeliveryTransaction,
   row: DeliveryRow,
   { attemptNumber, attemptedAt, result, decision }: RecordedAttempt
 ): Promise<boolean> {
@@ -175,7 +204,7 @@ async function recordAttempt(
     outcome: result.outcome
   }
 
-  const updated = await database
+  const updated = await transaction
     .update(webhookDeliveries)
     .set({
       attemptCount: attemptNumber,
@@ -198,23 +227,25 @@ async function recordAttempt(
 
 // A success clears the failure streak; a delivery that exhausted its retries extends it, and the
 // streak crossing the threshold switches the endpoint off. A retry in progress touches neither: one
-// flaky attempt is not a failed delivery.
+// flaky attempt is not a failed delivery. It runs in the transaction that settles the delivery row,
+// so a reader that sees the delivery settled also sees the streak that counts it.
 async function settleEndpoint(
+  transaction: DeliveryTransaction,
   endpointId: string,
   decision: WebhookDeliveryDecision
-): Promise<void> {
-  if (decision === "retry") return
+): Promise<DisabledEndpoint | null> {
+  if (decision === "retry") return null
 
   if (decision === "succeeded") {
-    await database
+    await transaction
       .update(webhookEndpoints)
       .set({ consecutiveFailures: 0 })
       .where(eq(webhookEndpoints.id, endpointId))
 
-    return
+    return null
   }
 
-  const [endpoint] = await database
+  const [endpoint] = await transaction
     .update(webhookEndpoints)
     .set({ consecutiveFailures: sql`${webhookEndpoints.consecutiveFailures} + 1` })
     .where(eq(webhookEndpoints.id, endpointId))
@@ -223,25 +254,32 @@ async function settleEndpoint(
       active: webhookEndpoints.active
     })
 
-  if (!endpoint?.active || !shouldDisableWebhookEndpoint(endpoint.consecutiveFailures)) return
+  if (!endpoint?.active || !shouldDisableWebhookEndpoint(endpoint.consecutiveFailures)) return null
 
-  const disabled = await database
+  const disabled = await transaction
     .update(webhookEndpoints)
     .set({ active: false, disabledReason: "consecutive_failures" })
     .where(and(eq(webhookEndpoints.id, endpointId), eq(webhookEndpoints.active, true)))
     .returning({ id: webhookEndpoints.id })
 
-  if (disabled.length === 0) return
+  if (disabled.length === 0) return null
 
+  return { endpointId, consecutiveFailures: endpoint.consecutiveFailures }
+}
+
+async function reportEndpointDisabled({
+  endpointId,
+  consecutiveFailures
+}: DisabledEndpoint): Promise<void> {
   logger.warn(
-    { action: "webhooks.delivery", endpointId, consecutiveFailures: endpoint.consecutiveFailures },
+    { action: "webhooks.delivery", endpointId, consecutiveFailures },
     "Webhook endpoint disabled after consecutive failed deliveries"
   )
 
   await writeAudit("webhook.endpoint.auto_disabled", {
     targetEntityType: "webhook_endpoint",
     targetEntityId: endpointId,
-    metadata: { consecutiveFailures: endpoint.consecutiveFailures }
+    metadata: { consecutiveFailures }
   })
 }
 

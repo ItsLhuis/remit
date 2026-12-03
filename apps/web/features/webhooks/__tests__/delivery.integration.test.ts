@@ -1,7 +1,7 @@
 import { createServer, type IncomingHttpHeaders, type Server, type ServerResponse } from "node:http"
 import { type AddressInfo } from "node:net"
 
-import { eq } from "drizzle-orm"
+import { eq, sql } from "drizzle-orm"
 
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
 
@@ -69,6 +69,69 @@ async function readDelivery(id: string) {
 
 function firstOutcome(attempts: unknown): unknown {
   return Array.isArray(attempts) ? (attempts[0] as { outcome?: unknown }).outcome : undefined
+}
+
+async function waitUntilBlockedOnALock(): Promise<void> {
+  for (let attempt = 0; attempt < 200; attempt += 1) {
+    const rows = await database.execute<{ waiting: number }>(
+      sql`select count(*)::int as waiting from pg_stat_activity where wait_event_type = 'Lock'`
+    )
+
+    if (Number(rows[0]?.waiting ?? 0) > 0) return
+
+    await new Promise((resolve) => setTimeout(resolve, 20))
+  }
+
+  throw new Error("the settle never blocked on the endpoint row")
+}
+
+// Another connection holds the endpoint row, so the settle parks on its failure-count update; the
+// delivery row read then is what a poller sees between the delivery settling and the count moving.
+async function readDeliveryWhileEndpointLocked(
+  deliveryId: string,
+  endpointId: string,
+  settle: () => Promise<unknown>
+) {
+  let release = () => {}
+  const released = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  let markLocked = () => {}
+  const locked = new Promise<void>((resolve) => {
+    markLocked = resolve
+  })
+
+  const holder = database.transaction(async (transaction) => {
+    await transaction
+      .select({ id: webhookEndpoints.id })
+      .from(webhookEndpoints)
+      .where(eq(webhookEndpoints.id, endpointId))
+      .for("update")
+    markLocked()
+    await released
+  })
+
+  await locked
+
+  const settling = settle()
+
+  try {
+    await waitUntilBlockedOnALock()
+
+    return await readDelivery(deliveryId)
+  } finally {
+    release()
+    await Promise.allSettled([holder, settling])
+  }
+}
+
+async function readConsecutiveFailures(endpointId: string) {
+  const [row] = await database
+    .select({ consecutiveFailures: webhookEndpoints.consecutiveFailures })
+    .from(webhookEndpoints)
+    .where(eq(webhookEndpoints.id, endpointId))
+
+  return row?.consecutiveFailures
 }
 
 describe("webhook delivery", () => {
@@ -206,6 +269,19 @@ describe("webhook delivery", () => {
     expect(audits).toHaveLength(1)
   })
 
+  test("a failed delivery never reads failed before its endpoint's streak counts it", async () => {
+    const endpoint = await makeWebhookEndpoint({ url: "https://10.0.0.5/hook" })
+    const delivery = await makeWebhookDelivery({ endpointId: endpoint.id })
+
+    const seen = await readDeliveryWhileEndpointLocked(delivery.id, endpoint.id, () =>
+      sendWebhookDelivery(delivery.id)
+    )
+
+    expect(seen?.status).toBe("pending")
+    expect((await readDelivery(delivery.id))?.status).toBe("failed")
+    expect(await readConsecutiveFailures(endpoint.id)).toBe(1)
+  })
+
   test("sends nothing for a delivery that already finished when its job is re-delivered", async () => {
     const endpoint = await makeWebhookEndpoint({ url: receiverUrl })
     const delivery = await makeWebhookDelivery({ endpointId: endpoint.id, status: "succeeded" })
@@ -254,6 +330,19 @@ describe("deliveries that outlive their job", () => {
     expect(row?.lastStatusCode).toBe(502)
     expect(row?.completedAt).not.toBeNull()
     expect(endpointRow?.consecutiveFailures).toBe(1)
+  })
+
+  test("an exhausted delivery never reads failed before its endpoint's streak counts it", async () => {
+    const endpoint = await makeWebhookEndpoint({ url: receiverUrl })
+    const delivery = await makeWebhookDelivery({ endpointId: endpoint.id, attemptCount: 2 })
+
+    const seen = await readDeliveryWhileEndpointLocked(delivery.id, endpoint.id, () =>
+      settleExhaustedWebhookDelivery(delivery.id)
+    )
+
+    expect(seen?.status).toBe("pending")
+    expect((await readDelivery(delivery.id))?.status).toBe("failed")
+    expect(await readConsecutiveFailures(endpoint.id)).toBe(1)
   })
 
   test("an exhausted job leaves a delivery that already finished as it was", async () => {
