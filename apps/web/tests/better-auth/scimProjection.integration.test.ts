@@ -98,6 +98,7 @@ function buildScimAuth({ rejectReconciliation }: ScimInstanceOptions = {}) {
   const projectedStates: SCIMProjectedUserState[] = []
   const identityStates: SCIMIdentityState[] = []
   const resetTokens: string[] = []
+  const grantCountsBeforeRefusal: number[] = []
   const projection: SCIMProjection = {
     roles: {
       map: ({ source }) => {
@@ -119,7 +120,18 @@ function buildScimAuth({ rejectReconciliation }: ScimInstanceOptions = {}) {
         await transaction.create({ model: GRANT_MODEL, data: { userId: state.userId, role } })
       }
 
-      if (rejectReconciliation?.(state)) throw new Error("Remit refused the grants")
+      if (!rejectReconciliation?.(state)) return
+
+      // Counted through the transaction, the only reader that sees its uncommitted writes: a rollback
+      // test then tells a grant written and rolled back from a write that threw before the refusal.
+      grantCountsBeforeRefusal.push(
+        await transaction.count({
+          model: GRANT_MODEL,
+          where: [{ field: "userId", value: state.userId }]
+        })
+      )
+
+      throw new Error("Remit refused the grants")
     }
   }
   const { auth, tables } = buildWorkforceAuth({
@@ -147,7 +159,7 @@ function buildScimAuth({ rejectReconciliation }: ScimInstanceOptions = {}) {
     }
   })
 
-  return { auth, tables, projectedStates, identityStates, resetTokens }
+  return { auth, tables, projectedStates, identityStates, resetTokens, grantCountsBeforeRefusal }
 }
 
 type ScimAuth = ReturnType<typeof buildScimAuth>["auth"]
@@ -426,6 +438,7 @@ describe("SCIM group-to-role projection and deactivation on the workforce instan
       expect(await findEmployee()).toBeUndefined()
       expect(await database.$count(scimUserTable)).toBe(0)
       expect(instance.projectedStates).toHaveLength(0)
+      expect(instance.identityStates).toHaveLength(0)
     }
   )
 
@@ -492,7 +505,6 @@ describe("SCIM group-to-role projection and deactivation on the workforce instan
       expect(response.body.detail).toBe("SCIM projection reconciliation failed")
       expect(await findEmployee()).toBeUndefined()
       expect(await database.$count(scimUserTable)).toBe(0)
-      expect(await listGrants()).toEqual([])
     })
 
     test("the SCIM request is rolled back and leaves no membership or grant when the callback wrote the grant", async () => {
@@ -507,7 +519,7 @@ describe("SCIM group-to-role projection and deactivation on the workforce instan
         createGroupRequest(FINANCE_GROUP, [scimUserId], bearer)
       )
 
-      expect(failing.projectedStates.at(-1)?.grants).toHaveLength(1)
+      expect(failing.grantCountsBeforeRefusal).toEqual([1])
       expect(response.status).toBe(500)
       expect(response.body.detail).toBe("SCIM projection reconciliation failed")
       expect(await listGrants()).toEqual([])

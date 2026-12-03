@@ -434,10 +434,12 @@ Shared for every task:
       deactivation and the grants are recomputed from them (lines 1767 and 1914).
     - "the SCIM request is rolled back and leaves no user when it provisions the user" (a
       `reconcileUser` that always throws, after its writes): `POST /Users` answers 500 with "SCIM
-      projection reconciliation failed", the callback ran once, and no `user`, `scimUser` or grant
-      row exists. "the SCIM request is rolled back and leaves no membership or grant when the
-      callback wrote the grant" (it throws only once it has written a grant): `POST /Groups` with
-      the member answers 500 after the callback wrote one grant, and the grant table, `scimGroup`,
+      projection reconciliation failed", the callback ran once, and no `user` or `scimUser` row
+      exists. The callback receives `grants: []` here, so this test proves no grant rollback. "the
+      SCIM request is rolled back and leaves no membership or grant when the callback wrote the
+      grant" (it throws only once it has written a grant): before throwing, the callback counts the
+      user's grants through the supplied transaction and finds 1, so the grant was written;
+      `POST /Groups` with the member answers 500, and the grant table, `scimGroup`,
       `scimGroupMember` and `scimProjectionGrant` are empty.
     - The deactivation hazard (GAP-104, owner `owner`), recorded as present behaviour: "a
       deactivated user signs in again with a password when nothing refuses the sign-in" (a new
@@ -445,17 +447,24 @@ Shared for every task:
       not expired" (`getSession` without `disableCookieCache` returns the user while the user has no
       session row; production caches for 5 minutes). Better Auth keeps no disabled state on a user;
       the plugin leaves it to `identity.reconcileUser`. Not a failure of the proof: sessions are
-      deleted as claimed, and Ory Polis would leave the same duty with Remit.
+      deleted as claimed, and Ory Polis would leave the same duty with Remit. The two halves take
+      two remedies: a `databaseHooks.session.create.before` that refuses a user whose recorded state
+      is disabled closes the re-sign-in; the cookie-cache window is either accepted on purpose (at
+      most the cache's lifetime) or closed by reading protected requests with `disableCookieCache`,
+      the owner's choice.
     - Mutation checks: `transaction: false` turned all twelve tests red (the managed-connection API
       threw `SCIM_REQUIRES_NATIVE_TRANSACTIONS`); a callback that never throws turned both rollback
-      tests red (201 instead of 500); `exists` accepting every role turned the existence test red
-      (an `auditor` grant); sending the issued bearer turned both refusal tests red (201); removing
-      another member id turned the revocation test red (the grant stayed); dropping
-      `disableCookieCache` turned the deactivation test red on its `getSession` assertion; the
-      cookie cache off turned the cached-session test red; and a
+      tests red (201 instead of 500); a grant written to a model Better Auth does not know (the
+      write throws, which the plugin answers with the same 500) turned the grant rollback test red
+      on its count (`[]`, not `[1]`), where the callback's input alone stayed green; `exists`
+      accepting every role turned the existence test red (an `auditor` grant); sending the issued
+      bearer turned both refusal tests red (201); removing another member id turned the revocation
+      test red (the grant stayed); dropping `disableCookieCache` turned the deactivation test red on
+      its `getSession` assertion; the cookie cache off turned the cached-session test red; and a
       `databaseHooks.session.create.before` returning false for a user whose last identity state is
       inactive turned the re-sign-in test red (401 `FAILED_TO_CREATE_SESSION`, `better-auth`
-      `dist/db/with-hooks.mjs` line 18), which is the configuration GAP-104 asks for.
+      `dist/db/with-hooks.mjs` line 18), which closes GAP-104's re-sign-in hazard only: the hook
+      runs when a session is created, so it leaves the cookie-cached session untouched.
 
 - [ ] 7. Proof 6: the `auth_method` stamp
   - Do: `support/authMethodStamp.ts`: an `authMethod` session field (`input: false`) and a
