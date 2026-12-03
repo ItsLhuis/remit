@@ -34,9 +34,10 @@ export async function insertOutboxRow(
   transaction: BusinessTransaction,
   arm: ArmName,
   queue: string,
-  data: JobData
+  data: JobData,
+  jobId: string | null = null
 ): Promise<void> {
-  await transaction.insert(outbox).values({ arm, queue, data })
+  await transaction.insert(outbox).values({ arm, queue, jobId, data })
   await transaction.execute(sql`SELECT pg_notify(${OUTBOX_CHANNEL}, ${arm})`)
 }
 

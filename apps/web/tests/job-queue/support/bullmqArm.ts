@@ -14,13 +14,20 @@ import IORedis from "ioredis"
 
 import { Client } from "pg"
 
-import { createOutboxRelay, insertOutboxRow, type OutboxRelay } from "./outboxRelay"
+import {
+  createOutboxRelay,
+  insertOutboxRow,
+  type OutboxRelay,
+  type PublishOutboxRow
+} from "./outboxRelay"
 import {
   type ArmName,
   failOnRecordedErrors,
+  type JobCounts,
   type JobHandler,
   type QueueArm,
-  requireEnvironmentVariable
+  requireEnvironmentVariable,
+  toKeyedJobId
 } from "./queueArm"
 import { type JobData, QUEUE_SPIKE_BULLMQ_SCHEMA } from "./spikeSchemas"
 
@@ -29,7 +36,8 @@ import { type JobData, QUEUE_SPIKE_BULLMQ_SCHEMA } from "./spikeSchemas"
 const QUEUE_PREFIX = "remit-spike"
 
 type SpikeQueue = {
-  add(name: string, data: JobData, options: { jobId: string }): Promise<unknown>
+  add(name: string, data: JobData, options?: { jobId?: string }): Promise<unknown>
+  getJobCounts(): Promise<Record<string, number>>
 }
 
 type SpikeWorker = {
@@ -70,9 +78,24 @@ type BullmqBackend = {
   close(): Promise<void>
 }
 
-export function createBullmqArm(name: Extract<ArmName, "A" | "B">): QueueArm {
+export type BullmqArmName = Extract<ArmName, "A" | "B">
+
+type BullmqArmOptions = {
+  startsRelay?: boolean
+}
+
+// `publishOutboxRow` is the relay's publish step on its own, so a caller that runs the relay's
+// steps by hand, or starts its own relay, publishes exactly as the arm's relay would.
+export type BullmqArm = QueueArm & {
+  publishOutboxRow: PublishOutboxRow
+}
+
+export function createBullmqArm(
+  name: BullmqArmName,
+  { startsRelay = true }: BullmqArmOptions = {}
+): BullmqArm {
   const errors: unknown[] = []
-  const backend = name === "A" ? createRedisBackend(errors) : createPostgresQueueBackend(errors)
+  const backend = createBullmqBackend(name, errors)
   const queues = new Map<string, SpikeQueue>()
   const workers: SpikeWorker[] = []
   let relay: OutboxRelay | null = null
@@ -89,21 +112,27 @@ export function createBullmqArm(name: Extract<ArmName, "A" | "B">): QueueArm {
     return opened
   }
 
+  async function publishOutboxRow(row: Parameters<PublishOutboxRow>[0]): Promise<void> {
+    const queue = await getQueue(row.queue)
+
+    await queue.add(row.queue, row.data, { jobId: row.jobId ?? row.id })
+  }
+
   return {
     name,
+    publishOutboxRow,
     async start() {
       await backend.prepare()
 
-      relay = createOutboxRelay(name, async (row) => {
-        const queue = await getQueue(row.queue)
+      if (!startsRelay) return
 
-        await queue.add(row.queue, row.data, { jobId: row.id })
-      })
-
+      relay = createOutboxRelay(name, publishOutboxRow)
       await relay.start()
     },
-    async enqueue(transaction, queue, data) {
-      await insertOutboxRow(transaction, name, queue, data)
+    async enqueue(transaction, queue, data, options) {
+      const jobId = options?.key === undefined ? null : toKeyedJobId(options.key)
+
+      await insertOutboxRow(transaction, name, queue, data, jobId)
     },
     async work(queue, handler, options) {
       const worker = backend.openWorker(
@@ -115,6 +144,11 @@ export function createBullmqArm(name: Extract<ArmName, "A" | "B">): QueueArm {
       workers.push(worker)
       await worker.waitUntilReady()
     },
+    async countJobs(queue) {
+      const counts = await (await getQueue(queue)).getJobCounts()
+
+      return toJobCounts(counts)
+    },
     async stop() {
       await relay?.stop()
       await Promise.all(workers.map((worker) => worker.close()))
@@ -122,6 +156,10 @@ export function createBullmqArm(name: Extract<ArmName, "A" | "B">): QueueArm {
       failOnRecordedErrors(name, errors)
     }
   }
+}
+
+export function createBullmqBackend(name: BullmqArmName, errors: unknown[]): BullmqBackend {
+  return name === "A" ? createRedisBackend(errors) : createPostgresQueueBackend(errors)
 }
 
 function createRedisBackend(errors: unknown[]): BullmqBackend {
@@ -220,7 +258,7 @@ function createPostgresQueueBackend(errors: unknown[]): BullmqBackend {
   }
 }
 
-function toQueueName(queue: string): string {
+export function toQueueName(queue: string): string {
   return `${QUEUE_PREFIX}-${queue}`
 }
 
@@ -229,5 +267,12 @@ function toProcessor(queue: string, handler: JobHandler): Processor {
     if (!job.id) throw new Error(`A job on ${queue} reached its worker without an id`)
 
     await handler({ id: job.id, queue, data: job.data })
+  }
+}
+
+function toJobCounts(counts: Record<string, number>): JobCounts {
+  return {
+    completed: counts.completed ?? 0,
+    total: Object.values(counts).reduce((sum, count) => sum + count, 0)
   }
 }

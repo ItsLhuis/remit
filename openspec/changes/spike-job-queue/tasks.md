@@ -42,7 +42,7 @@ Shared ground for every task (read the proposal's Scope and Decisions first):
   - Verify:
     `pnpm --filter @remit/web exec vitest run --config vitest.integration.config.ts tests/job-queue`
 
-- [ ] 2. Proof 1: transactional enqueue
+- [x] 2. Proof 1: transactional enqueue
   - Do: `transactionalEnqueue.integration.test.ts`, scenario code in `support/` so task 6 can rerun
     it. Per arm: 200 business transactions, 100 committing and 100 throwing after the enqueue; a
     transaction held open 2 s while a worker polls; a duplicate enqueue with one deterministic key
@@ -142,3 +142,57 @@ Shared ground for every task (read the proposal's Scope and Decisions first):
   - Verify: `pnpm exec vitest run tests/docs`
 
 ## Verdicts
+
+### Proof 1: transactional enqueue
+
+Run on 2026-12-03 with BullMQ 6.7.6 and pg-boss 12.40.1, against the test stack's PostgreSQL 18.7
+(5433) and Redis 8.10.3 (6380). Suite:
+`apps/web/tests/job-queue/transactionalEnqueue.integration.test.ts`, scenarios in
+`support/proofs/transactionalEnqueue.ts`.
+
+| Criterion                                           | A      | B      | C      |
+| --------------------------------------------------- | ------ | ------ | ------ |
+| 200 transactions: exactly the 100 committed run     | passed | passed | passed |
+| No job starts while its transaction is held open    | passed | passed | passed |
+| Duplicate with one key in one transaction runs once | passed | passed | passed |
+| Relay stopped after claim, before enqueue           | passed | passed | n/a    |
+| Relay stopped after enqueue, before mark            | passed | passed | n/a    |
+| **Verdict**                                         | passed | passed | passed |
+
+Evidence:
+
+- Commit or roll back: per arm, 100 committed and 100 rolled-back transactions (one in two throws
+  after its enqueue, five in flight at a time); 100 business rows persisted; the handler ran 100
+  times, once for each committed row and never for a rolled-back one; the back end held exactly 100
+  jobs, all completed; no outbox row left unpublished (A and B: 100 published rows).
+- Held open 2 s with the worker already running: 0 runs while open, 1 after commit, the handler
+  starting 51 ms (A), 33 ms (B) and 4 ms (C) after the commit returned.
+- Duplicate key: one run and one job in the back end (1 completed of 1). Mechanisms:
+  - A and B: the key is hashed to a name-based UUID (`toKeyedJobId`, version 8 over SHA-256) stored
+    in the outbox row's `job_id`; the relay publishes both rows (2 published) with that BullMQ job
+    id, and BullMQ ignores an add whose id already exists in the queue, whatever its state. The
+    collapse lasts only as long as the first job is kept: once `removeOnComplete` or `removeOnFail`
+    removes it (production keeps completed jobs 24 h, at most 1,000, in
+    `apps/web/lib/jobs/queue.ts`), the same id enqueues again.
+  - C: the same UUID as the `send` option `id`. pg-boss's job primary key is `(name, id)` and a send
+    inserts with `ON CONFLICT DO NOTHING`, so the second send returns `null` and collapses for as
+    long as the first row exists in any state, until retention deletes it (read from
+    `pg-boss/dist/plans.js`; measured here inside one transaction only). `singletonKey` was not
+    used: on a `standard` queue it collapses nothing without `singletonSeconds` or a `short`,
+    `singleton`, `stately` or `exclusive` policy, each of which collapses only within the states it
+    names.
+- Relay crash, A and B, each point ending with 1 run, 1 job (1 completed) and the row published
+  once:
+  - after claim, before enqueue: the row was claimed with a 2 s lease and never enqueued; 0 runs
+    before the restart; the restarted relay reclaimed it once the lease ran out (about 2.2 s).
+  - after enqueue, before mark: the row's job ran once before the restart; the restarted relay
+    reclaimed and re-published it, BullMQ collapsed the add on the job id, and the relay marked it
+    published.
+- C11-2 re-check (recorded, not a pass condition): a plain BullMQ `Queue.add` inside a business
+  transaction that then throws survives the rollback on both backends of BullMQ 6.7.6. The business
+  row is gone, the queue holds 1 job, and the worker runs it once, on Redis (A) and on the Postgres
+  backend (B) alike: the add goes over BullMQ's own connection, never the business transaction's.
+- Each assertion was seen failing for the right reason with the arms mutated: pg-boss `send` without
+  `db` ran 200 jobs (100 for rolled-back rows) and ran the held-open job during the hold; job ids
+  without the key ran the duplicate twice on every arm; a fresh job id per publish ran the
+  after-enqueue crash twice on A and B.

@@ -22,16 +22,18 @@ export const businessRows = spikeSchema.table("business_row", {
 })
 
 // `id` is a UUIDv7, so ordering by it claims the oldest rows first, and it doubles as the job id
-// the relay enqueues with: BullMQ refuses a custom id that has a colon or is all digits, and pg-boss
-// takes only a UUID, so one value suits every arm. `claimed_until` is the relay's lease: a claimer
-// that dies between claiming a row and marking it published leaves a row another pass reclaims once
-// the lease runs out.
+// the relay enqueues with unless `job_id` carries one derived from a deterministic key: BullMQ
+// refuses a custom id that has a colon or is all digits, and pg-boss takes only a UUID, so one value
+// suits every arm. Two rows sharing a `job_id` are both published and collapse in the queue.
+// `claimed_until` is the relay's lease: a claimer that dies between claiming a row and marking it
+// published leaves a row another pass reclaims once the lease runs out.
 export const outbox = spikeSchema.table("outbox", {
   id: uuid("id")
     .primaryKey()
     .default(sql`uuidv7()`),
   arm: text("arm").notNull(),
   queue: text("queue").notNull(),
+  jobId: uuid("job_id"),
   data: jsonb("data").$type<JobData>().notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   claimedUntil: timestamp("claimed_until", { withTimezone: true }),
@@ -51,6 +53,7 @@ const CREATE_SPIKE_TABLES = [
     "id" uuid PRIMARY KEY DEFAULT uuidv7(),
     "arm" text NOT NULL,
     "queue" text NOT NULL,
+    "job_id" uuid,
     "data" jsonb NOT NULL,
     "created_at" timestamptz NOT NULL DEFAULT now(),
     "claimed_until" timestamptz,

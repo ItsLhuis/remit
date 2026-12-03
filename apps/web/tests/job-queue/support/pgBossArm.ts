@@ -2,7 +2,12 @@ import { sql } from "drizzle-orm"
 
 import { fromDrizzle, PgBoss } from "pg-boss"
 
-import { failOnRecordedErrors, type QueueArm, requireEnvironmentVariable } from "./queueArm"
+import {
+  failOnRecordedErrors,
+  type QueueArm,
+  requireEnvironmentVariable,
+  toKeyedJobId
+} from "./queueArm"
 import { type JobData, QUEUE_SPIKE_PGBOSS_SCHEMA } from "./spikeSchemas"
 
 // `useListenNotify` on the instance and `notify` on each queue together let a send wake a worker
@@ -33,9 +38,15 @@ export function createPgBossArm(): QueueArm {
     async start() {
       await boss.start()
     },
-    async enqueue(transaction, queue, data) {
+    // A keyed job is sent with a fixed `id`: the job table's primary key is (name, id) and a send
+    // inserts with ON CONFLICT DO NOTHING, so a second send collapses for as long as the first row is
+    // kept, whatever its state. `singletonKey` would not do: on a `standard` queue it collapses
+    // nothing unless `singletonSeconds` is set as well.
+    async enqueue(transaction, queue, data, options) {
+      const id = options?.key === undefined ? undefined : toKeyedJobId(options.key)
+
       await ensureQueue(queue)
-      await boss.send(queue, data, { db: fromDrizzle(transaction, sql) })
+      await boss.send(queue, data, { db: fromDrizzle(transaction, sql), id })
     },
     async work(queue, handler, options) {
       await ensureQueue(queue)
@@ -44,6 +55,16 @@ export function createPgBossArm(): QueueArm {
           await handler({ id: job.id, queue, data: job.data })
         }
       })
+    },
+    async countJobs(queue) {
+      await ensureQueue(queue)
+
+      const jobs = await boss.findJobs(queue, { limit: 100_000 })
+
+      return {
+        completed: jobs.filter((job) => job.state === "completed").length,
+        total: jobs.length
+      }
     },
     async stop() {
       await boss.stop({ graceful: true })
