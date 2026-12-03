@@ -1,6 +1,6 @@
 import { type BetterAuthPlugin } from "better-auth"
 
-// The vocabulary `mfa-policy` reads: one value per sign-in path the two instances offer.
+// The methods a session can record: one value per sign-in path the two instances offer.
 const AUTH_METHODS = [
   "password",
   "password_totp",
@@ -33,14 +33,21 @@ const AUTH_METHOD_BY_SIGN_IN_PATH: ReadonlyMap<string, AuthMethod> = new Map([
   ["/magic-link/verify", "magic_link"]
 ])
 
+// `/change-password` with `revokeOtherSessions` re-issues the session without passing its fields
+// on, for the user the request is signed in as (`better-auth` `dist/api/routes/update-user.mjs`).
+// It is the only path that may read the signed-in session: elsewhere that session can belong to
+// another user, as on `/verify-email` with `autoSignInAfterVerification`, which signs in the link's
+// user whatever cookie the request carries.
+const PASSWORD_CHANGE_PATH = "/change-password"
+
 // Stamps how a session signed in on its row as it is created. The field takes no input, so
-// `/update-session` refuses it, and no sign-in endpoint copies its body into the session. A session Better Auth re-issues keeps the method
-// of the one it replaces: `twoFactor` passes the old session's fields into the new one on
-// enrolment, enable and disable, and `/change-password` creates one for a request that is already
-// signed in. Any other session is refused, so a path outside the vocabulary fails its sign-in
-// instead of carrying a method that does not describe it. Better Auth runs the database hooks a
-// plugin's `init` returns beside the instance's own (`better-auth` `dist/context/helpers.mjs`), so
-// the stamp needs nothing from either instance's options.
+// `/update-session` refuses it, and no sign-in endpoint copies its body into the session. A session
+// Better Auth re-issues keeps the method of the one it replaces: `twoFactor` passes the old
+// session's fields into the new one on enrolment, enable and disable, and a password change reads
+// the signed-in session. Any other session is refused, so a path outside the vocabulary fails its
+// sign-in instead of carrying a method that does not describe it. Better Auth runs the database
+// hooks a plugin's `init` returns beside the instance's own (`better-auth`
+// `dist/context/helpers.mjs`), so the stamp needs nothing from either instance's options.
 export function authMethodStamp() {
   return {
     id: "auth-method-stamp",
@@ -57,10 +64,13 @@ export function authMethodStamp() {
           session: {
             create: {
               before: async (session, context) => {
+                const path = context?.path ?? ""
                 const authMethod =
                   readAuthMethod(session) ??
-                  AUTH_METHOD_BY_SIGN_IN_PATH.get(context?.path ?? "") ??
-                  readAuthMethod(context?.context.session?.session)
+                  AUTH_METHOD_BY_SIGN_IN_PATH.get(path) ??
+                  (path === PASSWORD_CHANGE_PATH
+                    ? readAuthMethod(context?.context.session?.session)
+                    : undefined)
 
                 if (!authMethod) return false
 

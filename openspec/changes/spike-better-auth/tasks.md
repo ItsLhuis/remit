@@ -490,10 +490,19 @@ Shared for every task:
     data already carries (Better Auth re-issues a session by passing the old row's fields as
     `createSession`'s override, `dist/db/internal-adapter.mjs` line 285, which `twoFactor` does on
     enrolment, enable and disable, `dist/plugins/two-factor/totp/index.mjs` line 175 and `index.mjs`
-    lines 174, 198 and 283); else the sign-in path's value; else the value of the session the
-    request is signed in with (`/change-password` with `revokeOtherSessions` creates a session
-    without an override, `dist/api/routes/update-user.mjs` line 177); else it returns `false`, which
-    makes `createSession` return null (`with-hooks.mjs` line 18). Unknown paths are refused rather
+    lines 174, 198 and 283); else the sign-in path's value; else, on `/change-password` only, the
+    value of the session the request is signed in with (`/change-password` with
+    `revokeOtherSessions` creates a session without an override for that session's user,
+    `dist/api/routes/update-user.mjs` line 177); else it returns `false`, which makes
+    `createSession` return null (`with-hooks.mjs` line 18). The signed-in session is read on that
+    one path, not whenever its user matches: on other paths it can belong to someone else, and
+    `/verify-email` with `autoSignInAfterVerification` creates a session for the link's user
+    whenever the signed-in session's email differs (`email-verification.mjs` lines 289 to 292, after
+    `getSessionFromCtx` put that session in `ctx.context.session`, `dist/api/routes/session.mjs`
+    line 277), so an unscoped fallback stamped another user's session with the signed-in method; a
+    same-user check would refuse that too, but would still let an unmapped sign-in path completed
+    while signed in as the same user carry a method that does not describe it. A session that
+    carries no method, comes from no mapped path and is not a password change's is refused rather
     than left unstamped: a session with no method could not be told apart from one the hook never
     saw, and `mfa-policy` would have to treat it as the weakest anyway. The map: `/sign-in/email`
     and `/sign-up/email` (`autoSignIn`) `password`, `/two-factor/verify-totp` `password_totp`,
@@ -541,7 +550,11 @@ Shared for every task:
       `emailVerification.autoSignInAfterVerification` on, following the verification link answers
       500 `FAILED_TO_CREATE_SESSION` (`dist/api/routes/email-verification.mjs` lines 292 and 293)
       and the user's session count is unchanged. The address is marked verified before the sign-in
-      is attempted (line 287), so the refusal leaves it verified.
+      is attempted (line 287), so the refusal leaves it verified. "no session is created when a
+      signed-in user follows another user's verification link": a signed-in user follows a second
+      user's link with their own cookies; the answer is 500, sets no cookie, and the second user's
+      session count is unchanged, where reading the signed-in session on every path answered 302
+      with a session for the second user stamped `password`.
     - Refresh and cookie cache, as evidence: "a refreshed session keeps its stamp when updateAge has
       passed": with `Date` moved one day and a minute ahead, `getSession` with `disableCookieCache`
       extends `expiresAt` (`dist/api/routes/session.mjs` lines 200 to 204 update only `expiresAt`
@@ -552,30 +565,46 @@ Shared for every task:
       `disableCookieCache` answers null. The stamp never changes after creation, so a cached copy is
       never stale.
     - Mutation checks: a hook stamping a constant `password` turned the seven other path tests, the
-      portal session-update test, the password-change test and the refusal test red; deciding by
+      portal session-update test, the password-change test and both refusal tests red; deciding by
       path before the carried value turned the enrolment test red (`password_totp`); dropping the
-      signed-in session fallback turned the password-change test red (500); `input: true` turned
-      both session-update tests red (200); stamping `password` instead of refusing turned the
-      refusal test red; not moving the clock turned the refresh test red; `disableCookieCache` on
+      signed-in session fallback turned the password-change test red (500); reading the signed-in
+      session on every path turned the other-user verification test red (302); `input: true` turned
+      both session-update tests red (200); stamping `password` instead of refusing turned both
+      refusal tests red; not moving the clock turned the refresh test red; `disableCookieCache` on
       the cached read turned the cookie-cache test red. A hook preferring `context.body.authMethod`
       left the sign-in body test green, because the body schema strips the key first, so that test
-      guards Better Auth's stripping and was not seen red.
+      guards Better Auth's stripping and was not seen red. Reading the signed-in session whenever
+      its user is the new session's user, instead of on `/change-password` only, left the suite
+      green: no test signs a user in through an unmapped path while signed in as that user, so the
+      path scoping rests on the source reading above.
     - For the change that adopts the stamp, read in the source and not asserted: a trusted-device
       cookie skips the second factor, so that sign-in is stamped `password`;
       `/two-factor/verify-otp` (an emailed second factor, not configured) has no value and is
       refused; a refused session surfaces as each route's own error, and `/sign-in/email-otp` does
       not check for one (`dist/plugins/email-otp/routes.mjs` line 423), so a refusal there would be
-      a 500. `twoFactor` challenges only password sign-ins, so on the portal an enrolled TOTP factor
-      never gates an email OTP or magic-link sign-in; the vocabulary has no value for one, and
-      `portal-accounts` and `mfa-policy` must decide whether the portal's factors gate sign-in.
-      Better Auth types a plugin's session fields only from a tuple of plugins, so the harness reads
-      the stamp from `getSession` through an `in` check. The suite makes the SAML IdP's certificates
-      before it loads `@better-auth/passkey`: `@simplewebauthn/server` brings `@peculiar/x509`
-      1.14.3, whose algorithms join the `tsyringe` 4.10.0 container `@peculiar/x509` 3 shares, after
-      which x509 3 serializes with x509 1's ASN.1 classes and throws "Cannot get schema for
-      'AlgorithmIdentifier' target". The sign-in drivers of tasks 2 to 5 moved into `support/`
-      (`passwordSignIn.ts`, `portalSignIn.ts`, `passkeyCeremonies.ts`, `ssoSignIn.ts`,
-      `requests.ts`), now driven through `auth.handler`.
+      a 500. `twoFactor` challenges only password sign-ins (`index.mjs` lines 22 to 26, 93, 304 and
+      305), so on the portal an enrolled TOTP factor never gates an email OTP or magic-link sign-in;
+      the vocabulary has no value for one, and `portal-accounts` must decide whether the portal's
+      factors gate sign-in (GAP-105). Sessions created before the stamp existed carry no
+      `authMethod`, so a re-issue on one has no carried value: `/two-factor/disable` (and
+      `/two-factor/enable` when it re-issues, with the `otp` method or `skipVerificationOnEnable`)
+      is an unmapped path and refused, `/change-password` with `revokeOtherSessions` finds no value
+      on the signed-in session and is refused, and the enrolment re-issue on
+      `/two-factor/verify-totp` takes that path's `password_totp`, a method the session did not sign
+      in with. A temporary probe on a session whose stamp was cleared showed the cost, with the
+      adapter's transactions off as `apps/web/lib/auth/index.ts` leaves them: the password change
+      answered 500 with the new password saved and every session of the user deleted, and
+      `/two-factor/disable` answered 500 with the factor already removed (`index.mjs` lines 275 and
+      283). The adopting change therefore needs a backfill or a deliberate default for unstamped
+      sessions, or must sign them out, before the stamp ships. Better Auth types a plugin's session
+      fields only from a tuple of plugins, so the harness reads the stamp from `getSession` through
+      an `in` check. The suite makes the SAML IdP's certificates before it loads
+      `@better-auth/passkey`: `@simplewebauthn/server` brings `@peculiar/x509` 1.14.3, whose
+      algorithms join the `tsyringe` 4.10.0 container `@peculiar/x509` 3 shares, after which x509 3
+      serializes with x509 1's ASN.1 classes and throws "Cannot get schema for 'AlgorithmIdentifier'
+      target". The sign-in drivers of tasks 2 to 5 live in `support/` (`passwordSignIn.ts`,
+      `portalSignIn.ts`, `passkeyCeremonies.ts`, `ssoSignIn.ts`, `requests.ts`) and drive
+      `auth.handler`.
 
 - [ ] 8. Proof 7: `oauth-provider`, `mcp` and `cimd` on the workforce instance only (GAP-31)
   - Do: `oauthMcpCimd.integration.test.ts` on the workforce instance with `jwt()`,

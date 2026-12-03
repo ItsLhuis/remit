@@ -194,6 +194,16 @@ async function completeSecondFactor(
   return toCookieHeader(response.headers)
 }
 
+async function requestVerificationLink(auth: AuthEndpoint, email: string): Promise<string> {
+  await auth.handler(postJson(`${WORKFORCE_BASE_PATH}/send-verification-email`, { email }))
+
+  const mail = verificationMails.findLast((sent) => sent.email === email)
+
+  if (!mail) throw new Error(`No verification email was sent to ${email}`)
+
+  return mail.url
+}
+
 async function signUpRegistrant(auth: StampedWorkforceAuth): Promise<Headers> {
   const { headers } = await auth.api.signUpEmail({
     body: { email: REGISTRANT_EMAIL, password: WORKFORCE_PASSWORD, name: "Remit Registrant" },
@@ -425,22 +435,33 @@ describe("the auth_method stamp on both Better Auth instances", () => {
   test("no session is created when a path outside the vocabulary signs the user in", async () => {
     const verifying = buildStampedWorkforceAuth({ autoSignInAfterVerification: true })
     const staff = await signUpWithPassword(verifying.auth, STAFF_EMAIL)
-
-    await verifying.auth.handler(
-      postJson(`${WORKFORCE_BASE_PATH}/send-verification-email`, { email: STAFF_EMAIL })
-    )
-
-    const mail = verificationMails.findLast((sent) => sent.email === STAFF_EMAIL)
-
-    if (!mail) throw new Error("No verification email was sent")
-
+    const link = await requestVerificationLink(verifying.auth, STAFF_EMAIL)
     const sessionsBefore = await database.$count(workforceSessions, sql`"userId" = ${staff.userId}`)
 
-    const response = await verifying.auth.handler(new Request(mail.url))
+    const response = await verifying.auth.handler(new Request(link))
 
     expect(response.status).toBe(500)
     expect(setsSessionCookie(response)).toBe(false)
     expect(await database.$count(workforceSessions, sql`"userId" = ${staff.userId}`)).toBe(
+      sessionsBefore
+    )
+  })
+
+  test("no session is created when a signed-in user follows another user's verification link", async () => {
+    const verifying = buildStampedWorkforceAuth({ autoSignInAfterVerification: true })
+    const staff = await signUpWithPassword(verifying.auth, STAFF_EMAIL)
+    const registrant = await signUpWithPassword(verifying.auth, REGISTRANT_EMAIL)
+    const link = await requestVerificationLink(verifying.auth, REGISTRANT_EMAIL)
+    const sessionsBefore = await database.$count(
+      workforceSessions,
+      sql`"userId" = ${registrant.userId}`
+    )
+
+    const response = await verifying.auth.handler(new Request(link, { headers: staff.cookies }))
+
+    expect(response.status).toBe(500)
+    expect(setsSessionCookie(response)).toBe(false)
+    expect(await database.$count(workforceSessions, sql`"userId" = ${registrant.userId}`)).toBe(
       sessionsBefore
     )
   })
