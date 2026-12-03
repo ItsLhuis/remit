@@ -3,6 +3,27 @@
 Each task is one commit whose body contains `Change: spike-better-auth, task <n>`. Tick the box in
 the same commit. A ticked box is a claim; `next-step` checks it against `git log`.
 
+Verdicts, from each task's `Verdict:` line:
+
+| Proof | Title                                                             | Verdict | Evidence | Gaps opened                                      |
+| ----- | ----------------------------------------------------------------- | ------- | -------- | ------------------------------------------------ |
+| 1     | Two-instance isolation                                            | passed  | task 2   | GAP-102 (`portal-accounts`)                      |
+| 2     | OIDC SSO against a mock IdP                                       | passed  | task 4   | GAP-103 (`authorization-catalog`)                |
+| 3     | SAML SSO against a mock IdP                                       | passed  | task 5   | none (provider registration is GAP-103, as OIDC) |
+| 4     | SCIM group-to-role projection and deactivation                    | passed  | task 6   | GAP-104 (owner)                                  |
+| 5     | Passkeys with user verification required                          | passed  | task 3   | none                                             |
+| 6     | The `auth_method` stamp                                           | passed  | task 7   | GAP-105 (`portal-accounts`)                      |
+| 7     | `oauth-provider`, `mcp` and `cimd` on the workforce instance only | passed  | task 8   | none                                             |
+
+- All seven proofs passed. Proof 1 passed once the portal closes its email and password routes with
+  `disabledPaths`, which the owner decided counts as configuration, not a workaround.
+- The spike opened GAP-102 and GAP-105 for `portal-accounts`, GAP-103 for `authorization-catalog`
+  and GAP-104 for the owner. Each records a duty for the change that adopts the plugin, not a failed
+  proof, so the suite holds no `test.fails`.
+- Proof 7 proves GAP-31's claim on 1.7.25; `finish-change` closes it.
+- Neither two-instance isolation (proof 1) nor SCIM projection (proof 4) failed, so R9's fallback
+  (Ory Polis as a sidecar beside Better Auth) is not triggered.
+
 Shared for every task:
 
 - The guard suite lives in `apps/web/tests/better-auth/`, its helpers in
@@ -758,7 +779,7 @@ Shared for every task:
       `/api/mcp` keeps Remit's API-token authentication, which the proposal leaves out of scope. The
       spike schema snapshot is unchanged: the scopes and the privileges callback add no field.
 
-- [ ] 9. Name the guard suite in the architecture map
+- [x] 9. Name the guard suite in the architecture map
   - Do: one paragraph under Authentication in `docs/architecture/ARCHITECTURE.md`: the
     `apps/web/tests/better-auth/` suite guards Better Auth 1.7.25 and its six plugins for the second
     instance, SSO, SCIM, passkeys, the `auth_method` stamp and the OAuth and MCP server; it runs

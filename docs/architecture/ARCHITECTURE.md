@@ -265,6 +265,19 @@ password and TOTP routes and the rate-limit trips. TOTP enrollment is part of `s
 `apps/web/proxy.ts`, so every role enrolls, and it can never be turned off
 (`.agents/rules/security.md`).
 
+The integration suite in `apps/web/tests/better-auth/` guards what the identity roadmap builds on
+Better Auth 1.7.25 and six plugins that production does not use yet, pinned exactly as
+`devDependencies` of `apps/web` (`@better-auth/sso`, `@better-auth/scim`, `@better-auth/passkey`,
+`@better-auth/oauth-provider`, `@better-auth/mcp`, `@better-auth/cimd`): a second instance for
+external contacts with its own base path, cookies and tables, OIDC and SAML single sign-on, SCIM
+group-to-role projection and deactivation, passkeys that require user verification, an `auth_method`
+stamp on every session, and the OAuth and MCP authorization server on the workforce instance only.
+Its tables live in a throwaway `auth_spike` Postgres schema derived from Better Auth's own table
+definitions (`apps/web/tests/better-auth/support/spikeSchema.ts`), never in `public`. A Better Auth
+upgrade must pass the suite. It holds no `test.fails` today; one added for a behaviour Better Auth
+lacks names its gap and turns red when an upstream fix lands, which is the cue to re-evaluate that
+gap.
+
 **Secrets.** `encryptedColumn` values are AES-256-GCM (`apps/web/lib/encryption/aes.ts`).
 
 **Public tokens.** Invoice, proposal, contract and portal links carry a bearer token of 32 random
