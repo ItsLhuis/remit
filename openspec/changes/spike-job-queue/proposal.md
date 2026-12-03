@@ -79,7 +79,7 @@ The spike turns these documented claims into measured pass/fail verdicts on Remi
        - a sweep enqueued mid-run starts within 2 s;
        - entity 2's 20 jobs all complete within 5 s of enqueue;
        - sampled every 50 ms, never more than 2 of entity 1's jobs running across both instances.
-     - Open-source packages only, with no hand-built allocator (question 3).
+     - Open-source packages only, with no hand-built allocator (decision 3).
   4. **Retries, scheduling and repeatable jobs covering what the worker does today.**
      - The behaviours, read from `apps/web/lib/jobs/` and `apps/worker/` (one pass/fail test each,
        per arm):
@@ -108,7 +108,8 @@ The spike turns these documented claims into measured pass/fail verdicts on Remi
   5. **An instance with no Redis.**
      - In this suite `ioredis` is replaced by a module that throws when constructed, and arms B and
        C repeat proofs 1, 3 and 4.
-     - Pass: every one still passes, so nothing reached Redis.
+     - Pass (A28): nothing constructs a Redis client, and each arm's verdicts on proofs 1, 3 and 4
+       match its verdicts in the runs with Redis available.
      - What Redis does today: the BullMQ queue and its schedulers, the scheduled-job stats hash, and
        the rate-limit counters and trip counter. Better Auth's rate limits run through those
        counters. Redis holds no cache today. Realtime is already decided as `LISTEN/NOTIFY` with
@@ -117,7 +118,8 @@ The spike turns these documented claims into measured pass/fail verdicts on Remi
        - **Rate limits across processes:** a fixed-window counter in a Postgres table in the spike
          schema. Two processes send 1,000 concurrent attempts on one key with a limit of 10. Pass:
          exactly 10 are admitted per window, and a check takes p95 ≤ 5 ms at 500 checks a second. It
-         also implements Better Auth's `customStorage` contract.
+         also implements Better Auth's `customStorage` contract, an atomic `consume`, held to the
+         same count (A29).
        - **Stats:** the scheduled-job stats kept in Postgres.
      - The verdict states what Redis is still for: nothing, or a named optional use with the
        measurement that keeps it. GAP-30 closes with that sentence.
@@ -137,7 +139,7 @@ The spike turns these documented claims into measured pass/fail verdicts on Remi
   `spike-better-auth` precedent. BullMQ stays the installed `^6.7.6` production dependency; the
   suite records the version it ran.
 - In: verdicts and evidence (numbers, host, versions) in this change's `tasks.md`.
-  - A recommendation of the queue and of Redis's role, judged against the decision rule (question
+  - A recommendation of the queue and of Redis's role, judged against the decision rule (decision
     5).
   - Every failed or partial proof becomes a gap in `openspec/backlog.md`, owned by `job-queues` or
     `command-layer-outbox`.
@@ -152,10 +154,9 @@ The spike turns these documented claims into measured pass/fail verdicts on Remi
   (`apps/web/lib/jobs/worker.ts`), so a check reads the queue instead. Adding the line is a
   production observability change. It is registered as GAP-114, owned by `job-queues`. The spike
   observes completion through its own handlers and queue state.
-- Out: a BullMQ Pro licence, a Twenty-style fairness allocator built on BullMQ (unless question 3
-  says otherwise), BullMQ's pub/sub relay (`createPostgresRelayBackend`), realtime transport,
-  PgBouncer and multi-database fleet behaviour, an upgrade of BullMQ beyond 6.7.6, and Graphile
-  Worker.
+- Out: a BullMQ Pro licence, a Twenty-style fairness allocator built on BullMQ (decision 3),
+  BullMQ's pub/sub relay (`createPostgresRelayBackend`), realtime transport, PgBouncer and
+  multi-database fleet behaviour, an upgrade of BullMQ beyond 6.7.6, and Graphile Worker.
 
 ## Capabilities touched
 
@@ -171,48 +172,57 @@ The spike turns these documented claims into measured pass/fail verdicts on Remi
   handlers, retries and metrics; the rate limiter and its Redis fallback; `pnpm test:integration`
   keeps truncating only the `public` schema and never touches the `remit` queue.
 
-## Open questions
+## Decisions
 
-1. **Arms.** Run all three arms (A BullMQ on Redis plus relay, B BullMQ on Postgres plus relay, C
-   pg-boss in the transaction), or only A against C as the backlog entry names? Recommended: all
-   three. B is R9-7's own Redis-free path and adds no queue library, and the delta is little beyond
-   the relay that A needs anyway. Without B, a Redis-free verdict could only ever pick pg-boss.
-2. **Load profile and thresholds.** Accept the profile and thresholds of proofs 2 and 3?
-   - Profile: 100 commits a second for 120 s, then a 2,000-event transaction.
-   - Proof 2 thresholds: p95 ≤ 500 ms, p99 ≤ 2 s, burst enqueued ≤ 30 s, zero loss or duplicates,
-     added commit latency p95 ≤ 5 ms.
-   - Proof 3: scaled 50 ms handlers.
-   - Measured on the development host's test stack with the host recorded, not on a reference VM.
+Decisions 1 to 5 were taken by the owner at Gate 1, each the recommended answer, with amendments A28
+to A31.
 
-   Recommended: yes. Profile E's background burst is about 28 a second, so this gives about 3.5
-   times headroom. A dedicated reference VM would delay the spike for a precision the decision does
-   not need.
-
-3. **Fairness on BullMQ.** Open-source BullMQ has no group concurrency. Should the spike build a
-   Twenty-style priority allocator on it so arms A and B can attempt proof 3, or record proof 3 as
-   failed for them, with queue-level isolation as the only partial result? Recommended: record it as
-   failed with no allocator. Building and owning a fairness scheduler is the cost the criterion
-   exists to expose, and the Twenty allocator is Redis-only (R13 3.3).
-4. **Suite fate and where the load runs.** Recommended:
-   - The correctness proofs (1, 3, 4, 5) run in `pnpm test:integration`.
-   - The load proof (2) and the timing samples of proof 3 run only from an explicit command
-     (`pnpm --filter @remit/web test:queue-spike`). A two-minute load test in the default suite is
-     slow and noisy across machines.
-   - At close, the losing arms' tests and dependencies are removed. The winning arm's correctness
-     proofs stay as an upgrade guard until `job-queues` replaces them with production tests.
-
-   Alternative: delete the whole suite at close.
-
-5. **Decision rule.** Recommended:
-   - **Queue.** pg-boss is recommended if it passes proofs 1, 3 and 5 and reproduces every behaviour
-     of proof 4, with proof 2 within thresholds. Otherwise BullMQ stays, with arm B if it passes
-     proof 5, and with the relay in either case.
+1. **Arms.** All three: A (BullMQ on Redis with the relay), B (BullMQ on its Postgres backend with
+   the relay), C (pg-boss enqueued in the business transaction). B is R9-7's own Redis-free path and
+   adds no queue library; without it a Redis-free verdict could only pick pg-boss.
+2. **Load profile and thresholds.** As proofs 2 and 3 state: 100 commits a second for 120 s, then a
+   2,000-event transaction; p95 ≤ 500 ms, p99 ≤ 2 s, burst enqueued ≤ 30 s, zero loss or duplicates,
+   added commit latency p95 ≤ 5 ms; proof 3 on scaled 50 ms handlers. Measured on the development
+   host's test stack, with the host recorded. Profile E's background burst is about 28 a second,
+   about 3.5 times below the sustained rate.
+3. **Fairness on BullMQ.** No allocator is built. Arms A and B attempt proof 3 with open-source
+   BullMQ only; a missing group cap is recorded as a failure with queue-level isolation as the
+   partial result. Building and owning a fairness scheduler is the cost the criterion exposes, and
+   the Twenty allocator is Redis-only (R13 3.3).
+4. **Suite fate and where the load runs.** The correctness proofs (1, 3, 4, 5) run in
+   `pnpm test:integration`. The load proof (2), the timing samples of proof 3 and the rate-limit
+   latency of proof 5 run only from `pnpm --filter @remit/web test:queue-spike`. At close the losing
+   arms' tests and dependencies are removed; the winning arm's correctness proofs stay as an upgrade
+   guard until `job-queues` replaces them with production tests.
+5. **Decision rule** (as amended by A31).
+   - **Queue.** pg-boss is recommended if it passes proofs 1, 3 and 5. A missed proof 2 threshold,
+     or a proof 4 behaviour reproduced only through a documented workaround, is listed in the
+     verdict for the owner to decide at close; it is not an automatic win for BullMQ. If pg-boss
+     fails proof 1, 3 or 5, BullMQ stays, with arm B if it passes proof 5, and with the relay in
+     either case.
    - **Redis.** Redis leaves the default instance if the Postgres rate limiter passes proof 5. It
      then stays optional only where a measurement shows a need. If the rate limiter fails, Redis
      stays for cross-process rate limits only.
 
    The spike recommends; the owner decides at close.
 
+Amendments:
+
+- A28 Proof 5 passes when nothing constructs a Redis client and each arm's verdicts on proofs 1, 3
+  and 4, repeated without Redis, match its verdicts in the runs with Redis available. Arm B's
+  expected proof 3 failure therefore does not fail proof 5.
+- A29 The "exactly 10 admitted" threshold applies to Remit's Postgres limiter. If Better Auth
+  1.7.25's `customStorage` offers only `get` and `set`, its adapter is tested for its contract only
+  and the verdict says so. Checked before planning: it offers neither. `BetterAuthRateLimitStorage`
+  (`@better-auth/core` 1.7.25, `dist/types/init-options.d.mts`) has one member, an atomic
+  `consume(key, { window, max })`, and its documentation says separate `get`/`set` storage is no
+  longer accepted. The adapter over the Postgres limiter is therefore held to the same count.
+- A30 If pg-boss cron takes five fields only, a six-field schedule whose seconds field is 0,
+  translated to five fields, counts as reproduced when its occurrences match.
+- A31 Replaces the queue decision rule of question 5 (decision 5 above).
+
+## Open questions
+
 ## Gate 1
 
-pending
+approved
