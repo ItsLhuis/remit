@@ -624,28 +624,34 @@ Shared for every task:
     `jwt()`, `mcp({ resource })` and `cimd({ fetchClientMetadataResource })` the RFC 9728 and RFC
     8414 metadata are served, a CIMD client resolved through an in-process transport completes
     authorization code with S256 PKCE for a signed-in user through consent and receives a JWT access
-    token whose `aud` is the MCP resource, `client_credentials` stays within a ceiling only the
-    administrator can set, dynamic client registration is off, and the portal answers 404 on every
-    one of these endpoints. The ceiling needs no separate `oauthProvider()`: `mcp()` passes every
-    option except `resource` and `refreshTokenReuseInterval` to the `oauthProvider()` it builds
-    (`@better-auth/mcp` 1.7.25 `dist/index.mjs` lines 181 to 188), so `scopes` and
-    `clientPrivileges` go to `mcp()`. The ceiling is the client's `clientCredentialsScopes`, set
-    through the server-only `auth.api.adminCreateOAuthClient` (or `adminUpdateOAuthClient`) with
+    token whose `aud` is the MCP resource, `client_credentials` stays within a ceiling only a caller
+    the `clientPrivileges` callback allows can set, dynamic client registration is off, and the
+    portal answers 404 on every one of these endpoints. "Administrator" here is an email allowlist
+    in that callback, not a role: Remit's callback would check the role. The ceiling needs no
+    separate `oauthProvider()`: `mcp()` passes every option except `resource` and
+    `refreshTokenReuseInterval` to the `oauthProvider()` it builds (`@better-auth/mcp` 1.7.25
+    `dist/index.mjs` lines 181 to 188), so `scopes` and `clientPrivileges` go to `mcp()`. The
+    ceiling is the client's `clientCredentialsScopes`, set through the server-only
+    `auth.api.adminCreateOAuthClient` (or `adminUpdateOAuthClient`) with
     `client_credentials_scopes`; it still needs a session (`@better-auth/oauth-provider`
     `dist/authorize-BJStuGWz.mjs` line 4944), and setting a non-empty ceiling requires a
     `clientPrivileges` callback that allows the `configure-client-credentials-scopes` action,
-    without which it is refused (line 3864). Only a `managed` registration keeps a ceiling: DCR and
-    CIMD clients are stored with `clientCredentialsScopes: []` (line 4729), so neither can assign
-    one, as R11 requires. Evidence, `oauthMcpCimd.integration.test.ts`: the workforce instance with
-    `scopes` `openid profile email offline_access invoices:read invoices:write`, a
-    `clientPrivileges` that allows only the administrator's email, and `cimd` with
-    `metadataProfile: "mcp-2026-07-28"` and a transport that records each URL, serves one metadata
-    document (a public client, `token_endpoint_auth_method: "none"`, `authorization_code` and
-    `refresh_token`) for `https://client.example.test/oauth/client-metadata.json` and throws for any
-    other URL; `fetch` is stubbed to reject for the whole suite, so any other network call fails a
-    test. A fresh instance is built per test: the CIMD plugin caches documents and paces failed
-    fetches in memory (`@better-auth/cimd` `dist/index.mjs` lines 580, 647 and 677), so one instance
-    let a test reuse an earlier test's fetch and turned a later failed fetch into a 429.
+    without which it is refused (line 3864). That check runs after the `create` check (lines 4943
+    and 4952; `adminUpdateOAuthClient` lines 5174 and 5189), so a callback that ignores the action
+    refuses at `create` and never reaches it. Only a `managed` registration keeps a ceiling: CIMD
+    clients are stored with `clientCredentialsScopes: []` (asserted), and so are DCR clients (line
+    4729, read, not asserted), so neither can assign one, as R11 requires. Evidence,
+    `oauthMcpCimd.integration.test.ts`: the workforce instance with `scopes`
+    `openid profile email offline_access invoices:read invoices:write`, a `clientPrivileges` that
+    allows every action to any signed-in user except `configure-client-credentials-scopes`, which it
+    allows only to the administrator's email, and `cimd` with `metadataProfile: "mcp-2026-07-28"`
+    and a transport that records each URL, serves one metadata document (a public client,
+    `token_endpoint_auth_method: "none"`, `authorization_code` and `refresh_token`) for
+    `https://client.example.test/oauth/client-metadata.json` and throws for any other URL; `fetch`
+    is stubbed to reject for the whole suite, so any other network call fails a test. A fresh
+    instance is built per test: the CIMD plugin caches documents and paces failed fetches in memory
+    (`@better-auth/cimd` `dist/index.mjs` lines 580, 647 and 677), so one instance let a test reuse
+    an earlier test's fetch and turned a later failed fetch into a 429.
     - "the protected-resource metadata names the MCP resource and the workforce issuer when a client
       discovers it": `GET /.well-known/oauth-protected-resource/api/mcp` answers 200 with `resource`
       the MCP URL, `authorization_servers` `[http://localhost:3000/api/auth]`,
@@ -661,8 +667,9 @@ Shared for every task:
       lines 177 to 182), so they answer at the origin root through `auth.handler`; an adopting
       change needs Next.js routes at those root paths forwarding to the workforce handler. Read, not
       asserted: the issuer is `baseURL` with its base path, so the RFC 8414 document also answers at
-      `/api/auth/.well-known/oauth-authorization-server`, and with `openid` among the scopes that
-      path serves the OIDC document (line 7071).
+      `/api/auth/.well-known/oauth-authorization-server` (`authServerMetadataPaths`, line 7052), and
+      while `openid` is a configured scope both paths, the origin-root one included, serve the OIDC
+      document (lines 7071 and 7072).
     - "a CIMD client completes authorization code with PKCE and receives an access token for the MCP
       resource when a signed-in user consents": a password user's `GET /oauth2/authorize` (the
       client id URL, `resource` the MCP URL, `scope` `invoices:read offline_access`, S256 challenge)
@@ -671,12 +678,13 @@ Shared for every task:
       form-encoded `POST /oauth2/token` with the verifier and `resource` answers 200. The access
       token is a JWT (`typ` `at+jwt`, EdDSA) verified with `jose`'s `jwtVerify` against
       `createLocalJWKSet` over the instance's own `GET /api/auth/jwks`, with the issuer and the MCP
-      URL as audience: `sub` the user, `azp` the client id, `scope` as requested. The transport saw
-      exactly the client id URL, and the stored client has `clientDiscoveryId` `cimd` and an empty
-      ceiling. `aud` comes from the RFC 8707 `resource`: without one no audience is resolved and the
-      token is opaque (line 2078); with `openid` requested the userinfo URL joins `aud` (line 854).
-      A stored consent covering the scopes skips the consent page on the next authorization (line
-      8536), seen in a probe.
+      URL as audience: `aud` exactly the MCP URL (a string, not an array containing it), `sub` the
+      user, `azp` the client id, `scope` as requested. The transport saw exactly the client id URL,
+      and the stored client has `clientDiscoveryId` `cimd` and an empty ceiling. `aud` comes from
+      the RFC 8707 `resource`: without one no audience is resolved and the token is opaque (line
+      2078); with `openid` requested the userinfo URL joins `aud` (line 854). A stored consent
+      covering the scopes skips the consent page on the next authorization (line 8536), seen in a
+      probe.
     - "the code is refused when the PKCE verifier does not match the challenge": the same flow with
       another verifier answers 400 `invalid_grant` "code verification failed" (line 2301).
     - "authorization is refused and creates no client when the transport serves no metadata document
@@ -695,15 +703,19 @@ Shared for every task:
       for the MCP resource" and "… is refused when it asks for a scope beyond the administrator-set
       ceiling": the administrator creates a `client_secret_post` client with
       `client_credentials_scopes` `["invoices:read"]`; `invoices:read` with the MCP `resource`
-      answers 200 with a JWT whose `sub` is the client id and `aud` the MCP URL, and
+      answers 200 with a JWT whose `sub` is the client id and `aud` exactly the MCP URL, and
       `invoices:write` answers 400 `invalid_scope` "The following scopes are invalid:
       invoices:write" (lines 2380 to 2389). Every registered client, managed ones included, is
       linked to the MCP resource, which `mcp()` appends to `clientRegistrationDefaultResources`
       (`mcp` line 187), as `enforcePerClientResources` (default true) requires.
     - "a client_credentials ceiling is refused and creates no client when a signed-in user who is
-      not the administrator sets it": the same call with a non-administrator's session rejects with
-      401 and stores no client. Who counts as an administrator is the `clientPrivileges` callback's
-      decision; Remit's would check the role.
+      not the administrator sets it" and "a client_credentials client without a ceiling is created
+      when a signed-in user who is not the administrator creates it": the same call with a
+      non-administrator's session rejects with 401 and stores no client, and without
+      `client_credentials_scopes` it stores a managed client (`clientDiscoveryId` null) with an
+      empty ceiling. The callback allows `create` to that user, so the 401 is the
+      `configure-client-credentials-scopes` check. Who counts as an administrator is the
+      `clientPrivileges` callback's decision: here an email allowlist, in Remit a role check.
     - "a CIMD client is refused the client_credentials grant": answers 400 `unauthorized_client`
       ("client is not authorized to use grant type client_credentials", `resource-challenge` line
       727). With `client_credentials` listed in the document it is still refused, "public clients
@@ -720,8 +732,11 @@ Shared for every task:
       `/oauth2/consent`, `/oauth2/token` and `/oauth2/register` under `/api/portal-auth` all answer
       404, while the workforce serves the same documents (the first two tests).
     - Mutation checks: a ceiling of both scopes turned the beyond-ceiling test red (200); a
-      `clientPrivileges` allowing everyone turned the non-administrator test red (resolved); DCR on
-      with unauthenticated registration turned the metadata test (a `registration_endpoint`) and the
+      `clientPrivileges` allowing everyone turned the ceiling-refused test red (resolved); one
+      allowing the configure action to everyone and `create` only to the administrator kept that
+      test green (401 from `create`) and turned the no-ceiling test red (401); requesting `openid`
+      turned the authorization-code test red (`aud` an array with the userinfo URL); DCR on with
+      unauthenticated registration turned the metadata test (a `registration_endpoint`) and the
       registration test red; `jwt()` and `mcp()` on the portal turned the portal test red; dropping
       `resource` from the authorize and token requests turned the authorization-code and refresh
       tests red (an opaque token fails `jwtVerify`); a transport serving any URL turned the

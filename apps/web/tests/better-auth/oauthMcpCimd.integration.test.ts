@@ -30,6 +30,7 @@ import { createSpikeSchema, dropSpikeSchema, type SpikeTables } from "./support/
 const MCP_RESOURCE = `${SPIKE_BASE_URL}/api/mcp`
 const ISSUER = `${SPIKE_BASE_URL}${WORKFORCE_BASE_PATH}`
 const MCP_SCOPES = ["invoices:read", "invoices:write"]
+const CEILING = ["invoices:read"]
 const PROVIDER_SCOPES = ["openid", "profile", "email", "offline_access", ...MCP_SCOPES]
 const CIMD_CLIENT_ID = "https://client.example.test/oauth/client-metadata.json"
 const UNSERVED_CLIENT_ID = "https://client.example.test/oauth/unknown-client.json"
@@ -86,7 +87,9 @@ function serveClientMetadata(metadataRequests: string[]): ClientMetadataResource
 }
 
 // `mcp()` builds its own `oauthProvider()` from the options it is given, so the provider's scopes
-// and the administrator check on client privileges are set here.
+// and the client privileges are set here. They gate only the ceiling, behind an email allowlist
+// standing in for an administrator role, so a non-administrator may create a client and only the
+// `configure-client-credentials-scopes` check can refuse one with a ceiling.
 function buildMcpAuth() {
   const metadataRequests: string[] = []
   const { auth, tables } = buildWorkforceAuth({
@@ -97,7 +100,8 @@ function buildMcpAuth() {
         consentPage: "/consent",
         resource: MCP_RESOURCE,
         scopes: PROVIDER_SCOPES,
-        clientPrivileges: ({ user }) => user?.email === ADMINISTRATOR_EMAIL
+        clientPrivileges: ({ user, action }) =>
+          action !== "configure-client-credentials-scopes" || user?.email === ADMINISTRATOR_EMAIL
       }),
       cimd({
         fetchClientMetadataResource: serveClientMetadata(metadataRequests),
@@ -218,15 +222,20 @@ async function verifyAccessToken(auth: AuthEndpoint, accessToken: unknown): Prom
   return payload
 }
 
-// The ceiling is set through the server-only API, and `clientPrivileges` decides who may set it.
-async function createCeilingClient(auth: McpAuth, caller: SignedIn): Promise<ConfidentialClient> {
+// The ceiling is set through the server-only API, and `clientPrivileges` decides who may set it;
+// a client created without one has an empty ceiling.
+async function createClientCredentialsClient(
+  auth: McpAuth,
+  caller: SignedIn,
+  ceiling?: string[]
+): Promise<ConfidentialClient> {
   const created = await auth.api.adminCreateOAuthClient({
     headers: caller.cookies,
     body: {
       client_name: "Nightly export",
       token_endpoint_auth_method: "client_secret_post",
       grant_types: ["client_credentials"],
-      client_credentials_scopes: ["invoices:read"]
+      client_credentials_scopes: ceiling
     }
   })
 
@@ -329,6 +338,7 @@ describe("the OAuth provider, MCP and CIMD on the workforce instance", () => {
 
     expect(status).toBe(200)
     expect(await verifyAccessToken(instance.auth, body.access_token)).toMatchObject({
+      aud: MCP_RESOURCE,
       sub: user.userId,
       azp: CIMD_CLIENT_ID,
       scope: "invoices:read offline_access"
@@ -410,12 +420,13 @@ describe("the OAuth provider, MCP and CIMD on the workforce instance", () => {
 
   test("a client_credentials request within the administrator-set ceiling receives an access token for the MCP resource", async () => {
     const administrator = await signUpWithPassword(instance.auth, ADMINISTRATOR_EMAIL)
-    const client = await createCeilingClient(instance.auth, administrator)
+    const client = await createClientCredentialsClient(instance.auth, administrator, CEILING)
 
     const { status, body } = await requestClientCredentials(instance.auth, client, "invoices:read")
 
     expect(status).toBe(200)
     expect(await verifyAccessToken(instance.auth, body.access_token)).toMatchObject({
+      aud: MCP_RESOURCE,
       sub: client.clientId,
       scope: "invoices:read"
     })
@@ -423,7 +434,7 @@ describe("the OAuth provider, MCP and CIMD on the workforce instance", () => {
 
   test("a client_credentials request is refused when it asks for a scope beyond the administrator-set ceiling", async () => {
     const administrator = await signUpWithPassword(instance.auth, ADMINISTRATOR_EMAIL)
-    const client = await createCeilingClient(instance.auth, administrator)
+    const client = await createClientCredentialsClient(instance.auth, administrator, CEILING)
 
     const { status, body } = await requestClientCredentials(instance.auth, client, "invoices:write")
 
@@ -437,10 +448,18 @@ describe("the OAuth provider, MCP and CIMD on the workforce instance", () => {
   test("a client_credentials ceiling is refused and creates no client when a signed-in user who is not the administrator sets it", async () => {
     const user = await signUpWithPassword(instance.auth, USER_EMAIL)
 
-    await expect(createCeilingClient(instance.auth, user)).rejects.toMatchObject({
-      statusCode: 401
-    })
+    await expect(createClientCredentialsClient(instance.auth, user, CEILING)).rejects.toMatchObject(
+      { statusCode: 401 }
+    )
     expect(await findClients()).toEqual([])
+  })
+
+  test("a client_credentials client without a ceiling is created when a signed-in user who is not the administrator creates it", async () => {
+    const user = await signUpWithPassword(instance.auth, USER_EMAIL)
+
+    await createClientCredentialsClient(instance.auth, user)
+
+    expect(await findClients()).toEqual([{ clientDiscoveryId: null, clientCredentialsScopes: [] }])
   })
 
   test("a CIMD client is refused the client_credentials grant", async () => {
