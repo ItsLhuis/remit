@@ -112,6 +112,16 @@ Taken by the owner at Gate 1; each was the recommended answer.
    (recoverable from git once the folder is removed); gaps in `openspec/backlog.md`; one paragraph
    under Authentication in `docs/architecture/ARCHITECTURE.md` naming the guard suite and the
    version it guards. No capability spec, because no user-observable behaviour exists yet.
+6. **Documented options are configuration** (owner, after task 2). Better Auth keeps its core email
+   and password routes mounted on an instance that does not offer them; listing them in the
+   documented `disabledPaths` option makes them answer 404, and that counts as configuration, not a
+   workaround under decision 4. Proof 1 therefore passed. Rejected: keeping the 400 as a partial
+   proof with the Polis fallback; keeping it partial without Polis.
+7. **One secret per auth instance** (owner, after task 2). Two instances that share a secret accept
+   each other's cookie-cached sessions, so each instance needs its own secret; the suite documents
+   the crossing and guards the distinct-secret refusal, and the rule is a gap for `portal-accounts`
+   with no Polis consequence. Rejected: recording it without a test; treating it as an isolation
+   failure.
 
 ## Open questions
 
