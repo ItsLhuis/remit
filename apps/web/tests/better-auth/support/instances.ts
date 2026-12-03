@@ -14,6 +14,15 @@ export const PORTAL_BASE_PATH = "/api/portal-auth"
 export const PORTAL_COOKIE_PREFIX = "remit_portal"
 // The session cookie cache `apps/web/lib/auth/index.ts` runs the workforce with.
 export const SESSION_COOKIE_CACHE = { enabled: true, maxAge: 5 * 60 }
+// The email and password settings `apps/web/lib/auth/index.ts` runs the workforce with, less its
+// email transport.
+export const WORKFORCE_EMAIL_AND_PASSWORD = {
+  enabled: true,
+  autoSignIn: true,
+  minPasswordLength: 12,
+  maxPasswordLength: 128,
+  revokeSessionsOnPasswordReset: true
+}
 
 export type PortalMessage =
   | {
@@ -25,9 +34,12 @@ export type PortalMessage =
   | { kind: "magic-link"; email: string; url: string; token: string }
 
 // `options` is merged shallowly over the instance's own: a nested object such as `session` or
-// `advanced` passed here replaces the instance's one whole.
+// `advanced` passed here replaces the instance's one whole. `transaction` turns on the Drizzle
+// adapter's native transactions, which `apps/web/lib/auth/index.ts` leaves off; without them the
+// adapter runs a transaction's statements one by one, with no rollback.
 export type SpikeInstanceOptions<Plugins extends BetterAuthPlugin[]> = {
   secret?: string
+  transaction?: boolean
   plugins?: Plugins
   options?: Omit<BetterAuthOptions, "database" | "plugins">
 }
@@ -70,13 +82,7 @@ export function buildWorkforceAuth<const Plugins extends BetterAuthPlugin[] = []
     baseURL: SPIKE_BASE_URL,
     basePath: "/api/auth",
     advanced: { database: { generateId: () => randomUUID() } },
-    emailAndPassword: {
-      enabled: true,
-      autoSignIn: true,
-      minPasswordLength: 12,
-      maxPasswordLength: 128,
-      revokeSessionsOnPasswordReset: true
-    },
+    emailAndPassword: WORKFORCE_EMAIL_AND_PASSWORD,
     session: {
       expiresIn: 60 * 60 * 24 * 30,
       updateAge: 60 * 60 * 24,
@@ -102,7 +108,11 @@ export function buildWorkforceAuth<const Plugins extends BetterAuthPlugin[] = []
   const tables = buildSpikeTables(options)
   const auth = betterAuth({
     ...options,
-    database: drizzleAdapter(database, { provider: "pg", schema: tables })
+    database: drizzleAdapter(database, {
+      provider: "pg",
+      schema: tables,
+      transaction: extra.transaction ?? false
+    })
   })
 
   return { auth, tables }
@@ -147,7 +157,11 @@ export function buildPortalAuth<const Plugins extends BetterAuthPlugin[] = []>(
   const tables = buildSpikeTables(options)
   const auth = betterAuth({
     ...options,
-    database: drizzleAdapter(database, { provider: "pg", schema: tables })
+    database: drizzleAdapter(database, {
+      provider: "pg",
+      schema: tables,
+      transaction: extra.transaction ?? false
+    })
   })
 
   return { auth, tables, outbox }

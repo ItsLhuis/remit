@@ -355,7 +355,7 @@ Shared for every task:
       only; production never loads `drizzle-kit/api`. `@peculiar/x509` 3 needs a Reflect polyfill,
       so `reflect-metadata` 0.2.2 joined the test-only `devDependencies`.
 
-- [ ] 6. Proof 4: SCIM group-to-role projection and deactivation
+- [x] 6. Proof 4: SCIM group-to-role projection and deactivation
   - Do: `scimProjection.integration.test.ts` on the workforce instance with `scim()`: create a
     managed connection and its bearer credential through the server API; push a user and a group
     over the SCIM HTTP endpoints with that bearer; `projection.roles.map` maps the group to a Remit
@@ -368,7 +368,94 @@ Shared for every task:
   - Done when: each behaviour has its own test and the verdict is recorded.
   - Verify:
     `pnpm --filter @remit/web exec vitest run --config vitest.integration.config.ts tests/better-auth/scimProjection.integration.test.ts`
-  - Verdict:
+  - Verdict: passed. A managed connection's bearer provisions a user and a group over the SCIM
+    endpoints, `projection.roles.map` maps the group to a Remit role that `projection.reconcileUser`
+    writes through the supplied transaction, leaving the group revokes it, `active: false` reaches
+    both callbacks and deletes the user's sessions, a request without the bearer or with a wrong one
+    is refused, and a throwing `reconcileUser` rolls the whole SCIM request back. Deactivation
+    deletes session rows and nothing more (GAP-104). SCIM needs the Drizzle adapter's native
+    transactions, which `apps/web/lib/auth/index.ts` does not enable: adopting SCIM turns on
+    `transaction: true` in production, which also makes every other `runWithTransaction` call site
+    of Better Auth a real transaction. The plugin checks `adapterConfig.transaction` is a function
+    (`@better-auth/scim` 1.7.25 `dist/index.mjs` line 1576), logs at init and answers 501 on every
+    `/scim/v2/` route without it (lines 7539 and 7544), and the managed-connection API throws
+    `SCIM_REQUIRES_NATIVE_TRANSACTIONS`; the harness gained a `transaction` builder option
+    (`support/instances.ts`, default off) that only this suite sets. Each user or group mutation
+    runs in `runWithTransaction` (lines 4147 and 4385), and `projection.reconcileUser` runs inside
+    it with `active` true while any of the user's SCIM sources is active (line 1834); a callback
+    error becomes a SCIM 500 "SCIM projection reconciliation failed" (line 1837). Evidence,
+    `scimProjection.integration.test.ts` on the workforce instance with `scim()` (no static
+    connections, `managedConnections` with a `credentialHashSecret` generated per run, `projection`
+    and a recording `identity.reconcileUser`) and native transactions on; every SCIM request goes
+    through `auth.handler` as `application/scim+json` with a bearer and no cookie or `Origin`. The
+    grant table is a test-owned plugin model (`remitRoleGrant`, in `auth_spike`): the supplied
+    transaction is a Better Auth adapter that addresses only models Better Auth knows (any other
+    name throws `Model "…" not found in schema`, `@better-auth/core`
+    `dist/db/adapter/get-default-model-name.mjs` line 25), so Remit's assignment table must be
+    declared to Better Auth to be written through it. The mapping keys Remit roles by the group's
+    `externalId`; `exists` accepts `owner`, `accountant` and `assistant`.
+    - "a managed connection issues a bearer credential and stores only its digest when the server
+      API creates it": `auth.api.createSCIMManagedConnection` returns a
+      `ba_scim_credential_<id>.<secret>` token, and the one `scimManagedCredential` row holds no
+      column equal to it (an HMAC-SHA-256 digest under `credentialHashSecret`, line 2984). The
+      endpoint is server-only (line 2970) and takes no session: `actorId` is whatever the caller
+      passes, so who may create a connection is Remit's server action to check.
+    - "a group pushed over SCIM grants its mapped Remit role when the user is a member":
+      `POST /Users` then `POST /Groups` with the user as member answer 201 and Better Auth creates
+      the `user`; the grant table holds exactly (the user, `accountant`), and the last
+      `reconcileUser` input is the provisioning domain, the user, `active: true`, one active source
+      and one grant whose source is the group (type, id, `externalId`, `displayName`).
+    - "removing the user from the group revokes the role when the group is patched":
+      `PATCH /Groups/:id` with `remove` on `members[value eq "<scim user id>"]` answers 200, the
+      callback receives `grants: []`, and the grant table and the plugin's own `scimProjectionGrant`
+      are empty.
+    - "deactivation reaches the callbacks, revokes the role and deletes the sessions when active is
+      set to false": the SCIM user has a session first, and `PATCH /Users/:id` replacing `active`
+      with false answers 200 with `active: false`; `projection.reconcileUser` receives
+      `active: false` with no grants, `identity.reconcileUser` receives `active: false`, the grant
+      table is empty, the user's `session` rows go from 1 to 0 (`deleteUserSessions` after the
+      identity callback, line 4362) and `getSession` with `disableCookieCache` returns null. A
+      SCIM-provisioned user has no password and the workforce instance no passwordless sign-in, so
+      the user takes the path open to them: a password reset (`resetPassword` creates the credential
+      account), then a password sign-in, which sets real cookies, the cookie cache included; no
+      session is planted through the internal adapter.
+    - "a SCIM request without a bearer / with a wrong secret for an issued credential is refused and
+      provisions nothing when it creates a user": the same `POST /Users` as the success test answers
+      401 with the detail "SCIM bearer token is required" (line 3379) or "Invalid SCIM bearer token"
+      (line 3404; the wrong token keeps the issued credential id, so the lookup finds the credential
+      and the HMAC check refuses it, line 2921), and no user, SCIM user or callback call exists.
+    - "a group whose mapped role fails the existence check grants nothing when the user is a
+      member": the auditors group maps to `auditor`, which `exists` rejects; the plugin drops the
+      role silently (line 1741), the group is created with 201, the callback receives `grants: []`,
+      and neither grant table gains a row. A mistyped mapping is therefore invisible at provisioning
+      time.
+    - "re-activation restores the role when active is set back to true": `active` false then true
+      leaves the grant table at (the user, `accountant`) again, since memberships outlive
+      deactivation and the grants are recomputed from them (lines 1767 and 1914).
+    - "the SCIM request is rolled back and leaves no user when it provisions the user" (a
+      `reconcileUser` that always throws, after its writes): `POST /Users` answers 500 with "SCIM
+      projection reconciliation failed", the callback ran once, and no `user`, `scimUser` or grant
+      row exists. "the SCIM request is rolled back and leaves no membership or grant when the
+      callback wrote the grant" (it throws only once it has written a grant): `POST /Groups` with
+      the member answers 500 after the callback wrote one grant, and the grant table, `scimGroup`,
+      `scimGroupMember` and `scimProjectionGrant` are empty.
+    - The deactivation hazard (GAP-104, owner `owner`), recorded as present behaviour: "a
+      deactivated user signs in again with a password when nothing refuses the sign-in" (a new
+      session row) and "a cookie-cached session still resolves after deactivation when the cache has
+      not expired" (`getSession` without `disableCookieCache` returns the user while the user has no
+      session row; production caches for 5 minutes). Better Auth keeps no disabled state on a user;
+      the plugin leaves it to `identity.reconcileUser`. Not a failure of the proof: sessions are
+      deleted as claimed, and Ory Polis would leave the same duty with Remit.
+    - Mutation checks: `transaction: false` turned all twelve tests red (the managed-connection API
+      threw `SCIM_REQUIRES_NATIVE_TRANSACTIONS`); a callback that never throws turned both rollback
+      tests red (201 instead of 500); `exists` accepting every role turned the existence test red
+      (an `auditor` grant); sending the issued bearer turned both refusal tests red (201); removing
+      another member id turned the revocation test red (the grant stayed); dropping
+      `disableCookieCache` turned the deactivation test red on its `getSession` assertion; the
+      cookie cache off turned the cached-session test red; and a
+      `databaseHooks.session.create.before` returning false for a user whose last identity state is
+      inactive turned the re-sign-in test red (401 `FAILED_TO_CREATE_SESSION`, `better-auth`
+      `dist/db/with-hooks.mjs` line 18), which is the configuration GAP-104 asks for.
 
 - [ ] 7. Proof 6: the `auth_method` stamp
   - Do: `support/authMethodStamp.ts`: an `authMethod` session field (`input: false`) and a
