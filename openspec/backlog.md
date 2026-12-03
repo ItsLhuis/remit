@@ -61,236 +61,246 @@ Ordered; the first entry is next. Each entry is a change name and one line.
     `can()` and its SQL twin, separation of duties as data (D3, R9-2, R9-3, C6-5).
 21. `mfa-policy` - MFA policy layer, passkeys as a factor, step-up on flagged permissions, SSO trust
     (Group 5 MFA policy, R9-5).
-22. `approval-engine` - one approval engine with levels, thresholds, delegation and different
+22. `enterprise-sso` - OIDC and SAML single sign-on and SCIM provisioning with group-to-role
+    projection on the workforce instance, managed only by administrators at instance level (R9-1,
+    R9-8, FR4).
+23. `approval-engine` - one approval engine with levels, thresholds, delegation and different
     principals per level (R6-14, R6-Q7).
-23. `tax-engine` - tax regimes, codes, dated rates, exemption reasons and determination rules as
+24. `tax-engine` - tax regimes, codes, dated rates, exemption reasons and determination rules as
     pack data, withholding and cash-basis VAT, the generic baseline pack (4.5, N1, R8 R-3, R-5 to
     R-7).
-24. `fx-rates` - insert-only rate table, opt-in ECB source, manual override with reason, FX snapshot
+25. `fx-rates` - insert-only rate table, opt-in ECB source, manual override with reason, FX snapshot
     at issuance (R8 R-4).
-25. `document-model` - document types with typed links, line tables per document type and a typed
+26. `document-model` - document types with typed links, line tables per document type and a typed
     template registry replacing the enum (R5-1, C6-7, R4-10).
-26. `invoice-corrections` - credit and debit notes, late fees and interest as separate documents,
+27. `invoice-corrections` - credit and debit notes, late fees and interest as separate documents,
     cancellation only where a pack allows (D6, R5-3, R5-Q11).
-27. `ledger-posting` - posting rules as versioned data inside the issuing command, generic chart,
+28. `ledger-posting` - posting rules as versioned data inside the issuing command, generic chart,
     opening balances, periods, locks and close, the statutory-books setting (R7-2 to R7-4, R7-Q3).
-28. `payments-allocation` - provider-neutral payment layer, allocation across invoices, customer
+29. `payments-allocation` - provider-neutral payment layer, allocation across invoices, customer
     credit, refunds, disputes and payouts (R5-9 to R5-12, R5-Q2, R5-Q3).
-29. `en16931-peppol-base` - issued snapshot satisfying EN 16931 with UBL and CII serializers, the
+30. `en16931-peppol-base` - issued snapshot satisfying EN 16931 with UBL and CII serializers, the
     first curated pack (N3, R8 R-8).
-30. `fiscal-issuer-portugal` - production O2 issuance for Portuguese entities and the PT pack data
+31. `fiscal-issuer-portugal` - production O2 issuance for Portuguese entities and the PT pack data
     (D13, R14-2, R14-3, R4-Q14).
-31. `party-erasure-retention` - pseudonymizing erasure replacing the hard delete, retention rules
+32. `party-erasure-retention` - pseudonymizing erasure replacing the hard delete, retention rules
     and profiles without the 3650-day cap, legal holds (D8, R12-2 to R12-4, R14-5).
-32. `restore-guard` - after a restore close every series, re-enter in recovery series, replay
+33. `restore-guard` - after a restore close every series, re-enter in recovery series, replay
     erasures and count restores (8.3, R14-4, R12-6).
-33. `i18n-json-catalogs` - catalogs as i18next JSON with ICU in `packages/i18n`, types generated
+34. `i18n-json-catalogs` - catalogs as i18next JSON with ICU in `packages/i18n`, types generated
     from the source locale, Weblate-ready; English and European Portuguese first, then French,
     German and Spanish, plus one right-to-left language through the design gate (7.7, R13-11,
     R13-Q7).
-34. `intake-submissions` - X2 intake endpoints with unconfirmed records and the X2 rule in the
+35. `intake-submissions` - X2 intake endpoints with unconfirmed records and the X2 rule in the
     security and routes rules (X2, R2-7).
-35. `party-dedup-consent` - duplicate queue and merge, consent per person and purpose, suppression
+36. `party-dedup-consent` - duplicate queue and merge, consent per person and purpose, suppression
     per address, tax-ID validation through VIES (R2-4, R2-5, R2-Q6).
-36. `notifications-engine` - notification catalog, layered preferences, per-user read state,
+37. `notifications-engine` - notification catalog, layered preferences, per-user read state,
     delivery from the outbox, localised at delivery (6.5, R10-9 to R10-11).
-37. `outbound-email-streams` - Remit-owned message ids and threads, separate transactional and bulk
+38. `outbound-email-streams` - Remit-owned message ids and threads, separate transactional and bulk
     streams, one suppression list (R10-5).
-38. `projects-time` - projects without a client, members, `own` and `project` scopes, non-project
+39. `projects-time` - projects without a client, members, `own` and `project` scopes, non-project
     time, two durations, cost rates and rounding (R3-16 steps 1-2, R3-Q1, R3-Q2, R3-Q7).
-39. `business-calendar` - one working-time service with work schedules and holidays as data (R3-15).
-40. `timesheets` - timesheets per person and week with approval steps, lock with grace and adjusting
+40. `business-calendar` - one working-time service with work schedules and holidays as data (R3-15).
+41. `timesheets` - timesheets per person and week with approval steps, lock with grace and adjusting
     entries (R3-6, R3-Q5, R3-Q6).
-41. `calendar-model` - iCalendar-compatible events, invitations and ICS feeds in and out, with the
+42. `calendar-model` - iCalendar-compatible events, invitations and ICS feeds in and out, with the
     money-and-dates rule amended (R3-12, R3-13 K1-K3, C3-5).
-42. `booking-pages` - booking pages on intake, slot holds, a per-host lock, emailed-code manage
+43. `booking-pages` - booking pages on intake, slot holds, a per-host lock, emailed-code manage
     links (R3-14, R3-Q10, R3-Q11).
-43. `catalog-pricing` - products, bundles and kits, variants, UoM, price lists with most-specific
+44. `catalog-pricing` - products, bundles and kits, variants, UoM, price lists with most-specific
     rules and snapshots (2.1, R5-6, C6-6).
-44. `block-editor` - one block schema and registry with per-surface allowlists (R10-7).
-45. `proposal-revisions` - immutable revisions sharing the number, option groups and recorded
+45. `block-editor` - one block schema and registry with per-surface allowlists (R10-7).
+46. `proposal-revisions` - immutable revisions sharing the number, option groups and recorded
     selection (R4-1, R4-Q4, R4-Q5).
-46. `signature-requests` - several signers, order, reminders, expiry, counter-signature, evidence
+47. `signature-requests` - several signers, order, reminders, expiry, counter-signature, evidence
     log, assurance A1-A6 and sealing (R4-2, R4-4, R4-5, R4-7, C4-6, C4-7).
-47. `pdf-conformance` - the spike's renderer with conformance stage, pagination, fonts per locale
+48. `pdf-conformance` - the spike's renderer with conformance stage, pagination, fonts per locale
     and veraPDF in CI (R4-8, R4-9, R4-Q9, R4-Q10).
-48. `sales-orders` - orders with versions, fulfilment, returns, deposits and progress billing (R5-4,
+49. `sales-orders` - orders with versions, fulfilment, returns, deposits and progress billing (R5-4,
     R5-5).
-49. `subscriptions` - plans with versions, proration, billed periods, usage metering and revenue
+50. `subscriptions` - plans with versions, proration, billed periods, usage metering and revenue
     schedules (R5-7, R5-8, R5-Q4, R5-Q5).
-50. `dunning` - dunning policies as data with reminders by default (R5-13, R5-Q11).
-51. `sepa-files` - pain.001 and pain.008 with mandates held encrypted for own-bank collection
+51. `dunning` - dunning policies as data with reminders by default (R5-13, R5-Q11).
+52. `sepa-files` - pain.001 and pain.008 with mandates held encrypted for own-bank collection
     (R5-14, C5-1, R5-Q7).
-52. `bank-reconciliation` - bank accounts, camt.053/052/054, CSV, OFX, MT940 and BAI2 import,
+53. `bank-reconciliation` - bank accounts, camt.053/052/054, CSV, OFX, MT940 and BAI2 import,
     reconciliation engine (R7-9, R7-11, C7-3).
-53. `chart-packs-year-end` - chart packs PT SNC and generic then FR, DE, ES, the year-end pack
+54. `chart-packs-year-end` - chart packs PT SNC and generic then FR, DE, ES, the year-end pack
     (R7-5, R7-6, R7-Q7).
-54. `procurement` - purchase requests and orders, receipts, vendor bills frozen at posting, matching
+55. `procurement` - purchase requests and orders, receipts, vendor bills frozen at posting, matching
     and holds, payables (R6-1 to R6-5).
-55. `expenses` - expense items as the unit of approval, mileage and per-diem packs, opt-in OCR (R6-6
+56. `expenses` - expense items as the unit of approval, mileage and per-diem packs, opt-in OCR (R6-6
     to R6-8).
-56. `inventory` - insert-only stock moves, valuation layer, reservations, lots and serials, reorder
+57. `inventory` - insert-only stock moves, valuation layer, reservations, lots and serials, reorder
     rules, kits (R6-9 to R6-12, R6-16).
-57. `file-library` - document library on per-type link tables, grants with expiry, malware scanning
+58. `file-library` - document library on per-type link tables, grants with expiry, malware scanning
     state machine (6.1, R10-2, R10-3).
-58. `inbound-email` - one inbound pipeline with aliases per consumer and verified provider
+59. `inbound-email` - one inbound pipeline with aliases per consumer and verified provider
     signatures (X4, R10-4).
-59. `portal-accounts` - external principals, access rows and assurance tiers for client and supplier
+60. `portal-accounts` - external principals, access rows and assurance tiers for client and supplier
     portals (D5, R10-1, R6-15).
-60. `hosted-checkout` - catalog and checkout with webhook-confirmed completion in a separate process
+61. `hosted-checkout` - catalog and checkout with webhook-confirmed completion in a separate process
     (2.4, R5-16, C5-2).
-61. `support-ticketing` - tickets, queues, SLAs on the business calendar, ticket time drawn from
+62. `support-ticketing` - tickets, queues, SLAs on the business calendar, ticket time drawn from
     retainers (6.4, R10-6, R10-8).
-62. `knowledge-base` - internal wiki and public help center on the block editor (6.2).
-63. `marketing-campaigns` - segments, campaigns and sequences on the party model and the bulk stream
+63. `knowledge-base` - internal wiki and public help center on the block editor (6.2).
+64. `marketing-campaigns` - segments, campaigns and sequences on the party model and the bulk stream
     (6.6, R2-8).
-64. `public-api-v2` - OAuth provider, scope grammar, cursor pagination, deprecation headers, OpenAPI
+65. `public-api-v2` - OAuth provider, scope grammar, cursor pagination, deprecation headers, OpenAPI
     (R11-5, R11-6, C11-5).
-65. `webhooks-v2` - outbox-driven webhooks with a 27-hour retry schedule and subscription API
+66. `webhooks-v2` - outbox-driven webhooks with a 27-hour retry schedule and subscription API
     (R11-7, R11-Q3).
-66. `mcp-write-tools` - MCP tools generated from commands, tier 3 off and confirmed per call
+67. `mcp-write-tools` - MCP tools generated from commands, tier 3 off and confirmed per call
     (R11-Q6).
-67. `custom-fields` - typed custom fields with data classes and custom objects (R11-9).
-68. `search-read-model` - one permission-filtered Postgres search read model and command palette
+68. `custom-fields` - typed custom fields with data classes and custom objects (R11-9).
+69. `search-read-model` - one permission-filtered Postgres search read model and command palette
     (7.3, R11-10).
-69. `reporting-bi` - saved and scheduled reports, the privileged `reporting` schema and Parquet
+70. `reporting-bi` - saved and scheduled reports, the privileged `reporting` schema and Parquet
     (7.2, R11-11, C11-1).
-70. `import-export` - importers with dry run and batch undo, versioned export schema, round-trip CI
+71. `import-export` - importers with dry run and batch undo, versioned export schema, round-trip CI
     test (R11-12, R12-7, R1-5, R1-6, R12-Q9).
-71. `workflows` - declarative workflows as service principals with versions and waitpoints (7.1,
+72. `workflows` - declarative workflows as service principals with versions and waitpoints (7.1,
     R11-8).
-72. `dsr-workflow` - data-subject request cases with deadlines and subject packages, GDPR and UK
+73. `dsr-workflow` - data-subject request cases with deadlines and subject packages, GDPR and UK
     first (R12-5, R12-Q10).
-73. `ai-assistance` - AI adapter with data-class gate, proposals only and an `ai_calls` log (7.10,
+74. `ai-assistance` - AI adapter with data-class gate, proposals only and an `ai_calls` log (7.10,
     R11-13, C11-4).
-74. `people-leave` - people as party roles with employments and a leave ledger with privacy layers
+75. `people-leave` - people as party roles with employments and a leave ledger with privacy layers
     (R3-8, R3-9).
-75. `capacity` - work schedules, allocations, tentative states and a daily read model (R3-7).
-76. `project-planning` - dependencies, milestones, recurrence, templates and timeline (R3-2, R3-3).
-77. `calendar-provider-sync` - CalDAV, Google and Microsoft sync with setup guides (X3, R3-13
+76. `capacity` - work schedules, allocations, tentative states and a daily read model (R3-7).
+77. `project-planning` - dependencies, milestones, recurrence, templates and timeline (R3-2, R3-3).
+78. `calendar-provider-sync` - CalDAV, Google and Microsoft sync with setup guides (X3, R3-13
     K4-K6).
-78. `payroll-export` - generic payroll export with mapping and journal import (5.2, R3-11).
-79. `recruitment` - openings, applications on the pipeline engine, scorecards and offers (R3-10,
+79. `payroll-export` - generic payroll export with mapping and journal import (5.2, R3-11).
+80. `recruitment` - openings, applications on the pipeline engine, scorecards and offers (R3-10,
     R2-9).
-80. `performance-reviews` - reviews and goals (5.1).
-81. `fixed-assets` - asset register per book with schedules, disposals and revaluation (4.3, R7-12).
-82. `budgets-forecast` - versioned budgets, controls at approval points and cash-flow forecast (4.4,
+81. `performance-reviews` - reviews and goals (5.1).
+82. `fixed-assets` - asset register per book with schedules, disposals and revaluation (4.3, R7-12).
+83. `budgets-forecast` - versioned budgets, controls at approval points and cash-flow forecast (4.4,
     R7-14).
-83. `fx-revaluation` - revaluation runs and a reporting currency computed at report time (R7-8,
+84. `fx-revaluation` - revaluation runs and a reporting currency computed at report time (R7-8,
     R7-Q11).
-84. `intercompany-consolidation` - mirrored intercompany documents and consolidation runs (4.6,
+85. `intercompany-consolidation` - mirrored intercompany documents and consolidation runs (4.6,
     R7-15).
-85. `bank-feeds` - provider-neutral feed adapter, EBICS first (R7-10, C7-2, C7-11).
-86. `leases` - lease register, IFRS 16 engine when an IFRS reporter needs it (R7-13, R7-Q13).
-87. `country-packs-fr-de-es-it` - curated packs for France, Germany, Spain and Italy in N3 order
+86. `bank-feeds` - provider-neutral feed adapter, EBICS first (R7-10, C7-2, C7-11).
+87. `leases` - lease register, IFRS 16 engine when an IFRS reporter needs it (R7-13, R7-Q13).
+88. `country-packs-fr-de-es-it` - curated packs for France, Germany, Spain and Italy in N3 order
     (N3, R1-7).
-88. `e-invoicing-transmission` - one transmission adapter for Peppol access points and national
+89. `e-invoicing-transmission` - one transmission adapter for Peppol access points and national
     platforms (R5-18).
-89. `pwa-shell` - manifest, service worker and push, with the read cache of the offline set (7.9,
+90. `pwa-shell` - manifest, service worker and push, with the read cache of the offline set (7.9,
     R13-10 step 1, R13-Q5).
-90. `offline-sync` - offline operation queue for time, expenses and receipts on the API; operations
+91. `offline-sync` - offline operation queue for time, expenses and receipts on the API; operations
     the server rejects go to a needs-attention list (R13-10 step 2, R13-Q5).
-91. `backup-pitr` - WAL archiving behind a tool-neutral adapter with monthly drills, on
+92. `backup-pitr` - WAL archiving behind a tool-neutral adapter with monthly drills, on
     automatically when a remote destination is configured in the agency and large-company presets,
     an option in the freelancer preset (8.3, R13-5, R13-Q2).
-92. `high-availability` - two app containers for rolling restarts and a read-replica path; hosted
+93. `high-availability` - two app containers for rolling restarts and a read-replica path; hosted
     availability published as monthly objectives (99.5 % freelancer, 99.9 % agency, 99.95 %
     dedicated large-company), not a contractual SLA with credits until hosted customers exist (8.3,
     R13-6, L15, R13-Q1).
-93. `control-plane` - `apps/control-plane` provisioning instances on shared fleet services (5.4,
+94. `control-plane` - `apps/control-plane` provisioning instances on shared fleet services (5.4,
     R9-7, R9-8).
-94. `hosted-billing` - hosted plans and meters billed from a Remit instance (5.5, R9-9).
-95. `hosted-offboarding` - Data Act notice, transition, retrieval and the legal archive package
+95. `hosted-billing` - hosted plans and meters billed from a Remit instance (5.5, R9-9).
+96. `hosted-offboarding` - Data Act notice, transition, retrieval and the legal archive package
     (R12-8, R12-Q7).
-96. `docs-site` - documentation site on Fumadocs (8.8, R13-12).
-97. `storefront-connectors` - Shopify, WooCommerce and Amazon order connectors (R5-17).
-98. `native-apps` - Expo (React Native) `apps/mobile` signing in to any instance by URL, after the
+97. `docs-site` - documentation site on Fumadocs (8.8, R13-12).
+98. `storefront-connectors` - Shopify, WooCommerce and Amazon order connectors (R5-17).
+99. `native-apps` - Expo (React Native) `apps/mobile` signing in to any instance by URL, after the
     PWA and the writable API, through the design gate (7.9, R13-10 step 3, R13-Q6).
-99. `resource-booking` - rooms and equipment booking and automatic scheduling by dependencies (1.6,
-    R3-16 step 14).
+100. `resource-booking` - rooms and equipment booking and automatic scheduling by dependencies (1.6,
+     R3-16 step 14).
 
 ## Gaps
 
 Every gap has exactly one owner: a change name from Next or `openspec/changes/`, `owner` (needs an
 owner decision), or `accepted` (a known limit kept on purpose).
 
-| Id      | Gap                                                                                                                                                                                                                                                                | Owner                       |
-| ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------- |
-| GAP-1   | `tools/git-guard/classify.mjs` misses a push hidden behind a git alias (`git -c alias.p=push p`, or an alias set with `git config alias.*`), `Invoke-Expression`/`iex` bodies and `cmd /c` bodies. Agents may not edit their own guards, so the fix is the owner's | accepted                    |
-| GAP-2   | The Claude deny `git config core.hooksPath*` also refuses reading the value, because prefix rules cannot tell a read from a write; the guard hook already distinguishes them                                                                                       | accepted                    |
-| GAP-3   | Claude path-scoped rule globs are not anchored to the repository root: `scripts/**` (comments) and `tests/**` (testing) also match a nested `scripts/` or `tests/` folder in any package. Harmless today; revisit if a pointer's scope matters                     | accepted                    |
-| GAP-4   | An app exposed without a proxy that overwrites `X-Forwarded-For` lets a caller choose the address keying every address-based limit and audit window                                                                                                                | accepted                    |
-| GAP-6   | First-time enrolment keeps a race in Better Auth's `enable`: a tab that reads an unverified row while another tab's `verify-totp` marks it verified carries `verified: true` onto a new, unproven secret; it needs two requests of one user within milliseconds    | owner                       |
-| GAP-7   | The reconfigure hold cannot tell a missing session from a failed session read, so a transient read failure on `enable` for a verified user reaches Better Auth's handler, which replaces the factor                                                                | owner                       |
-| GAP-8   | Money helpers divide by 100 for every currency and multiply floats: currencies whose exponent is not 2 are wrong and 0.29 × 50 cents rounds to 14; the money rule prescribes `Math.round`                                                                          | `money-precision`           |
-| GAP-9   | `audit_logs.actor_user_id` declares `ON DELETE SET NULL` on an insert-only table, so deleting a user can never succeed; audit ids are random UUIDs with no order                                                                                                   | `audit-principal-shape`     |
-| GAP-10  | Audit rows are written inline and chained by an asynchronous sealer with checkpoints anchored outside the database (R13-Q3, C13-1); whether ledger and signature evidence reuse the same sealer and checkpoint primitive is open                                   | `audit-principal-shape`     |
-| GAP-12  | One settings singleton holds one global invoice series; a draft claims its number and an issued invoice can be soft-deleted                                                                                                                                        | `issuance-series`           |
-| GAP-13  | A payment belongs to one invoice and `chk_invoices_amount_paid` refuses overpayments                                                                                                                                                                               | `payments-allocation`       |
-| GAP-14  | A late fee changes the total of an issued invoice instead of being its own document                                                                                                                                                                                | `invoice-corrections`       |
-| GAP-15  | Contract signing uses one shared link, so any holder of the link can sign as any signer                                                                                                                                                                            | `contract-signing-sessions` |
-| GAP-16  | `apps/web/features/clients/forget.ts` hard-deletes a client; retention settings are capped at 3650 days, shorter than ten years counted from year end                                                                                                              | `party-erasure-retention`   |
-| GAP-17  | A restore rewinds series counters and brings back erased data, and issuance is not blocked afterwards                                                                                                                                                              | `restore-guard`             |
-| GAP-18  | A webhook delivery is lost when the process stops between commit and the in-process handler                                                                                                                                                                        | `command-layer-outbox`      |
-| GAP-19  | One queue at worker concurrency 1: a 2,000-invoice render run blocks every other job for about 13 minutes; the app holds 30 idle database connections                                                                                                              | `job-queues`                |
-| GAP-20  | Migrations run in the container entrypoint of the only app container: each recreate is a 3.5 s outage plus migration time, and no index is built concurrently                                                                                                      | `migration-discipline`      |
-| GAP-21  | axe finds six rule failures (including `button-name` and `color-contrast`) and no accessibility check runs in E2E                                                                                                                                                  | `accessibility-gate`        |
-| GAP-22  | The translation catalog is a TypeScript object (`apps/web/lib/i18n/locales/en.tsx`) that Weblate cannot edit                                                                                                                                                       | `i18n-json-catalogs`        |
-| GAP-23  | No correlation ids, traces or OTLP export; metrics are pull-only                                                                                                                                                                                                   | `observability-tracing`     |
-| GAP-24  | Recovery point is 24 hours or 7 days with no point-in-time recovery                                                                                                                                                                                                | `backup-pitr`               |
-| GAP-25  | Activity feed read state is instance-wide, not per user                                                                                                                                                                                                            | `notifications-engine`      |
-| GAP-26  | Lead notes are stored in plaintext while client notes are encrypted                                                                                                                                                                                                | `parties`                   |
-| GAP-27  | Dashboard totals are per currency with no reporting currency                                                                                                                                                                                                       | `fx-revaluation`            |
-| GAP-28  | A project needs a client and a time entry needs a project                                                                                                                                                                                                          | `projects-time`             |
-| GAP-29  | No web app manifest or service worker                                                                                                                                                                                                                              | `pwa-shell`                 |
-| GAP-30  | The role of Redis is undecided: R9 wants instances without it, R13 keeps rate limits in it for several app processes, R10 needs a realtime transport (`LISTEN/NOTIFY` or Redis pub/sub)                                                                            | `spike-job-queue`           |
-| GAP-31  | Better Auth 1.7 coverage of the R11 OAuth provider, `mcp` and `cimd` plugins on the workforce instance only is unproven                                                                                                                                            | `spike-better-auth`         |
-| GAP-32  | InvoiceXpress API coverage (invoices, credit notes, receipts, transport documents, idempotent creation) and qualified seals on its PDFs are unverified                                                                                                             | `spike-fiscal-issuer`       |
-| GAP-55  | First Peppol access point and first national platform (R5-Q10, R8 question 5)                                                                                                                                                                                      | owner                       |
-| GAP-56  | Second payroll provider (API) by first markets (R3-Q12)                                                                                                                                                                                                            | owner                       |
-| GAP-57  | Whether the hosted offering brokers one bank-aggregator contract (R7-Q8)                                                                                                                                                                                           | owner                       |
-| GAP-58  | Commercial check: InvoiceXpress or fiskaly terms and per-document price, passed into the hosted price corridor (D13, R1 C-7)                                                                                                                                       | owner                       |
-| GAP-59  | Commercial check: trust service providers that accept small self-hosted customers for hash signing, including one covering Portuguese state identity (R4-Q3)                                                                                                       | owner                       |
-| GAP-60  | Commercial check: Enable Banking terms for small self-hosted businesses (R7-Q8)                                                                                                                                                                                    | owner                       |
-| GAP-61  | OCR: cloud provider price and accuracy against a local model are unmeasured (R6-8, R6-Q11)                                                                                                                                                                         | `expenses`                  |
-| GAP-62  | Which gateway payment pages publish accessibility conformance is unknown (R13-4)                                                                                                                                                                                   | `hosted-checkout`           |
-| GAP-63  | VIES API details are unconfirmed (R2-Q6)                                                                                                                                                                                                                           | `party-dedup-consent`       |
-| GAP-64  | Which public-holiday dataset may be redistributed is unknown (R3-15)                                                                                                                                                                                               | `business-calendar`         |
-| GAP-65  | Adviser: DL 28/2019 art. 4(1) reading, provider liability split, and whether Remit's PDF may coexist as a marked copy (D13, R14 question 5)                                                                                                                        | owner                       |
-| GAP-66  | Adviser: running an AGPL-3.0 engine as a separate service and inside a shared render pool (R4-Q8, C4-9)                                                                                                                                                            | owner                       |
-| GAP-67  | Adviser: signature evidence kept to the contract class end, and whether a self-issued seal misleads (C4-8, R4-7)                                                                                                                                                   | owner                       |
-| GAP-68  | Adviser: D8 reworded to erase, pseudonymize, restrict and dispose; HMAC values of erased emails and tax IDs as personal data; retention rows per jurisdiction (C12-1, R12-Q6, R12-3)                                                                               | owner                       |
-| GAP-69  | Adviser: EU Data Act arts. 25, 29 and 31 (30-day retrieval as minimum or maximum) and minimum durations in the hosted terms (R12-Q7, C12-8)                                                                                                                        | owner                       |
-| GAP-70  | Adviser: the EAA binds customers selling to consumers; whether portal payment of an existing invoice is covered (C13-2, R13-4)                                                                                                                                     | owner                       |
-| GAP-71  | Adviser: sensitive absence types, working-time packs, pay transparency and AI Act duties in recruitment, candidate retention, labour cost posting (R3-Q3, R3-Q14, C3-10, R2-9, R3-4)                                                                               | owner                       |
-| GAP-72  | Adviser: revenue recognition granularity, deposit VAT point, late-payment compensation and interest as pack data (R5-Q12, R5-5, R5-3)                                                                                                                              | owner                       |
-| GAP-73  | Adviser: LIFO for a US tax book, sequential registration of received invoices, backdated valuation corrections, drop-shipping VAT chain, mileage rate data (C6-1, R6-2, R6-10, R6-16, R6-7)                                                                        | owner                       |
-| GAP-74  | Adviser: redistribution of DATEV SKR charts (R7-Q7)                                                                                                                                                                                                                | owner                       |
-| GAP-75  | Adviser: jurisdictions mandating stricter separation of duties (R9-3)                                                                                                                                                                                              | owner                       |
-| GAP-76  | Adviser: consent basis for B2B email per jurisdiction and how long unconfirmed intake may be kept (R2-5, R2-7)                                                                                                                                                     | owner                       |
-| GAP-77  | Adviser: whether a listed AI use falls under AI Act Annex III (R11-13)                                                                                                                                                                                             | owner                       |
-| GAP-78  | Adviser: e-invoicing mandate dates per country and the Portuguese qualified-seal date (OE2027) re-checked each budget year (R1-7, R14-6)                                                                                                                           | owner                       |
-| GAP-79  | Adviser: the licence (AGPL-3.0 for app, worker and control-plane, MIT for `packages/sdk`) is reviewed before external pull requests are accepted; CLA versus DCO stays open until then (R1-7)                                                                      | owner                       |
-| GAP-80  | Adviser: OSS registration and B2C VAT for hosted pricing by seats and resources without a merchant of record (R9-6)                                                                                                                                                | owner                       |
-| GAP-81  | Adviser: attribution for packs seeded from gobl regime data under Apache-2.0 (R8-6)                                                                                                                                                                                | owner                       |
-| GAP-82  | Adviser: retention duties for issued documents through the hosted suspension stages up to termination (R9-7)                                                                                                                                                       | owner                       |
-| GAP-83  | Adviser: contacts cannot turn off payment reminders as contractual communication (R10-10, R5-13)                                                                                                                                                                   | owner                       |
-| GAP-84  | The export of each product in the R1-5 importer waves is unverified (R1-4)                                                                                                                                                                                         | `import-export`             |
-| GAP-85  | No rule lists what a new workspace package joins (Dockerfile manifest copies, root `typecheck`, coverage include, changelog `SHIPPED_ROOTS`, ESLint and `.claude/rules` globs, Vitest `maxWorkers`) or the worker's `apps/web` boundary; `architecture.md` should  | owner                       |
-| GAP-86  | `apps/worker` depends on `@remit/web` through its `exports` map, one application on another rather than a shared package, until `job-queues`, `command-layer-outbox` or a `packages/db` change moves what the worker needs out of `apps/web`                       | `job-queues`                |
-| GAP-87  | `apps/web/tsup.scripts.config.ts` builds the `remit:*` and `migrate` bundles the image runs, but the changelog gate's `SHIPPED_FILES` does not name it, so a change to it needs no release note                                                                    | owner                       |
-| GAP-88  | Audit metadata carries emails, names, file names and free text (`auth.login.failed`, `auth.password_reset.*`, team invitations, `contract.signed`/`terminated`, `proposal.accepted`/`rejected`, `attachment.*`, `expense.exported`), against C12-3                 | `audit-principal-shape`     |
-| GAP-89  | Only `remit:seed-demo` sets `proposals.view_count` and nothing sets `first_viewed_at` or `last_viewed_at` (invoices: `apps/web/features/invoices/publicView.ts`), so a proposal sent in the app shows 0 views and the dashboard flags it unopened after 5 days     | `proposal-revisions`        |
-| GAP-90  | The data class registry (`apps/web/database/dataClasses/`) does not cover custom fields                                                                                                                                                                            | `custom-fields`             |
-| GAP-91  | Per-row resolution of the data class registry's `fromParent`, `fromReferencingColumn`, `states`, polymorphic and by-value subjects belongs to its consumers, none of which exist yet                                                                               | accepted                    |
-| GAP-92  | The data class registry makes the Portuguese customer-facing quote a fiscal document only once `legal-entities` gives it an entity regime                                                                                                                          | `legal-entities`            |
-| GAP-93  | Data class subject roots are today's tables (`clients`, `client_contacts`, `leads`, `users`) until `parties` re-points the paths                                                                                                                                   | `parties`                   |
-| GAP-94  | The data class registry declares the `verifications` subject `indirect`: Better Auth encodes the identifier per flow                                                                                                                                               | accepted                    |
-| GAP-95  | A name column never identifies a data subject by value on its own (`email_logs.recipient_name`, `contract_signatures.signer_name`); a consumer matches on the email column                                                                                         | accepted                    |
-| GAP-96  | Nothing tests that the data class registry's upload references without a foreign key agree with `readUploadReferences` in `apps/web/lib/storage/objectDeletions.ts`                                                                                                | accepted                    |
-| GAP-97  | `audit_logs.target_entity_type` is text, so the data class test cannot prove the polymorphic target list complete; a writer that passes a new value is caught only by review                                                                                       | accepted                    |
-| GAP-98  | Sensitivity does not imply encryption: the data class test requires every encrypted column to be `sensitive` or `secret`, not the reverse; `settings.paymentBankName` and `settings.paymentInstructions` are `sensitive` and stored in plaintext                   | accepted                    |
-| GAP-102 | Two Better Auth instances that share a secret accept each other's cookie-cached sessions: each auth instance needs its own secret (`spike-better-auth` proof 1)                                                                                                    | `portal-accounts`           |
-| GAP-103 | Any signed-in user may register up to `providersLimit` (default 10) SSO providers that only it may manage; R9-8 needs administrator-only SSO management: the exact `/sso/` management paths in `disabledPaths`; never `pkce: false` (`spike-better-auth` proof 2)  | `authorization-catalog`     |
-| GAP-104 | SCIM deactivation only deletes sessions: refuse re-sign-in in `session.create.before` on a disabled state kept by `identity.reconcileUser`; cookie-cached sessions live until the cache expires: accept or use `disableCookieCache` (`spike-better-auth` proof 4)  | owner                       |
-| GAP-105 | `twoFactor` gates only `/sign-in/email`, `/sign-in/username` and `/sign-in/phone-number`: a portal contact's factor gates neither email OTP nor magic link, and the stamp has no value for a portal sign-in with a second factor (`spike-better-auth` proof 6)     | `portal-accounts`           |
+| Id      | Gap                                                                                                                                                                                                                                                                                        | Owner                       |
+| ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------- |
+| GAP-1   | `tools/git-guard/classify.mjs` misses a push hidden behind a git alias (`git -c alias.p=push p`, or an alias set with `git config alias.*`), `Invoke-Expression`/`iex` bodies and `cmd /c` bodies. Agents may not edit their own guards, so the fix is the owner's                         | accepted                    |
+| GAP-2   | The Claude deny `git config core.hooksPath*` also refuses reading the value, because prefix rules cannot tell a read from a write; the guard hook already distinguishes them                                                                                                               | accepted                    |
+| GAP-3   | Claude path-scoped rule globs are not anchored to the repository root: `scripts/**` (comments) and `tests/**` (testing) also match a nested `scripts/` or `tests/` folder in any package. Harmless today; revisit if a pointer's scope matters                                             | accepted                    |
+| GAP-4   | An app exposed without a proxy that overwrites `X-Forwarded-For` lets a caller choose the address keying every address-based limit and audit window                                                                                                                                        | accepted                    |
+| GAP-6   | First-time enrolment keeps a race in Better Auth's `enable`: a tab that reads an unverified row while another tab's `verify-totp` marks it verified carries `verified: true` onto a new, unproven secret; it needs two requests of one user within milliseconds                            | owner                       |
+| GAP-7   | The reconfigure hold cannot tell a missing session from a failed session read, so a transient read failure on `enable` for a verified user reaches Better Auth's handler, which replaces the factor                                                                                        | owner                       |
+| GAP-8   | Money helpers divide by 100 for every currency and multiply floats: currencies whose exponent is not 2 are wrong and 0.29 × 50 cents rounds to 14; the money rule prescribes `Math.round`                                                                                                  | `money-precision`           |
+| GAP-9   | `audit_logs.actor_user_id` declares `ON DELETE SET NULL` on an insert-only table, so deleting a user can never succeed; audit ids are random UUIDs with no order                                                                                                                           | `audit-principal-shape`     |
+| GAP-10  | Audit rows are written inline and chained by an asynchronous sealer with checkpoints anchored outside the database (R13-Q3, C13-1); whether ledger and signature evidence reuse the same sealer and checkpoint primitive is open                                                           | `audit-principal-shape`     |
+| GAP-12  | One settings singleton holds one global invoice series; a draft claims its number and an issued invoice can be soft-deleted                                                                                                                                                                | `issuance-series`           |
+| GAP-13  | A payment belongs to one invoice and `chk_invoices_amount_paid` refuses overpayments                                                                                                                                                                                                       | `payments-allocation`       |
+| GAP-14  | A late fee changes the total of an issued invoice instead of being its own document                                                                                                                                                                                                        | `invoice-corrections`       |
+| GAP-15  | Contract signing uses one shared link, so any holder of the link can sign as any signer                                                                                                                                                                                                    | `contract-signing-sessions` |
+| GAP-16  | `apps/web/features/clients/forget.ts` hard-deletes a client; retention settings are capped at 3650 days, shorter than ten years counted from year end                                                                                                                                      | `party-erasure-retention`   |
+| GAP-17  | A restore rewinds series counters and brings back erased data, and issuance is not blocked afterwards                                                                                                                                                                                      | `restore-guard`             |
+| GAP-18  | A webhook delivery is lost when the process stops between commit and the in-process handler                                                                                                                                                                                                | `command-layer-outbox`      |
+| GAP-19  | One queue at worker concurrency 1: a 2,000-invoice render run blocks every other job for about 13 minutes; the app holds 30 idle database connections                                                                                                                                      | `job-queues`                |
+| GAP-20  | Migrations run in the container entrypoint of the only app container: each recreate is a 3.5 s outage plus migration time, and no index is built concurrently                                                                                                                              | `migration-discipline`      |
+| GAP-21  | axe finds six rule failures (including `button-name` and `color-contrast`) and no accessibility check runs in E2E                                                                                                                                                                          | `accessibility-gate`        |
+| GAP-22  | The translation catalog is a TypeScript object (`apps/web/lib/i18n/locales/en.tsx`) that Weblate cannot edit                                                                                                                                                                               | `i18n-json-catalogs`        |
+| GAP-23  | No correlation ids, traces or OTLP export; metrics are pull-only                                                                                                                                                                                                                           | `observability-tracing`     |
+| GAP-24  | Recovery point is 24 hours or 7 days with no point-in-time recovery                                                                                                                                                                                                                        | `backup-pitr`               |
+| GAP-25  | Activity feed read state is instance-wide, not per user                                                                                                                                                                                                                                    | `notifications-engine`      |
+| GAP-26  | Lead notes are stored in plaintext while client notes are encrypted                                                                                                                                                                                                                        | `parties`                   |
+| GAP-27  | Dashboard totals are per currency with no reporting currency                                                                                                                                                                                                                               | `fx-revaluation`            |
+| GAP-28  | A project needs a client and a time entry needs a project                                                                                                                                                                                                                                  | `projects-time`             |
+| GAP-29  | No web app manifest or service worker                                                                                                                                                                                                                                                      | `pwa-shell`                 |
+| GAP-30  | The role of Redis is undecided: R9 wants instances without it, R13 keeps rate limits in it for several app processes, R10 needs a realtime transport (`LISTEN/NOTIFY` or Redis pub/sub)                                                                                                    | `spike-job-queue`           |
+| GAP-31  | Better Auth 1.7 coverage of the R11 OAuth provider, `mcp` and `cimd` plugins on the workforce instance only is unproven                                                                                                                                                                    | `spike-better-auth`         |
+| GAP-32  | InvoiceXpress API coverage (invoices, credit notes, receipts, transport documents, idempotent creation) and qualified seals on its PDFs are unverified                                                                                                                                     | `spike-fiscal-issuer`       |
+| GAP-55  | First Peppol access point and first national platform (R5-Q10, R8 question 5)                                                                                                                                                                                                              | owner                       |
+| GAP-56  | Second payroll provider (API) by first markets (R3-Q12)                                                                                                                                                                                                                                    | owner                       |
+| GAP-57  | Whether the hosted offering brokers one bank-aggregator contract (R7-Q8)                                                                                                                                                                                                                   | owner                       |
+| GAP-58  | Commercial check: InvoiceXpress or fiskaly terms and per-document price, passed into the hosted price corridor (D13, R1 C-7)                                                                                                                                                               | owner                       |
+| GAP-59  | Commercial check: trust service providers that accept small self-hosted customers for hash signing, including one covering Portuguese state identity (R4-Q3)                                                                                                                               | owner                       |
+| GAP-60  | Commercial check: Enable Banking terms for small self-hosted businesses (R7-Q8)                                                                                                                                                                                                            | owner                       |
+| GAP-61  | OCR: cloud provider price and accuracy against a local model are unmeasured (R6-8, R6-Q11)                                                                                                                                                                                                 | `expenses`                  |
+| GAP-62  | Which gateway payment pages publish accessibility conformance is unknown (R13-4)                                                                                                                                                                                                           | `hosted-checkout`           |
+| GAP-63  | VIES API details are unconfirmed (R2-Q6)                                                                                                                                                                                                                                                   | `party-dedup-consent`       |
+| GAP-64  | Which public-holiday dataset may be redistributed is unknown (R3-15)                                                                                                                                                                                                                       | `business-calendar`         |
+| GAP-65  | Adviser: DL 28/2019 art. 4(1) reading, provider liability split, and whether Remit's PDF may coexist as a marked copy (D13, R14 question 5)                                                                                                                                                | owner                       |
+| GAP-66  | Adviser: running an AGPL-3.0 engine as a separate service and inside a shared render pool (R4-Q8, C4-9)                                                                                                                                                                                    | owner                       |
+| GAP-67  | Adviser: signature evidence kept to the contract class end, and whether a self-issued seal misleads (C4-8, R4-7)                                                                                                                                                                           | owner                       |
+| GAP-68  | Adviser: D8 reworded to erase, pseudonymize, restrict and dispose; HMAC values of erased emails and tax IDs as personal data; retention rows per jurisdiction (C12-1, R12-Q6, R12-3)                                                                                                       | owner                       |
+| GAP-69  | Adviser: EU Data Act arts. 25, 29 and 31 (30-day retrieval as minimum or maximum) and minimum durations in the hosted terms (R12-Q7, C12-8)                                                                                                                                                | owner                       |
+| GAP-70  | Adviser: the EAA binds customers selling to consumers; whether portal payment of an existing invoice is covered (C13-2, R13-4)                                                                                                                                                             | owner                       |
+| GAP-71  | Adviser: sensitive absence types, working-time packs, pay transparency and AI Act duties in recruitment, candidate retention, labour cost posting (R3-Q3, R3-Q14, C3-10, R2-9, R3-4)                                                                                                       | owner                       |
+| GAP-72  | Adviser: revenue recognition granularity, deposit VAT point, late-payment compensation and interest as pack data (R5-Q12, R5-5, R5-3)                                                                                                                                                      | owner                       |
+| GAP-73  | Adviser: LIFO for a US tax book, sequential registration of received invoices, backdated valuation corrections, drop-shipping VAT chain, mileage rate data (C6-1, R6-2, R6-10, R6-16, R6-7)                                                                                                | owner                       |
+| GAP-74  | Adviser: redistribution of DATEV SKR charts (R7-Q7)                                                                                                                                                                                                                                        | owner                       |
+| GAP-75  | Adviser: jurisdictions mandating stricter separation of duties (R9-3)                                                                                                                                                                                                                      | owner                       |
+| GAP-76  | Adviser: consent basis for B2B email per jurisdiction and how long unconfirmed intake may be kept (R2-5, R2-7)                                                                                                                                                                             | owner                       |
+| GAP-77  | Adviser: whether a listed AI use falls under AI Act Annex III (R11-13)                                                                                                                                                                                                                     | owner                       |
+| GAP-78  | Adviser: e-invoicing mandate dates per country and the Portuguese qualified-seal date (OE2027) re-checked each budget year (R1-7, R14-6)                                                                                                                                                   | owner                       |
+| GAP-79  | Adviser: the licence (AGPL-3.0 for app, worker and control-plane, MIT for `packages/sdk`) is reviewed before external pull requests are accepted; CLA versus DCO stays open until then (R1-7)                                                                                              | owner                       |
+| GAP-80  | Adviser: OSS registration and B2C VAT for hosted pricing by seats and resources without a merchant of record (R9-6)                                                                                                                                                                        | owner                       |
+| GAP-81  | Adviser: attribution for packs seeded from gobl regime data under Apache-2.0 (R8-6)                                                                                                                                                                                                        | owner                       |
+| GAP-82  | Adviser: retention duties for issued documents through the hosted suspension stages up to termination (R9-7)                                                                                                                                                                               | owner                       |
+| GAP-83  | Adviser: contacts cannot turn off payment reminders as contractual communication (R10-10, R5-13)                                                                                                                                                                                           | owner                       |
+| GAP-84  | The export of each product in the R1-5 importer waves is unverified (R1-4)                                                                                                                                                                                                                 | `import-export`             |
+| GAP-85  | No rule lists what a new workspace package joins (Dockerfile manifest copies, root `typecheck`, coverage include, changelog `SHIPPED_ROOTS`, ESLint and `.claude/rules` globs, Vitest `maxWorkers`) or the worker's `apps/web` boundary; `.agents/rules/architecture.md` should state both | owner                       |
+| GAP-86  | `apps/worker` depends on `@remit/web` through its `exports` map, one application on another rather than a shared package, until `job-queues`, `command-layer-outbox` or a `packages/db` change moves what the worker needs out of `apps/web`                                               | `job-queues`                |
+| GAP-87  | `apps/web/tsup.scripts.config.ts` builds the `remit:*` and `migrate` bundles the image runs, but the changelog gate's `SHIPPED_FILES` does not name it, so a change to it needs no release note                                                                                            | owner                       |
+| GAP-88  | Audit metadata carries emails, names, file names and free text (`auth.login.failed`, `auth.password_reset.*`, team invitations, `contract.signed`/`terminated`, `proposal.accepted`/`rejected`, `attachment.*`, `expense.exported`), against C12-3                                         | `audit-principal-shape`     |
+| GAP-89  | Only `remit:seed-demo` sets `proposals.view_count` and nothing sets `first_viewed_at` or `last_viewed_at` (invoices: `apps/web/features/invoices/publicView.ts`), so a proposal sent in the app shows 0 views and the dashboard flags it unopened after 5 days                             | `proposal-revisions`        |
+| GAP-90  | The data class registry (`apps/web/database/dataClasses/`) does not cover custom fields                                                                                                                                                                                                    | `custom-fields`             |
+| GAP-91  | Per-row resolution of the data class registry's `fromParent`, `fromReferencingColumn`, `states`, polymorphic and by-value subjects belongs to its consumers, none of which exist yet                                                                                                       | accepted                    |
+| GAP-92  | The data class registry makes the Portuguese customer-facing quote a fiscal document only once `legal-entities` gives it an entity regime                                                                                                                                                  | `legal-entities`            |
+| GAP-93  | Data class subject roots are today's tables (`clients`, `client_contacts`, `leads`, `users`) until `parties` re-points the paths                                                                                                                                                           | `parties`                   |
+| GAP-94  | The data class registry declares the `verifications` subject `indirect`: Better Auth encodes the identifier per flow                                                                                                                                                                       | accepted                    |
+| GAP-95  | A name column never identifies a data subject by value on its own (`email_logs.recipient_name`, `contract_signatures.signer_name`); a consumer matches on the email column                                                                                                                 | accepted                    |
+| GAP-96  | Nothing tests that the data class registry's upload references without a foreign key agree with `readUploadReferences` in `apps/web/lib/storage/objectDeletions.ts`                                                                                                                        | accepted                    |
+| GAP-97  | `audit_logs.target_entity_type` is text, so the data class test cannot prove the polymorphic target list complete; a writer that passes a new value is caught only by review                                                                                                               | accepted                    |
+| GAP-98  | Sensitivity does not imply encryption: the data class test requires every encrypted column to be `sensitive` or `secret`, not the reverse; `settings.paymentBankName` and `settings.paymentInstructions` are `sensitive` and stored in plaintext                                           | accepted                    |
+| GAP-102 | Two Better Auth instances that share a secret accept each other's cookie-cached sessions: each auth instance needs its own secret (`spike-better-auth` proof 1)                                                                                                                            | `portal-accounts`           |
+| GAP-103 | Any signed-in user may register up to `providersLimit` (default 10) SSO providers that only it may manage; R9-8 needs administrator-only SSO management: the exact `/sso/` management paths in `disabledPaths`; never `pkce: false` (`spike-better-auth` proof 2)                          | `enterprise-sso`            |
+| GAP-104 | SCIM deactivation only deletes sessions: refuse re-sign-in in `session.create.before` on a disabled state kept by `identity.reconcileUser`; cookie-cached sessions live until the cache expires: accept or use `disableCookieCache` (`spike-better-auth` proof 4)                          | `enterprise-sso`            |
+| GAP-105 | `twoFactor` gates only `/sign-in/email`, `/sign-in/username` and `/sign-in/phone-number`: a portal contact's factor gates neither email OTP nor magic link, and the stamp has no value for a portal sign-in with a second factor (`spike-better-auth` proof 6)                             | `portal-accounts`           |
+| GAP-106 | A gap id is never reused once used (GAP-99 to GAP-101 were briefly reused by `spike-better-auth`), but no rule says so: `openspec/README.md` should state it                                                                                                                               | owner                       |
+| GAP-107 | Better Auth's SCIM plugin needs native adapter transactions (501 on `/scim/v2/` without them): production's Drizzle adapter must set `transaction: true`, which turns every Better Auth `runWithTransaction` into a real transaction                                                       | `enterprise-sso`            |
+| GAP-108 | Better Auth writes deterministic base64url ids to `verification` (SAML assertion-ID replay) and `oauthClientAssertion` (`private_key_jwt` replay): both id columns must stay `text`, since a `uuid` column fails the write                                                                 | `enterprise-sso`            |
+| GAP-109 | The OAuth and MCP discovery documents (`/.well-known/oauth-authorization-server/…`, `/.well-known/oauth-protected-resource/…`) are served at the origin root, outside Better Auth's base path: Next.js routes there must forward to the workforce handler                                  | `public-api-v2`             |
+| GAP-110 | Sessions created before the `auth_method` stamp carry none, so a re-issue on one is refused or stamped with a method it did not use: the stamp needs a backfill, a deliberate default or signing those sessions out                                                                        | `mfa-policy`                |
+| GAP-111 | With adapter transactions off, a refused session re-issue does not roll back: `/change-password` with `revokeOtherSessions` answers 500 with the new password saved and every session deleted; `/two-factor/disable` with the factor removed                                               | `mfa-policy`                |
+| GAP-112 | `disabledPaths` applies only to HTTP requests: server-side `auth.api` calls still reach disabled routes, and `requestPasswordResetEmailOTP` then `resetPasswordEmailOTP` give a portal contact a credential (password) account                                                             | `portal-accounts`           |

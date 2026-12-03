@@ -8,18 +8,19 @@ Verdicts, from each task's `Verdict:` line:
 | Proof | Title                                                             | Verdict | Evidence | Gaps opened                                      |
 | ----- | ----------------------------------------------------------------- | ------- | -------- | ------------------------------------------------ |
 | 1     | Two-instance isolation                                            | passed  | task 2   | GAP-102 (`portal-accounts`)                      |
-| 2     | OIDC SSO against a mock IdP                                       | passed  | task 4   | GAP-103 (`authorization-catalog`)                |
+| 2     | OIDC SSO against a mock IdP                                       | passed  | task 4   | GAP-103 (`enterprise-sso`)                       |
 | 3     | SAML SSO against a mock IdP                                       | passed  | task 5   | none (provider registration is GAP-103, as OIDC) |
-| 4     | SCIM group-to-role projection and deactivation                    | passed  | task 6   | GAP-104 (owner)                                  |
+| 4     | SCIM group-to-role projection and deactivation                    | passed  | task 6   | GAP-104 (`enterprise-sso`)                       |
 | 5     | Passkeys with user verification required                          | passed  | task 3   | none                                             |
 | 6     | The `auth_method` stamp                                           | passed  | task 7   | GAP-105 (`portal-accounts`)                      |
 | 7     | `oauth-provider`, `mcp` and `cimd` on the workforce instance only | passed  | task 8   | none                                             |
 
 - All seven proofs passed. Proof 1 passed once the portal closes its email and password routes with
   `disabledPaths`, which the owner decided counts as configuration, not a workaround.
-- The spike opened GAP-102 and GAP-105 for `portal-accounts`, GAP-103 for `authorization-catalog`
-  and GAP-104 for the owner. Each records a duty for a later change or an owner choice, not a failed
-  proof, so the suite holds no `test.fails`.
+- The spike opened GAP-102 and GAP-105 for `portal-accounts` and GAP-103 and GAP-104, which the
+  owner moved to the new Next entry `enterprise-sso` before close. Each records a duty for a later
+  change, not a failed proof, so the suite holds no `test.fails`. Task 11 turned the adoption notes
+  of tasks 5 to 8 into GAP-107 to GAP-112 and added GAP-106.
 - Proof 7 proves GAP-31's claim on 1.7.25; `finish-change` closes it.
 - Neither two-instance isolation (proof 1) nor SCIM projection (proof 4) failed, so R9's fallback
   (Ory Polis as a sidecar beside Better Auth) is not triggered.
@@ -798,3 +799,11 @@ Shared for every task:
     the lockfile still resolves 1.7.25.
   - Verify:
     `pnpm --filter @remit/web exec vitest run --config vitest.integration.config.ts tests/better-auth`
+
+- [x] 11. Record the owner's pre-close decisions in the proposal and the backlog
+  - Do: decision 2 names each added package's licence and `reflect-metadata`; `openspec/backlog.md`
+    gains the Next entry `enterprise-sso` after `mfa-policy`, GAP-103 and GAP-104 move to it, the
+    adoption notes of tasks 5 to 8 become gaps with one owner each, an owner gap records that a gap
+    id is never reused, and the truncated GAP-85 row is completed.
+  - Done when: `tests/docs` passes and every adoption note named by the owner has a gap.
+  - Verify: `pnpm exec vitest run tests/docs`

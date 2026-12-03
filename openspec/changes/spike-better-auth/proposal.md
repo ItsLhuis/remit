@@ -94,12 +94,16 @@ task 2.
    different adapter than production).
 2. **Dependencies.** `devDependencies` of `apps/web` only: `@better-auth/sso`, `@better-auth/scim`,
    `@better-auth/passkey`, `@better-auth/oauth-provider`, `@better-auth/mcp` and `@better-auth/cimd`
-   pinned exactly to `1.7.25`, in lockstep with `better-auth`; `msw` for the OIDC IdP on the wire;
-   `jose` to sign the mock IdP's tokens; `samlify` for the mock SAML IdP; `@simplewebauthn/server`
-   for the software authenticator's CBOR and COSE encoding; `@peculiar/x509` to generate SAML
-   certificates at test time, so no key is committed. All MIT. An adopting change moves a plugin to
-   `dependencies`. Rejected: caret ranges (a later install could resolve a plugin ahead of
-   `better-auth`); hand-written mocks (more code, more room for mock bugs).
+   pinned exactly to `1.7.25`, in lockstep with `better-auth`, which `dependencies` pins exactly to
+   `1.7.25` too (owner, before close); `msw` for the OIDC IdP on the wire; `jose` to sign the mock
+   IdP's tokens; `samlify` for the mock SAML IdP; `@simplewebauthn/server` for the software
+   authenticator's CBOR and COSE encoding; `@peculiar/x509` to generate SAML certificates at test
+   time, so no key is committed; `reflect-metadata` 0.2.2, the Reflect polyfill `@peculiar/x509` 3
+   needs, added in task 5 and kept by the owner. Licences: the six plugins, `msw`, `jose`,
+   `samlify`, `@simplewebauthn/server` and `@peculiar/x509` are MIT; `reflect-metadata` is
+   Apache-2.0. An adopting change moves a plugin to `dependencies`. Rejected: caret ranges (a later
+   install could resolve a plugin ahead of `better-auth`); hand-written mocks (more code, more room
+   for mock bugs).
 3. **`auth_method` values.** One text value per sign-in path: `password`, `password_totp`,
    `password_backup_code`, `passkey`, `sso_oidc`, `sso_saml`, `email_otp`, `magic_link`; RFC 8176
    `amr` values can be derived from it. `mfa-policy` fixes the final vocabulary; the spike proves
