@@ -80,7 +80,8 @@ Auth).
 
 ## Decisions
 
-Taken by the owner at Gate 1; each was the recommended answer.
+Decisions 1 to 5 were taken by the owner at Gate 1, each the recommended answer; 6 and 7 after
+task 2.
 
 1. **Tables.** The spike's auth tables live in a dedicated Postgres schema `auth_spike`, created
    when a suite starts and dropped when it ends. They are derived at runtime from Better Auth's own

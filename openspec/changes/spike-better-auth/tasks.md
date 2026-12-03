@@ -18,7 +18,7 @@ Verdicts, from each task's `Verdict:` line:
 - All seven proofs passed. Proof 1 passed once the portal closes its email and password routes with
   `disabledPaths`, which the owner decided counts as configuration, not a workaround.
 - The spike opened GAP-102 and GAP-105 for `portal-accounts`, GAP-103 for `authorization-catalog`
-  and GAP-104 for the owner. Each records a duty for the change that adopts the plugin, not a failed
+  and GAP-104 for the owner. Each records a duty for a later change or an owner choice, not a failed
   proof, so the suite holds no `test.fails`.
 - Proof 7 proves GAP-31's claim on 1.7.25; `finish-change` closes it.
 - Neither two-instance isolation (proof 1) nor SCIM projection (proof 4) failed, so R9's fallback
