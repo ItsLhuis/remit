@@ -12,7 +12,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } fr
 import { database } from "@/tests/integration/database"
 
 import { toCookieHeader } from "./support/cookies"
-import { buildWorkforceAuth, SPIKE_BASE_URL } from "./support/instances"
+import { buildWorkforceAuth, SPIKE_BASE_URL, WORKFORCE_BASE_PATH } from "./support/instances"
 import {
   createMockOidcIdp,
   type IdTokenFault,
@@ -27,10 +27,14 @@ import {
   SPIKE_SCHEMA_NAME,
   type SpikeTables
 } from "./support/spikeSchema"
+import {
+  authorizeAtOidcIdp,
+  completeOidcSignIn,
+  SSO_CALLBACK_URL,
+  startSsoSignIn
+} from "./support/ssoSignIn"
 
-const WORKFORCE_BASE_PATH = "/api/auth"
 const PROVIDER_ID = "acme-oidc"
-const CALLBACK_URL = `${SPIKE_BASE_URL}/dashboard`
 const REGISTRANT = { email: "registrant@remit.example", password: "Correct-Horse-Battery-1" }
 const EMPLOYEE: MockIdpUser = {
   sub: "acme-employee-7",
@@ -55,11 +59,6 @@ const roleGrants = pgSchema(SPIKE_SCHEMA_NAME).table(
 )
 
 type SsoAuth = ReturnType<typeof buildSsoAuth>["auth"]
-
-type SignInStart = {
-  authorizationUrl: URL
-  cookies: Headers
-}
 
 // `provisionUser` receives the profile the plugin maps from the ID token, which carries the groups
 // claim only because the provider is registered with `mapping.extraFields.groups`.
@@ -124,46 +123,8 @@ async function registerProvider(auth: SsoAuth, idp: MockOidcIdp): Promise<void> 
   })
 }
 
-async function startSignIn(auth: SsoAuth, email: string): Promise<SignInStart> {
-  const response = await auth.handler(
-    postJson(`${WORKFORCE_BASE_PATH}/sign-in/sso`, { email, callbackURL: CALLBACK_URL })
-  )
-  const body = (await response.json()) as { url: string }
-
-  return { authorizationUrl: new URL(body.url), cookies: toCookieHeader(response.headers) }
-}
-
-// The browser's visit to the IdP: the mock signs the user in and redirects back with a code.
-async function authorizeAtIdp(authorizationUrl: URL): Promise<URL> {
-  const response = await fetch(authorizationUrl, { redirect: "manual" })
-  const location = response.headers.get("location")
-
-  if (!location) throw new Error(`The IdP answered ${response.status} without a redirect`)
-
-  return new URL(location)
-}
-
-async function completeSignIn(
-  auth: SsoAuth,
-  email: string
-): Promise<{ signIn: SignInStart; callback: Response }> {
-  const signIn = await startSignIn(auth, email)
-  const callbackUrl = await authorizeAtIdp(signIn.authorizationUrl)
-  const callback = await auth.handler(new Request(callbackUrl, { headers: signIn.cookies }))
-
-  return { signIn, callback }
-}
-
 function setsSessionCookie(response: Response): boolean {
   return response.headers.getSetCookie().some((cookie) => cookie.includes(".session_token="))
-}
-
-function postJson(path: string, body: Record<string, unknown>): Request {
-  return new Request(`${SPIKE_BASE_URL}${path}`, {
-    method: "POST",
-    headers: { "content-type": "application/json", origin: SPIKE_BASE_URL },
-    body: JSON.stringify(body)
-  })
 }
 
 describe("OIDC single sign-on on the workforce instance", () => {
@@ -246,7 +207,7 @@ describe("OIDC single sign-on on the workforce instance", () => {
 
     await registerProvider(auth, idp)
 
-    const { authorizationUrl, cookies } = await startSignIn(auth, EMPLOYEE.email)
+    const { authorizationUrl, cookies } = await startSsoSignIn(auth, EMPLOYEE.email)
     const query = authorizationUrl.searchParams
 
     expect(`${authorizationUrl.origin}${authorizationUrl.pathname}`).toBe(
@@ -267,7 +228,7 @@ describe("OIDC single sign-on on the workforce instance", () => {
 
     await registerProvider(auth, idp)
 
-    const { callback } = await completeSignIn(auth, EMPLOYEE.email)
+    const { callback } = await completeOidcSignIn(auth, EMPLOYEE.email)
     const session = await auth.api.getSession({ headers: toCookieHeader(callback.headers) })
     const employee = await findEmployee()
     const accounts = await database.execute<{ accountId: string; userId: string }>(
@@ -275,7 +236,7 @@ describe("OIDC single sign-on on the workforce instance", () => {
     )
 
     expect(callback.status).toBe(302)
-    expect(callback.headers.get("location")).toBe(CALLBACK_URL)
+    expect(callback.headers.get("location")).toBe(SSO_CALLBACK_URL)
     expect(setsSessionCookie(callback)).toBe(true)
     expect(session?.user.email).toBe(EMPLOYEE.email)
     expect(employee?.id).toBe(session?.user.id)
@@ -287,7 +248,7 @@ describe("OIDC single sign-on on the workforce instance", () => {
 
     await registerProvider(auth, idp)
 
-    const { signIn } = await completeSignIn(auth, EMPLOYEE.email)
+    const { signIn } = await completeOidcSignIn(auth, EMPLOYEE.email)
     const [tokenRequest] = idp.tokenRequests
 
     expect(idp.tokenRequests).toHaveLength(1)
@@ -301,7 +262,7 @@ describe("OIDC single sign-on on the workforce instance", () => {
     const idp = await useIdp()
 
     await registerProvider(auth, idp)
-    await completeSignIn(auth, EMPLOYEE.email)
+    await completeOidcSignIn(auth, EMPLOYEE.email)
 
     const employee = await findEmployee()
     const grants = await database.select().from(roleGrants)
@@ -316,9 +277,9 @@ describe("OIDC single sign-on on the workforce instance", () => {
 
     await registerProvider(auth, idp)
 
-    const browserSignIn = await startSignIn(auth, EMPLOYEE.email)
-    const foreignSignIn = await startSignIn(auth, EMPLOYEE.email)
-    const foreignCallbackUrl = await authorizeAtIdp(foreignSignIn.authorizationUrl)
+    const browserSignIn = await startSsoSignIn(auth, EMPLOYEE.email)
+    const foreignSignIn = await startSsoSignIn(auth, EMPLOYEE.email)
+    const foreignCallbackUrl = await authorizeAtOidcIdp(foreignSignIn.authorizationUrl)
 
     const callback = await auth.handler(
       new Request(foreignCallbackUrl, { headers: browserSignIn.cookies })
@@ -348,7 +309,7 @@ describe("OIDC single sign-on on the workforce instance", () => {
 
       const sessionsBefore = await database.$count(sessionTable)
 
-      const { callback } = await completeSignIn(auth, EMPLOYEE.email)
+      const { callback } = await completeOidcSignIn(auth, EMPLOYEE.email)
       const redirect = new URL(callback.headers.get("location") ?? "")
 
       expect(callback.status).toBe(302)

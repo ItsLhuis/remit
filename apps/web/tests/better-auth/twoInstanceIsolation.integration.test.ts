@@ -11,18 +11,19 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest"
 import { generateTotpCode } from "@/tests/e2e/support/totp"
 import { database } from "@/tests/integration/database"
 
-import { toCookieHeader } from "./support/cookies"
 import {
   buildPortalAuth,
   buildWorkforceAuth,
   PORTAL_BASE_PATH,
   PORTAL_COOKIE_PREFIX,
   SESSION_COOKIE_CACHE,
-  SPIKE_BASE_URL
+  SPIKE_BASE_URL,
+  WORKFORCE_BASE_PATH
 } from "./support/instances"
+import { signUpWithPassword } from "./support/passwordSignIn"
+import { signInByEmailOtp, signInByMagicLink } from "./support/portalSignIn"
 import { createSpikeSchema, dropSpikeSchema, type SpikeTables } from "./support/spikeSchema"
 
-const WORKFORCE_BASE_PATH = "/api/auth"
 // Better Auth's default cookie prefix, which the workforce instance keeps as production does.
 const WORKFORCE_COOKIE_PREFIX = "better-auth"
 const PASSWORD = "Correct-Horse-Battery-1"
@@ -41,15 +42,6 @@ type InstanceSecrets = {
 type InstanceSetup = {
   secrets?: InstanceSecrets
   portalCachesSessions?: boolean
-}
-
-type Instances = ReturnType<typeof buildInstances>
-
-type PortalInstance = Instances["portal"]
-
-type SignedIn = {
-  userId: string
-  cookies: Headers
 }
 
 function buildInstances({ secrets = {}, portalCachesSessions = false }: InstanceSetup = {}) {
@@ -74,45 +66,6 @@ function shareOneSecret(): InstanceSecrets {
   const secret = randomBytes(32).toString("base64url")
 
   return { workforce: secret, portal: secret }
-}
-
-async function signUpWorkforce(
-  workforce: Instances["workforce"],
-  email: string
-): Promise<SignedIn> {
-  const { headers, response } = await workforce.auth.api.signUpEmail({
-    body: { email, password: PASSWORD, name: "Workforce User" },
-    returnHeaders: true
-  })
-
-  return { userId: response.user.id, cookies: toCookieHeader(headers) }
-}
-
-async function signInByEmailOtp(portal: PortalInstance, email: string): Promise<SignedIn> {
-  await portal.auth.api.sendVerificationOTP({ body: { email, type: "sign-in" } })
-
-  const message = portal.outbox.findLast((sent) => sent.email === email)
-
-  if (message?.kind !== "email-otp") throw new Error("The portal sent no sign-in code")
-
-  const { headers, response } = await portal.auth.api.signInEmailOTP({
-    body: { email, otp: message.otp },
-    returnHeaders: true
-  })
-
-  return { userId: response.user.id, cookies: toCookieHeader(headers) }
-}
-
-async function signInByMagicLink(portal: PortalInstance, email: string): Promise<Headers> {
-  await portal.auth.api.signInMagicLink({ body: { email }, headers: new Headers() })
-
-  const message = portal.outbox.findLast((sent) => sent.email === email)
-
-  if (message?.kind !== "magic-link") throw new Error("The portal sent no magic link")
-
-  const response = await portal.auth.handler(new Request(message.url))
-
-  return toCookieHeader(response.headers)
 }
 
 // Each cookie twice: under the name it was issued with, and renamed into the receiving instance's
@@ -202,7 +155,7 @@ describe("two Better Auth instances in one process", () => {
   test("workforce sign-up writes only workforce tables when a user registers with a password", async () => {
     const { workforce } = buildInstances()
 
-    await signUpWorkforce(workforce, "staff@example.test")
+    await signUpWithPassword(workforce.auth, "staff@example.test")
 
     const written = await listTablesWithRows(allTables)
 
@@ -229,7 +182,7 @@ describe("two Better Auth instances in one process", () => {
     "a workforce session cookie resolves to no portal session when the instances have $label",
     async ({ secrets }) => {
       const { workforce, portal } = buildInstances({ secrets: secrets() })
-      const staff = await signUpWorkforce(workforce, "staff@example.test")
+      const staff = await signUpWithPassword(workforce.auth, "staff@example.test")
 
       const portalSession = await portal.auth.api.getSession({
         headers: presentCookiesAs(staff.cookies, WORKFORCE_COOKIE_PREFIX, PORTAL_COOKIE_PREFIX)
@@ -247,7 +200,7 @@ describe("two Better Auth instances in one process", () => {
       secrets: shareOneSecret(),
       portalCachesSessions: true
     })
-    const staff = await signUpWorkforce(workforce, "staff@example.test")
+    const staff = await signUpWithPassword(workforce.auth, "staff@example.test")
 
     const portalSession = await portal.auth.api.getSession({
       headers: presentCookiesAs(staff.cookies, WORKFORCE_COOKIE_PREFIX, PORTAL_COOKIE_PREFIX)
@@ -272,7 +225,7 @@ describe("two Better Auth instances in one process", () => {
 
   test("a workforce session cookie resolves to no portal session when both instances cache sessions in cookies with distinct secrets", async () => {
     const { workforce, portal } = buildInstances({ portalCachesSessions: true })
-    const staff = await signUpWorkforce(workforce, "staff@example.test")
+    const staff = await signUpWithPassword(workforce.auth, "staff@example.test")
 
     const portalSession = await portal.auth.api.getSession({
       headers: presentCookiesAs(staff.cookies, WORKFORCE_COOKIE_PREFIX, PORTAL_COOKIE_PREFIX)
@@ -298,7 +251,7 @@ describe("two Better Auth instances in one process", () => {
     const { workforce, portal } = buildInstances()
     const email = "both@example.test"
 
-    const staff = await signUpWorkforce(workforce, email)
+    const staff = await signUpWithPassword(workforce.auth, email)
     const contact = await signInByEmailOtp(portal, email)
 
     const workforceUsers = await database.execute<{ id: string }>(
@@ -383,7 +336,7 @@ describe("two Better Auth instances in one process", () => {
     const { workforce, portal } = buildInstances()
 
     const contact = await signInByEmailOtp(portal, "contact@example.test")
-    const staff = await signUpWorkforce(workforce, "staff@example.test")
+    const staff = await signUpWithPassword(workforce.auth, "staff@example.test")
 
     const portalNames = cookieNames(contact.cookies)
     const workforceNames = cookieNames(staff.cookies)

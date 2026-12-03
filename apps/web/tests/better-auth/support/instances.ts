@@ -10,6 +10,7 @@ import { database } from "@/tests/integration/database"
 import { buildSpikeTables } from "./spikeSchema"
 
 export const SPIKE_BASE_URL = "http://localhost:3000"
+export const WORKFORCE_BASE_PATH = "/api/auth"
 export const PORTAL_BASE_PATH = "/api/portal-auth"
 export const PORTAL_COOKIE_PREFIX = "remit_portal"
 // The session cookie cache `apps/web/lib/auth/index.ts` runs the workforce with.
@@ -80,7 +81,7 @@ export function buildWorkforceAuth<const Plugins extends BetterAuthPlugin[] = []
     appName: "Remit",
     secret: extra.secret ?? generateSecret(),
     baseURL: SPIKE_BASE_URL,
-    basePath: "/api/auth",
+    basePath: WORKFORCE_BASE_PATH,
     advanced: { database: { generateId: () => randomUUID() } },
     emailAndPassword: WORKFORCE_EMAIL_AND_PASSWORD,
     session: {

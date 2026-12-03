@@ -10,23 +10,27 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest"
 import { database } from "@/tests/integration/database"
 
 import { toCookieHeader } from "./support/cookies"
-import { buildWorkforceAuth, SPIKE_BASE_URL } from "./support/instances"
+import { buildWorkforceAuth, SPIKE_BASE_URL, WORKFORCE_BASE_PATH } from "./support/instances"
 import {
   createMockSamlIdp,
-  MOCK_SAML_IDP_ENTITY_ID,
   MOCK_SAML_IDP_SSO_URL,
   type MockSamlIdp,
   type MockSamlUser,
-  type SamlPostForm,
   type SamlResponseFault
 } from "./support/mockSamlIdp"
 import { createSpikeSchema, dropSpikeSchema, type SpikeTables } from "./support/spikeSchema"
+import {
+  fetchServiceProviderMetadata,
+  postToAcs,
+  samlAcsUrl,
+  signInAtSamlIdp,
+  SSO_CALLBACK_URL,
+  startSsoSignIn
+} from "./support/ssoSignIn"
 
-const WORKFORCE_BASE_PATH = "/api/auth"
 const PROVIDER_ID = "acme-saml"
 const SP_ENTITY_ID = `${SPIKE_BASE_URL}/saml/${PROVIDER_ID}`
-const ACS_URL = `${SPIKE_BASE_URL}${WORKFORCE_BASE_PATH}/sso/saml2/sp/acs/${PROVIDER_ID}`
-const CALLBACK_URL = `${SPIKE_BASE_URL}/dashboard`
+const ACS_URL = samlAcsUrl(PROVIDER_ID)
 // Better Auth's own error page, where the relay state sends a refusal when sign-in names no error URL.
 const ERROR_URL = `${SPIKE_BASE_URL}${WORKFORCE_BASE_PATH}/error`
 const REGISTRANT = { email: "registrant@remit.example", password: "Correct-Horse-Battery-1" }
@@ -86,54 +90,6 @@ async function registerProvider(auth: SamlAuth, idp: MockSamlIdp): Promise<void>
     },
     headers: toCookieHeader(headers)
   })
-}
-
-async function fetchServiceProviderMetadata(auth: SamlAuth): Promise<string> {
-  const response = await auth.handler(
-    new Request(
-      `${SPIKE_BASE_URL}${WORKFORCE_BASE_PATH}/sso/saml2/sp/metadata?providerId=${PROVIDER_ID}`
-    )
-  )
-
-  return response.text()
-}
-
-async function startSignIn(auth: SamlAuth): Promise<URL> {
-  const response = await auth.handler(
-    new Request(`${SPIKE_BASE_URL}${WORKFORCE_BASE_PATH}/sign-in/sso`, {
-      method: "POST",
-      headers: { "content-type": "application/json", origin: SPIKE_BASE_URL },
-      body: JSON.stringify({ email: EMPLOYEE.email, callbackURL: CALLBACK_URL })
-    })
-  )
-  const body = (await response.json()) as { url: string }
-
-  return new URL(body.url)
-}
-
-// The browser's cross-site POST from the IdP: it carries the IdP's origin and no Remit cookie.
-function postToAcs(auth: SamlAuth, form: SamlPostForm): Promise<Response> {
-  return auth.handler(
-    new Request(ACS_URL, {
-      method: "POST",
-      headers: {
-        "content-type": "application/x-www-form-urlencoded",
-        origin: new URL(MOCK_SAML_IDP_ENTITY_ID).origin
-      },
-      body: new URLSearchParams(form)
-    })
-  )
-}
-
-async function signInAtIdp(
-  auth: SamlAuth,
-  idp: MockSamlIdp,
-  fault?: SamlResponseFault
-): Promise<SamlPostForm> {
-  const signInUrl = await startSignIn(auth)
-  const serviceProviderMetadata = await fetchServiceProviderMetadata(auth)
-
-  return idp.answerAuthnRequest({ signInUrl, serviceProviderMetadata, user: EMPLOYEE, fault })
 }
 
 function setsSessionCookie(response: Response): boolean {
@@ -201,7 +157,7 @@ describe("SAML single sign-on on the workforce instance", () => {
         WHERE "providerId" = ${PROVIDER_ID}`
     )
     const [provider] = providers
-    const serviceProviderMetadata = await fetchServiceProviderMetadata(auth)
+    const serviceProviderMetadata = await fetchServiceProviderMetadata(auth, PROVIDER_ID)
 
     expect(providers).toHaveLength(1)
     expect(provider?.organizationId).toBeNull()
@@ -219,7 +175,7 @@ describe("SAML single sign-on on the workforce instance", () => {
   test("sign-in redirects to the IdP with an AuthnRequest and a relay state when a user starts SAML SSO", async () => {
     await registerProvider(auth, idp)
 
-    const signInUrl = await startSignIn(auth)
+    const { authorizationUrl: signInUrl } = await startSsoSignIn(auth, EMPLOYEE.email)
     const authnRequest = inflateRawSync(
       Buffer.from(signInUrl.searchParams.get("SAMLRequest") ?? "", "base64")
     ).toString()
@@ -234,8 +190,8 @@ describe("SAML single sign-on on the workforce instance", () => {
   test("a signed response posted to the ACS endpoint creates a user, a linked account and a session", async () => {
     await registerProvider(auth, idp)
 
-    const form = await signInAtIdp(auth, idp)
-    const acs = await postToAcs(auth, form)
+    const form = await signInAtSamlIdp(auth, { providerId: PROVIDER_ID, idp, user: EMPLOYEE })
+    const acs = await postToAcs(auth, PROVIDER_ID, form)
     const session = await auth.api.getSession({ headers: toCookieHeader(acs.headers) })
     const employee = await findEmployee()
     const accounts = await database.execute<{ accountId: string; userId: string }>(
@@ -243,7 +199,7 @@ describe("SAML single sign-on on the workforce instance", () => {
     )
 
     expect(acs.status).toBe(302)
-    expect(acs.headers.get("location")).toBe(CALLBACK_URL)
+    expect(acs.headers.get("location")).toBe(SSO_CALLBACK_URL)
     expect(setsSessionCookie(acs)).toBe(true)
     expect(session?.user.email).toBe(EMPLOYEE.email)
     expect(session?.user.name).toBe(EMPLOYEE.displayName)
@@ -268,8 +224,13 @@ describe("SAML single sign-on on the workforce instance", () => {
 
       const sessionsBefore = await database.$count(sessionTable)
 
-      const form = await signInAtIdp(auth, idp, fault)
-      const acs = await postToAcs(auth, form)
+      const form = await signInAtSamlIdp(auth, {
+        providerId: PROVIDER_ID,
+        idp,
+        user: EMPLOYEE,
+        fault
+      })
+      const acs = await postToAcs(auth, PROVIDER_ID, form)
       const redirect = readRedirect(acs)
 
       expect(acs.status).toBe(302)
@@ -287,11 +248,11 @@ describe("SAML single sign-on on the workforce instance", () => {
   test("a replayed response is refused and creates no session when its AuthnRequest was already answered", async () => {
     await registerProvider(auth, idp)
 
-    const form = await signInAtIdp(auth, idp)
-    const accepted = await postToAcs(auth, form)
+    const form = await signInAtSamlIdp(auth, { providerId: PROVIDER_ID, idp, user: EMPLOYEE })
+    const accepted = await postToAcs(auth, PROVIDER_ID, form)
     const sessionsAfterSignIn = await database.$count(sessionTable)
 
-    const replay = await postToAcs(auth, form)
+    const replay = await postToAcs(auth, PROVIDER_ID, form)
     const redirect = readRedirect(replay)
 
     expect(setsSessionCookie(accepted)).toBe(true)
@@ -307,10 +268,10 @@ describe("SAML single sign-on on the workforce instance", () => {
     await registerProvider(auth, idp)
 
     const form = idp.issueUnsolicitedResponse({
-      serviceProviderMetadata: await fetchServiceProviderMetadata(auth),
+      serviceProviderMetadata: await fetchServiceProviderMetadata(auth, PROVIDER_ID),
       user: EMPLOYEE
     })
-    const acs = await postToAcs(auth, form)
+    const acs = await postToAcs(auth, PROVIDER_ID, form)
     const redirect = readRedirect(acs)
 
     expect(acs.status).toBe(302)
@@ -324,10 +285,10 @@ describe("SAML single sign-on on the workforce instance", () => {
     await registerProvider(unsolicited.auth, idp)
 
     const form = idp.issueUnsolicitedResponse({
-      serviceProviderMetadata: await fetchServiceProviderMetadata(unsolicited.auth),
+      serviceProviderMetadata: await fetchServiceProviderMetadata(unsolicited.auth, PROVIDER_ID),
       user: EMPLOYEE
     })
-    const acs = await postToAcs(unsolicited.auth, form)
+    const acs = await postToAcs(unsolicited.auth, PROVIDER_ID, form)
     const session = await unsolicited.auth.api.getSession({
       headers: toCookieHeader(acs.headers)
     })
@@ -341,13 +302,13 @@ describe("SAML single sign-on on the workforce instance", () => {
     await registerProvider(unsolicited.auth, idp)
 
     const form = idp.issueUnsolicitedResponse({
-      serviceProviderMetadata: await fetchServiceProviderMetadata(unsolicited.auth),
+      serviceProviderMetadata: await fetchServiceProviderMetadata(unsolicited.auth, PROVIDER_ID),
       user: EMPLOYEE
     })
-    const accepted = await postToAcs(unsolicited.auth, form)
+    const accepted = await postToAcs(unsolicited.auth, PROVIDER_ID, form)
     const sessionsAfterSignIn = await database.$count(sessionTable)
 
-    const replay = await postToAcs(unsolicited.auth, form)
+    const replay = await postToAcs(unsolicited.auth, PROVIDER_ID, form)
     const redirect = readRedirect(replay)
 
     expect(setsSessionCookie(accepted)).toBe(true)

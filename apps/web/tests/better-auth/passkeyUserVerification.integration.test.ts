@@ -1,11 +1,5 @@
 import { passkey } from "@better-auth/passkey"
 
-import {
-  type PublicKeyCredentialCreationOptionsJSON,
-  type PublicKeyCredentialRequestOptionsJSON,
-  type RegistrationResponseJSON
-} from "@simplewebauthn/server"
-
 import { sql } from "drizzle-orm"
 import { type PgTable } from "drizzle-orm/pg-core"
 
@@ -18,26 +12,29 @@ import {
   buildPortalAuth,
   buildWorkforceAuth,
   PORTAL_BASE_PATH,
-  SPIKE_BASE_URL
+  SPIKE_BASE_URL,
+  WORKFORCE_BASE_PATH
 } from "./support/instances"
+import {
+  registerPasskey,
+  requestAuthenticationOptions,
+  requestRegistrationOptions,
+  signInWithPasskey
+} from "./support/passkeyCeremonies"
+import { signInWithPassword, signUpWithPassword } from "./support/passwordSignIn"
+import { signInByEmailOtp } from "./support/portalSignIn"
+import { type SignedIn } from "./support/requests"
 import {
   createSoftwareAuthenticator,
   type SoftwareAuthenticator
 } from "./support/softwareAuthenticator"
 import { createSpikeSchema, dropSpikeSchema, type SpikeTables } from "./support/spikeSchema"
 
-const WORKFORCE_BASE_PATH = "/api/auth"
 const RP_ID = "localhost"
-const PASSWORD = "Correct-Horse-Battery-1"
 const USER_VERIFICATION_REQUIRED = { userVerification: "required" } as const
 const instanceKinds = ["workforce", "portal"] as const
 
 type InstanceKind = (typeof instanceKinds)[number]
-
-type SignedIn = {
-  userId: string
-  cookies: Headers
-}
 
 type PasskeyInstance = {
   basePath: string
@@ -46,11 +43,6 @@ type PasskeyInstance = {
   passkeyTable: PgTable
   handler: (request: Request) => Promise<Response>
   signIn: (email: string) => Promise<SignedIn>
-}
-
-type Ceremony<Options> = {
-  options: Options
-  cookies: Headers
 }
 
 function buildPasskeyInstance(
@@ -71,41 +63,23 @@ function buildPasskeyInstance(
       passkeyTable: requireTable(tables, "passkey"),
       handler: auth.handler,
       signIn: async (email) => {
-        const { user } = await auth.api.signUpEmail({
-          body: { email, password: PASSWORD, name: "Workforce User" }
-        })
-        const { headers } = await auth.api.signInEmail({
-          body: { email, password: PASSWORD },
-          returnHeaders: true
-        })
+        const { userId } = await signUpWithPassword(auth, email)
+        const signIn = await signInWithPassword(auth, email)
 
-        return { userId: user.id, cookies: toCookieHeader(headers) }
+        return { userId, cookies: toCookieHeader(signIn.headers) }
       }
     }
   }
 
-  const { auth, tables, outbox } = buildPortalAuth({ plugins })
+  const portal = buildPortalAuth({ plugins })
 
   return {
     basePath: PORTAL_BASE_PATH,
-    tables,
-    sessionTable: requireTable(tables, "portal_session"),
-    passkeyTable: requireTable(tables, "portal_passkey"),
-    handler: auth.handler,
-    signIn: async (email) => {
-      await auth.api.sendVerificationOTP({ body: { email, type: "sign-in" } })
-
-      const message = outbox.findLast((sent) => sent.email === email)
-
-      if (message?.kind !== "email-otp") throw new Error("The portal sent no sign-in code")
-
-      const { headers, response } = await auth.api.signInEmailOTP({
-        body: { email, otp: message.otp },
-        returnHeaders: true
-      })
-
-      return { userId: response.user.id, cookies: toCookieHeader(headers) }
-    }
+    tables: portal.tables,
+    sessionTable: requireTable(portal.tables, "portal_session"),
+    passkeyTable: requireTable(portal.tables, "portal_passkey"),
+    handler: portal.auth.handler,
+    signIn: (email) => signInByEmailOtp(portal, email)
   }
 }
 
@@ -117,83 +91,8 @@ function requireTable(tables: SpikeTables, model: string): PgTable {
   return table
 }
 
-async function requestRegistrationOptions(
-  instance: PasskeyInstance,
-  signedIn: SignedIn
-): Promise<Ceremony<PublicKeyCredentialCreationOptionsJSON>> {
-  const response = await instance.handler(
-    getRequest(`${instance.basePath}/passkey/generate-register-options`, signedIn.cookies)
-  )
-
-  return {
-    options: (await response.json()) as PublicKeyCredentialCreationOptionsJSON,
-    cookies: withResponseCookies(signedIn.cookies, response.headers)
-  }
-}
-
-async function verifyRegistration(
-  instance: PasskeyInstance,
-  cookies: Headers,
-  credential: RegistrationResponseJSON
-): Promise<Response> {
-  return instance.handler(
-    postJson(`${instance.basePath}/passkey/verify-registration`, { response: credential }, cookies)
-  )
-}
-
-async function registerPasskey(
-  instance: PasskeyInstance,
-  signedIn: SignedIn,
-  authenticator: SoftwareAuthenticator,
-  userVerified: boolean
-): Promise<Response> {
-  const { options, cookies } = await requestRegistrationOptions(instance, signedIn)
-
-  return verifyRegistration(instance, cookies, authenticator.register(options, { userVerified }))
-}
-
-// A sign-in starts from a browser with no session, so the only cookie is the challenge cookie.
-async function requestAuthenticationOptions(
-  instance: PasskeyInstance
-): Promise<Ceremony<PublicKeyCredentialRequestOptionsJSON>> {
-  const response = await instance.handler(
-    getRequest(`${instance.basePath}/passkey/generate-authenticate-options`, new Headers())
-  )
-
-  return {
-    options: (await response.json()) as PublicKeyCredentialRequestOptionsJSON,
-    cookies: toCookieHeader(response.headers)
-  }
-}
-
-async function signInWithPasskey(
-  instance: PasskeyInstance,
-  authenticator: SoftwareAuthenticator,
-  userVerified: boolean
-): Promise<Response> {
-  const { options, cookies } = await requestAuthenticationOptions(instance)
-  const assertion = authenticator.authenticate(options, { userVerified })
-
-  return instance.handler(
-    postJson(`${instance.basePath}/passkey/verify-authentication`, { response: assertion }, cookies)
-  )
-}
-
 function createAuthenticator(): SoftwareAuthenticator {
   return createSoftwareAuthenticator({ rpID: RP_ID, origin: SPIKE_BASE_URL })
-}
-
-// Later cookies replace earlier ones of the same name, as a browser's cookie jar does.
-function withResponseCookies(cookies: Headers, responseHeaders: Headers): Headers {
-  const jar = new Map<string, string>()
-
-  for (const header of [cookies, toCookieHeader(responseHeaders)]) {
-    for (const pair of (header.get("cookie") ?? "").split("; ").filter(Boolean)) {
-      jar.set(pair.slice(0, pair.indexOf("=")), pair)
-    }
-  }
-
-  return new Headers({ cookie: [...jar.values()].join("; ") })
 }
 
 function setsSessionCookie(response: Response): boolean {
@@ -202,23 +101,6 @@ function setsSessionCookie(response: Response): boolean {
 
 async function countRowsOfUser(table: PgTable, userId: string): Promise<number> {
   return database.$count(table, sql`"userId" = ${userId}`)
-}
-
-function getRequest(path: string, cookies: Headers): Request {
-  return new Request(`${SPIKE_BASE_URL}${path}`, { headers: cookies })
-}
-
-function postJson(path: string, body: Record<string, unknown>, cookies: Headers): Request {
-  const headers = new Headers(cookies)
-
-  headers.set("content-type", "application/json")
-  headers.set("origin", SPIKE_BASE_URL)
-
-  return new Request(`${SPIKE_BASE_URL}${path}`, {
-    method: "POST",
-    headers,
-    body: JSON.stringify(body)
-  })
 }
 
 describe("passkeys with user verification on both Better Auth instances", () => {
@@ -251,7 +133,7 @@ describe("passkeys with user verification on both Better Auth instances", () => 
       const instance = buildPasskeyInstance(kind, USER_VERIFICATION_REQUIRED)
       const signedIn = await instance.signIn(`${kind}@example.test`)
 
-      const registration = await requestRegistrationOptions(instance, signedIn)
+      const registration = await requestRegistrationOptions(instance, signedIn.cookies)
       const authentication = await requestAuthenticationOptions(instance)
 
       expect(registration.options.authenticatorSelection?.userVerification).toBe("required")
@@ -265,7 +147,12 @@ describe("passkeys with user verification on both Better Auth instances", () => 
       const instance = buildPasskeyInstance(kind, USER_VERIFICATION_REQUIRED)
       const signedIn = await instance.signIn(`${kind}@example.test`)
 
-      const response = await registerPasskey(instance, signedIn, createAuthenticator(), false)
+      const response = await registerPasskey(
+        instance,
+        signedIn.cookies,
+        createAuthenticator(),
+        false
+      )
 
       expect(response.status).toBe(400)
       expect(await countRowsOfUser(instance.passkeyTable, signedIn.userId)).toBe(0)
@@ -278,7 +165,7 @@ describe("passkeys with user verification on both Better Auth instances", () => 
       const instance = buildPasskeyInstance(kind, USER_VERIFICATION_REQUIRED)
       const authenticator = createAuthenticator()
       const signedIn = await instance.signIn(`${kind}@example.test`)
-      const registration = await registerPasskey(instance, signedIn, authenticator, true)
+      const registration = await registerPasskey(instance, signedIn.cookies, authenticator, true)
       const sessionsBefore = await countRowsOfUser(instance.sessionTable, signedIn.userId)
 
       const response = await signInWithPasskey(instance, authenticator, false)
@@ -296,7 +183,7 @@ describe("passkeys with user verification on both Better Auth instances", () => 
       const instance = buildPasskeyInstance(kind, USER_VERIFICATION_REQUIRED)
       const authenticator = createAuthenticator()
       const signedIn = await instance.signIn(`${kind}@example.test`)
-      const registration = await registerPasskey(instance, signedIn, authenticator, true)
+      const registration = await registerPasskey(instance, signedIn.cookies, authenticator, true)
       const sessionsBefore = await countRowsOfUser(instance.sessionTable, signedIn.userId)
 
       const response = await signInWithPasskey(instance, authenticator, true)
@@ -316,7 +203,7 @@ describe("passkeys with user verification on both Better Auth instances", () => 
       const instance = buildPasskeyInstance(kind)
       const signedIn = await instance.signIn(`${kind}@example.test`)
 
-      const registration = await requestRegistrationOptions(instance, signedIn)
+      const registration = await requestRegistrationOptions(instance, signedIn.cookies)
       const authentication = await requestAuthenticationOptions(instance)
 
       expect(registration.options.authenticatorSelection?.userVerification).toBe("preferred")
@@ -331,7 +218,7 @@ describe("passkeys with user verification on both Better Auth instances", () => 
       const authenticator = createAuthenticator()
       const signedIn = await instance.signIn(`${kind}@example.test`)
 
-      const registration = await registerPasskey(instance, signedIn, authenticator, false)
+      const registration = await registerPasskey(instance, signedIn.cookies, authenticator, false)
       const response = await signInWithPasskey(instance, authenticator, false)
 
       expect(registration.status).toBe(200)

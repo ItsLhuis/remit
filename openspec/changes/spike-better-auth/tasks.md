@@ -466,7 +466,7 @@ Shared for every task:
       `dist/db/with-hooks.mjs` line 18), which closes GAP-104's re-sign-in hazard only: the hook
       runs when a session is created, so it leaves the cookie-cached session untouched.
 
-- [ ] 7. Proof 6: the `auth_method` stamp
+- [x] 7. Proof 6: the `auth_method` stamp
   - Do: `support/authMethodStamp.ts`: an `authMethod` session field (`input: false`) and a
     session-create hook that derives the value from the sign-in path, with the vocabulary of
     decision 3. `authMethodStamp.integration.test.ts`: the stamp is written for password, password
@@ -476,7 +476,106 @@ Shared for every task:
   - Done when: every path has its own assertion and the verdict is recorded.
   - Verify:
     `pnpm --filter @remit/web exec vitest run --config vitest.integration.config.ts tests/better-auth/authMethodStamp.integration.test.ts`
-  - Verdict:
+  - Verdict: passed. A `databaseHooks.session.create.before` hook stamps every sign-in path of both
+    instances with decision 3's value on the session row as it is written, a client can neither set
+    nor change it, a refresh keeps it and the cookie cache carries it. The stamp is a plugin
+    (`support/authMethodStamp.ts`, `authMethodStamp()`): its `schema` adds `session.authMethod`
+    (`type: "string"`, `required: false`, `input: false`) and its `init` returns the hook, which
+    Better Auth runs beside the instance's own hooks (`better-auth` 1.7.25
+    `dist/context/helpers.mjs` lines 22 to 25), so neither instance's options change. The hook
+    receives the session data and the endpoint context (`dist/db/with-hooks.mjs` line 17), whose
+    `path` is the endpoint's route pattern for HTTP and `auth.api` calls alike
+    (`dist/api/dispatch.mjs` line 223), so `/sso/callback/:providerId` and
+    `/sso/saml2/sp/acs/:providerId` match as written. It decides in this order: a value the session
+    data already carries (Better Auth re-issues a session by passing the old row's fields as
+    `createSession`'s override, `dist/db/internal-adapter.mjs` line 285, which `twoFactor` does on
+    enrolment, enable and disable, `dist/plugins/two-factor/totp/index.mjs` line 175 and `index.mjs`
+    lines 174, 198 and 283); else the sign-in path's value; else the value of the session the
+    request is signed in with (`/change-password` with `revokeOtherSessions` creates a session
+    without an override, `dist/api/routes/update-user.mjs` line 177); else it returns `false`, which
+    makes `createSession` return null (`with-hooks.mjs` line 18). Unknown paths are refused rather
+    than left unstamped: a session with no method could not be told apart from one the hook never
+    saw, and `mfa-policy` would have to treat it as the weakest anyway. The map: `/sign-in/email`
+    and `/sign-up/email` (`autoSignIn`) `password`, `/two-factor/verify-totp` `password_totp`,
+    `/two-factor/verify-backup-code` `password_backup_code`, `/passkey/verify-authentication`
+    `passkey`, `/sso/callback/:providerId` and `/sso/callback` (the shared callback of
+    `sso({ redirectURI })`, mapped but not exercised) `sso_oidc`, `/sso/saml2/sp/acs/:providerId`
+    `sso_saml`, `/sign-in/email-otp` `email_otp`, `/magic-link/verify` `magic_link`. The two-factor
+    paths always complete a password sign-in: `twoFactor` challenges only `/sign-in/email`,
+    `/sign-in/username` and `/sign-in/phone-number` (`index.mjs` lines 22 to 26), deletes the
+    session the password step created (lines 338 and 339), and `/two-factor/verify-totp` and
+    `/two-factor/verify-backup-code` create the final one without an override
+    (`dist/plugins/two-factor/verify-two-factor.mjs` line 33). Evidence,
+    `authMethodStamp.integration.test.ts`, the workforce instance with `passkey`, `sso()` and the
+    stamp, the portal with the stamp, every sign-in through `auth.handler`, each assertion reading
+    the `authMethod` column of the row whose `token` the response's session cookie names:
+    - "the workforce session is stamped password when a user signs in with a password", "…
+      password_totp when a password sign-in is completed with a TOTP code" and "…
+      password_backup_code when a password sign-in is completed with a backup code": the user signs
+      up, enrols TOTP (`/two-factor/enable` with the password, `/two-factor/verify-totp`), signs in
+      with the password, receives `twoFactorRedirect` and the challenge cookie, and completes with a
+      generated TOTP code or the first backup code.
+    - "… passkey when a user signs in with a passkey" (a passkey registered with
+      `support/softwareAuthenticator.ts`), "… sso_oidc when a user signs in through an OIDC
+      provider" (`support/mockOidcIdp.ts` over MSW with `onUnhandledRequest: "error"`), "… sso_saml
+      when a user signs in through a SAML provider" (`support/mockSamlIdp.ts`), "the portal session
+      is stamped email_otp when a contact signs in with an email code" and "… magic_link when a
+      contact follows a magic link".
+    - "the stamp stays password when the sign-in body names another method": `/sign-in/email` with
+      `authMethod: "sso_saml"` answers 200 and the row says `password`. The body never reaches the
+      hook: `/sign-in/email` parses it with a `z.object` schema (`dist/api/routes/sign-in.mjs`
+      line 245) that drops unknown keys, and a temporary probe showed the hook's `context.body`
+      holding only `email`, `password` and `rememberMe`.
+    - "a session update is refused and leaves the stamp on the workforce / portal instance when it
+      names another method": `/update-session` with `authMethod: "passkey"` answers 400 "authMethod
+      is not allowed to be set" (`input: false`, `dist/db/schema.mjs` lines 68 to 79, called from
+      `dist/api/routes/update-session.mjs` line 35), sets no cookie, and the row keeps `password` /
+      `email_otp`.
+    - "the re-issued session keeps the password stamp when TOTP enrolment completes": the session
+      `/two-factor/verify-totp` re-issues on enrolment has a new token and keeps `password`, so the
+      stamp records how the session signed in, not a factor proven later in it; a step-up is
+      `mfa-policy`'s to model. "the re-issued session keeps the password_totp stamp when a password
+      change revokes other sessions": `/change-password` with `revokeOtherSessions: true`, as
+      `ChangePasswordForm` sends it, answers 200 with a new token stamped `password_totp`.
+    - "no session is created when a path outside the vocabulary signs the user in": with
+      `emailVerification.autoSignInAfterVerification` on, following the verification link answers
+      500 `FAILED_TO_CREATE_SESSION` (`dist/api/routes/email-verification.mjs` lines 292 and 293)
+      and the user's session count is unchanged. The address is marked verified before the sign-in
+      is attempted (line 287), so the refusal leaves it verified.
+    - Refresh and cookie cache, as evidence: "a refreshed session keeps its stamp when updateAge has
+      passed": with `Date` moved one day and a minute ahead, `getSession` with `disableCookieCache`
+      extends `expiresAt` (`dist/api/routes/session.mjs` lines 200 to 204 update only `expiresAt`
+      and `updatedAt`) and the row and the answer keep `password`. "getSession answers the stamp
+      from the cookie cache when the session row is gone": after the user's session rows are
+      deleted, `getSession` still answers `password` from the `session_data` cookie (written with
+      every session field not marked `returned: false`, `dist/cookies/index.mjs` line 78), while
+      `disableCookieCache` answers null. The stamp never changes after creation, so a cached copy is
+      never stale.
+    - Mutation checks: a hook stamping a constant `password` turned the seven other path tests, the
+      portal session-update test, the password-change test and the refusal test red; deciding by
+      path before the carried value turned the enrolment test red (`password_totp`); dropping the
+      signed-in session fallback turned the password-change test red (500); `input: true` turned
+      both session-update tests red (200); stamping `password` instead of refusing turned the
+      refusal test red; not moving the clock turned the refresh test red; `disableCookieCache` on
+      the cached read turned the cookie-cache test red. A hook preferring `context.body.authMethod`
+      left the sign-in body test green, because the body schema strips the key first, so that test
+      guards Better Auth's stripping and was not seen red.
+    - For the change that adopts the stamp, read in the source and not asserted: a trusted-device
+      cookie skips the second factor, so that sign-in is stamped `password`;
+      `/two-factor/verify-otp` (an emailed second factor, not configured) has no value and is
+      refused; a refused session surfaces as each route's own error, and `/sign-in/email-otp` does
+      not check for one (`dist/plugins/email-otp/routes.mjs` line 423), so a refusal there would be
+      a 500. `twoFactor` challenges only password sign-ins, so on the portal an enrolled TOTP factor
+      never gates an email OTP or magic-link sign-in; the vocabulary has no value for one, and
+      `portal-accounts` and `mfa-policy` must decide whether the portal's factors gate sign-in.
+      Better Auth types a plugin's session fields only from a tuple of plugins, so the harness reads
+      the stamp from `getSession` through an `in` check. The suite makes the SAML IdP's certificates
+      before it loads `@better-auth/passkey`: `@simplewebauthn/server` brings `@peculiar/x509`
+      1.14.3, whose algorithms join the `tsyringe` 4.10.0 container `@peculiar/x509` 3 shares, after
+      which x509 3 serializes with x509 1's ASN.1 classes and throws "Cannot get schema for
+      'AlgorithmIdentifier' target". The sign-in drivers of tasks 2 to 5 moved into `support/`
+      (`passwordSignIn.ts`, `portalSignIn.ts`, `passkeyCeremonies.ts`, `ssoSignIn.ts`,
+      `requests.ts`), now driven through `auth.handler`.
 
 - [ ] 8. Proof 7: `oauth-provider`, `mcp` and `cimd` on the workforce instance only (GAP-31)
   - Do: `oauthMcpCimd.integration.test.ts` on the workforce instance with `jwt()`,
