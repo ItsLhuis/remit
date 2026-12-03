@@ -789,3 +789,12 @@ Shared for every task:
   - Done when: the paragraph names only paths that exist and the summary matches the task verdicts.
   - Verify: `pnpm exec vitest run tests/docs` and
     `pnpm --filter @remit/web exec vitest run --config vitest.integration.config.ts tests/better-auth`
+
+- [x] 10. Pin `better-auth` exactly
+  - Do: owner decision before close: `apps/web/package.json` pins `better-auth` to `1.7.25`, the
+    version the six plugins are pinned to, so a fresh install cannot move it ahead of them; the
+    lockfile specifier follows.
+  - Done when: `better-auth` and the six plugins all read `1.7.25` in `apps/web/package.json` and
+    the lockfile still resolves 1.7.25.
+  - Verify:
+    `pnpm --filter @remit/web exec vitest run --config vitest.integration.config.ts tests/better-auth`
