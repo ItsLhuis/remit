@@ -606,7 +606,7 @@ Shared for every task:
       `portalSignIn.ts`, `passkeyCeremonies.ts`, `ssoSignIn.ts`, `requests.ts`) and drive
       `auth.handler`.
 
-- [ ] 8. Proof 7: `oauth-provider`, `mcp` and `cimd` on the workforce instance only (GAP-31)
+- [x] 8. Proof 7: `oauth-provider`, `mcp` and `cimd` on the workforce instance only (GAP-31)
   - Do: `oauthMcpCimd.integration.test.ts` on the workforce instance with `jwt()`,
     `mcp({ resource })` and `cimd({ fetchClientMetadataResource })`; in 1.7.25 `mcp()` builds its
     own `oauthProvider()` and cannot be combined with a separate one, so the `client_credentials`
@@ -620,7 +620,128 @@ Shared for every task:
   - Done when: each behaviour has its own test and the verdict is recorded.
   - Verify:
     `pnpm --filter @remit/web exec vitest run --config vitest.integration.config.ts tests/better-auth/oauthMcpCimd.integration.test.ts`
-  - Verdict:
+  - Verdict: passed, so GAP-31's claim is now proven on 1.7.25. On the workforce instance with
+    `jwt()`, `mcp({ resource })` and `cimd({ fetchClientMetadataResource })` the RFC 9728 and RFC
+    8414 metadata are served, a CIMD client resolved through an in-process transport completes
+    authorization code with S256 PKCE for a signed-in user through consent and receives a JWT access
+    token whose `aud` is the MCP resource, `client_credentials` stays within a ceiling only the
+    administrator can set, dynamic client registration is off, and the portal answers 404 on every
+    one of these endpoints. The ceiling needs no separate `oauthProvider()`: `mcp()` passes every
+    option except `resource` and `refreshTokenReuseInterval` to the `oauthProvider()` it builds
+    (`@better-auth/mcp` 1.7.25 `dist/index.mjs` lines 181 to 188), so `scopes` and
+    `clientPrivileges` go to `mcp()`. The ceiling is the client's `clientCredentialsScopes`, set
+    through the server-only `auth.api.adminCreateOAuthClient` (or `adminUpdateOAuthClient`) with
+    `client_credentials_scopes`; it still needs a session (`@better-auth/oauth-provider`
+    `dist/authorize-BJStuGWz.mjs` line 4944), and setting a non-empty ceiling requires a
+    `clientPrivileges` callback that allows the `configure-client-credentials-scopes` action,
+    without which it is refused (line 3864). Only a `managed` registration keeps a ceiling: DCR and
+    CIMD clients are stored with `clientCredentialsScopes: []` (line 4729), so neither can assign
+    one, as R11 requires. Evidence, `oauthMcpCimd.integration.test.ts`: the workforce instance with
+    `scopes` `openid profile email offline_access invoices:read invoices:write`, a
+    `clientPrivileges` that allows only the administrator's email, and `cimd` with
+    `metadataProfile: "mcp-2026-07-28"` and a transport that records each URL, serves one metadata
+    document (a public client, `token_endpoint_auth_method: "none"`, `authorization_code` and
+    `refresh_token`) for `https://client.example.test/oauth/client-metadata.json` and throws for any
+    other URL; `fetch` is stubbed to reject for the whole suite, so any other network call fails a
+    test. A fresh instance is built per test: the CIMD plugin caches documents and paces failed
+    fetches in memory (`@better-auth/cimd` `dist/index.mjs` lines 580, 647 and 677), so one instance
+    let a test reuse an earlier test's fetch and turned a later failed fetch into a 429.
+    - "the protected-resource metadata names the MCP resource and the workforce issuer when a client
+      discovers it": `GET /.well-known/oauth-protected-resource/api/mcp` answers 200 with `resource`
+      the MCP URL, `authorization_servers` `[http://localhost:3000/api/auth]`,
+      `bearer_methods_supported` `["header"]` and `scopes_supported` the two MCP scopes (the OIDC
+      and `offline_access` scopes are left to the authorization-server document, `mcp` line 123).
+    - "the authorization-server metadata advertises S256 and CIMD and no registration endpoint when
+      a client discovers it": `GET /.well-known/oauth-authorization-server/api/auth` answers 200
+      with the issuer `http://localhost:3000/api/auth`, its authorize, token and JWKS endpoints,
+      `code_challenge_methods_supported` `["S256"]`, `client_id_metadata_document_supported: true`
+      and no `registration_endpoint` (emitted only when DCR is on, line 3370). Both documents are
+      served by the plugins' `onRequest` hooks, which run before the router's base-path check
+      (`better-call` 1.4.5 `dist/router.mjs` lines 33 and 102, `better-auth` `dist/api/index.mjs`
+      lines 177 to 182), so they answer at the origin root through `auth.handler`; an adopting
+      change needs Next.js routes at those root paths forwarding to the workforce handler. Read, not
+      asserted: the issuer is `baseURL` with its base path, so the RFC 8414 document also answers at
+      `/api/auth/.well-known/oauth-authorization-server`, and with `openid` among the scopes that
+      path serves the OIDC document (line 7071).
+    - "a CIMD client completes authorization code with PKCE and receives an access token for the MCP
+      resource when a signed-in user consents": a password user's `GET /oauth2/authorize` (the
+      client id URL, `resource` the MCP URL, `scope` `invoices:read offline_access`, S256 challenge)
+      answers 302 to `/consent` with the signed query; `POST /oauth2/consent` with `accept: true`
+      and that query answers with the client redirect carrying `code`, `state` and `iss`; the
+      form-encoded `POST /oauth2/token` with the verifier and `resource` answers 200. The access
+      token is a JWT (`typ` `at+jwt`, EdDSA) verified with `jose`'s `jwtVerify` against
+      `createLocalJWKSet` over the instance's own `GET /api/auth/jwks`, with the issuer and the MCP
+      URL as audience: `sub` the user, `azp` the client id, `scope` as requested. The transport saw
+      exactly the client id URL, and the stored client has `clientDiscoveryId` `cimd` and an empty
+      ceiling. `aud` comes from the RFC 8707 `resource`: without one no audience is resolved and the
+      token is opaque (line 2078); with `openid` requested the userinfo URL joins `aud` (line 854).
+      A stored consent covering the scopes skips the consent page on the next authorization (line
+      8536), seen in a probe.
+    - "the code is refused when the PKCE verifier does not match the challenge": the same flow with
+      another verifier answers 400 `invalid_grant` "code verification failed" (line 2301).
+    - "authorization is refused and creates no client when the transport serves no metadata document
+      for the client id": an authorize request for a second URL on the same host answers 400
+      `invalid_client` (as JSON, not a redirect: "Failed to fetch metadata document", `cimd` line
+      348), the transport saw that URL only, and no client is stored.
+    - Refresh-token rotation, as evidence: "a refresh rotates the refresh token and keeps the MCP
+      audience when the CIMD client refreshes" (a new refresh token, an access token that verifies
+      with the MCP audience); "a rotated refresh token answers the same tokens again when it is
+      presented within the reuse interval" (`mcp()` defaults `refreshTokenReuseInterval` to 30 s,
+      `mcp` line 181, where `oauthProvider()` defaults to 0); "a rotated refresh token is refused
+      and revokes its successor when it is presented after the reuse interval" (with `Date` 31 s
+      ahead, both the old and the rotated token answer 400 `invalid_grant`: reuse revokes the
+      client's refresh tokens for that user, lines 2456 to 2473).
+    - "a client_credentials request within the administrator-set ceiling receives an access token
+      for the MCP resource" and "… is refused when it asks for a scope beyond the administrator-set
+      ceiling": the administrator creates a `client_secret_post` client with
+      `client_credentials_scopes` `["invoices:read"]`; `invoices:read` with the MCP `resource`
+      answers 200 with a JWT whose `sub` is the client id and `aud` the MCP URL, and
+      `invoices:write` answers 400 `invalid_scope` "The following scopes are invalid:
+      invoices:write" (lines 2380 to 2389). Every registered client, managed ones included, is
+      linked to the MCP resource, which `mcp()` appends to `clientRegistrationDefaultResources`
+      (`mcp` line 187), as `enforcePerClientResources` (default true) requires.
+    - "a client_credentials ceiling is refused and creates no client when a signed-in user who is
+      not the administrator sets it": the same call with a non-administrator's session rejects with
+      401 and stores no client. Who counts as an administrator is the `clientPrivileges` callback's
+      decision; Remit's would check the role.
+    - "a CIMD client is refused the client_credentials grant": answers 400 `unauthorized_client`
+      ("client is not authorized to use grant type client_credentials", `resource-challenge` line
+      727). With `client_credentials` listed in the document it is still refused, "public clients
+      cannot use the client_credentials grant" (line 2371, seen in a probe); a `private_key_jwt`
+      CIMD client would meet its empty ceiling, "client has no authorized client_credentials scopes"
+      (line 2376, read, not asserted).
+    - "dynamic client registration is refused for an anonymous and a signed-in caller when it is
+      left at its default": `POST /oauth2/register` answers 403 `access_denied` "Client registration
+      is disabled" both times (`allowDynamicClientRegistration` defaults to false, line 7023, and is
+      checked before the session, line 4479), and no client is stored.
+    - "the portal instance answers 404 for every OAuth and MCP endpoint": both protected-resource
+      paths, the RFC 8414 path for the portal issuer, `/api/portal-auth/.well-known/…` for the
+      authorization server and OpenID configuration, `/jwks`, `/oauth2/authorize`,
+      `/oauth2/consent`, `/oauth2/token` and `/oauth2/register` under `/api/portal-auth` all answer
+      404, while the workforce serves the same documents (the first two tests).
+    - Mutation checks: a ceiling of both scopes turned the beyond-ceiling test red (200); a
+      `clientPrivileges` allowing everyone turned the non-administrator test red (resolved); DCR on
+      with unauthenticated registration turned the metadata test (a `registration_endpoint`) and the
+      registration test red; `jwt()` and `mcp()` on the portal turned the portal test red; dropping
+      `resource` from the authorize and token requests turned the authorization-code and refresh
+      tests red (an opaque token fails `jwtVerify`); a transport serving any URL turned the
+      unserved-document test red (302 to consent); a transport serving nothing turned every CIMD
+      flow test red, the client_credentials one included (`invalid_client`, not
+      `unauthorized_client`); the right verifier turned the PKCE test red (200);
+      `refreshTokenReuseInterval: 0` turned the within-interval test red (400); not moving the clock
+      turned the after-interval test red (200). Running the suite in shuffled order twice stayed
+      green.
+    - For the change that adopts the plugins, read in the source and not asserted: the
+      `fetchClientMetadataResource` transport must resolve the host once, refuse special-use
+      addresses, pin the address and refuse redirects (`cimd` `dist/index.d.mts` lines 66 to 74;
+      `@better-auth/cimd/node` ships one, unused here because it opens real connections); a client
+      id must be an `https` URL with a path on a publicly routable host (lines 39 to 58); CIMD's
+      cache and fetch budgets are per process. The `mcp()` resource row is seeded into
+      `oauthResource` at init and on every lookup until one seed completes (`seedResourcesOnce`,
+      lines 1002 and 1214, `insertOnly` by default). `requireMcpAuth` and
+      `createMcpProtectedRequestHandler` (verifying the token at `/api/mcp`) are not exercised;
+      `/api/mcp` keeps Remit's API-token authentication, which the proposal leaves out of scope. The
+      spike schema snapshot is unchanged: the scopes and the privileges callback add no field.
 
 - [ ] 9. Name the guard suite in the architecture map
   - Do: one paragraph under Authentication in `docs/architecture/ARCHITECTURE.md`: the
