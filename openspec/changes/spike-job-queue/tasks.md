@@ -25,7 +25,7 @@ Shared ground for every task (read the proposal's Scope and Decisions first):
 - No production file changes: nothing under `apps/web/lib/`, `apps/web/features/`, `apps/worker/`,
   `apps/web/database/`, `apps/web/drizzle/` or `apps/web/app/`.
 
-- [ ] 1. Suite foundation: dependencies, schemas, arms and relay
+- [x] 1. Suite foundation: dependencies, schemas, arms and relay
   - Do: add `pg-boss` `12.40.1`, `pg` and `@types/pg` (exact versions) to `apps/web`
     `devDependencies` with `pnpm --filter @remit/web add -D -E`. In `support/`: the schema lifecycle
     (create and drop the three schemas, the `queue_spike` tables as Drizzle `pgSchema` definitions
