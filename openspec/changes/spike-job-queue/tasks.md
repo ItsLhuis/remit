@@ -56,7 +56,7 @@ Shared ground for every task (read the proposal's Scope and Decisions first):
   - Verify:
     `pnpm --filter @remit/web exec vitest run --config vitest.integration.config.ts tests/job-queue/transactionalEnqueue.integration.test.ts`
 
-- [ ] 3. Proof 3: group concurrency and fairness invariants
+- [x] 3. Proof 3: group concurrency and fairness invariants
   - Do: `groupFairness.integration.test.ts`, scenario in `support/` parameterised by job counts so
     task 7 reuses it at full size. Two worker instances with separate connection pools; queues
     interactive, scheduled and bulk; bulk handler 50 ms, bulk concurrency 4 per instance, group cap
@@ -196,3 +196,64 @@ Evidence:
   `db` ran 200 jobs (100 for rolled-back rows) and ran the held-open job during the hold; job ids
   without the key ran the duplicate twice on every arm; a fresh job id per publish ran the
   after-enqueue crash twice on A and B.
+
+### Proof 3: group concurrency and fairness (invariants)
+
+Run on 2026-12-04 with BullMQ 6.7.6 and pg-boss 12.40.1, against the test stack's PostgreSQL 18.7
+(5433) and Redis 8.10.3 (6380). Suite: `apps/web/tests/job-queue/groupFairness.integration.test.ts`,
+scenario in `support/proofs/groupFairness.ts`, parameterised by entity 1 and entity 2 job counts,
+handler duration and interactive interval. Integration size: 200 bulk jobs for entity 1, then 20 for
+entity 2, 50 ms handlers, one interactive job every 200 ms. Asserted without time thresholds; two
+full runs gave the same verdicts.
+
+| Criterion                                                    | A       | B       | C      |
+| ------------------------------------------------------------ | ------- | ------- | ------ |
+| Entity 1 never has more than 2 jobs running                  | failed  | failed  | passed |
+| Every entity 2 job completes while entity 1 has jobs pending | failed  | failed  | passed |
+| Every interactive job starts while entity 1 has jobs pending | passed  | passed  | passed |
+| The sweep starts while entity 1 has jobs pending             | passed  | passed  | passed |
+| **Verdict**                                                  | partial | partial | passed |
+
+A and B are partial (decision 3): queue-level isolation is all open-source BullMQ offers, and it
+holds; the group cap and the interleaving of a second entity's jobs inside one queue do not. Both
+failures stay committed as `test.fails` under GAP-115.
+
+Evidence:
+
+- Setup: two arm instances with their own connections stand for two worker processes, each working
+  the three queues: bulk at concurrency 4 with a group cap of 2 (pg-boss `groupConcurrency`, counted
+  in the database across instances; jobs sent with `group: { id }`), interactive and scheduled at
+  concurrency 1 each. Bulk jobs are enqueued 20 to a business transaction, with the entity as the
+  group id (on A and B carried in the outbox row's `group_id` and not passed on, since open-source
+  BullMQ's add takes no group). On A and B only the first instance runs the relay. Interactive jobs
+  are enqueued, one business transaction each, until the sweep, which is enqueued on the scheduled
+  queue once entity 1 has half its jobs or fewer pending. Handlers count running jobs per instance,
+  entity and queue; a sampler reads them every 50 ms.
+- Entity 1's concurrency: A and B ran 8 of entity 1's jobs at once (4 per instance, every bulk
+  slot), in the samples and in the exact count kept at each handler start. C ran at most 2, sampled
+  and exact. pg-boss enforces the cap after claiming: two fetches that race past it give the excess
+  job back before any handler runs, so the handler-level count never exceeded 2.
+- Entity 2: on A and B every entity 2 job started and finished with 0 of entity 1's jobs pending;
+  the queue runs in order and entity 2's jobs waited behind entity 1's whole backlog (enqueued about
+  0.35 s into the run, the last finished at 1.7 to 1.8 s). On C all 20 completed with 160 to 184 of
+  entity 1's 200 jobs still pending, the last by 3.9 to 4.7 s.
+- Interactive jobs: A ran 4 per run, starting 9 to 63 ms after enqueue with 104 to 152 of entity 1's
+  jobs pending; B ran 3, 13 to 111 ms, 115 to 136 pending; C ran 85 to 94, 7 to 17 ms, 74 to 184
+  pending.
+- The sweep: A enqueued it at about 0.91 s and started it 57 to 59 ms later with 88 of entity 1's
+  jobs pending; B at about 0.76 s, 40 to 41 ms later, 91 pending; C at 17 to 19 s, 7 to 8 ms later,
+  99 pending.
+- Run duration, first enqueue to last job run: A 1.8 s, B 1.7 s, C 38 to 40 s. Every job ran exactly
+  once and every queue's back-end count matched what was committed (bulk 220 of 220).
+- pg-boss polling: a worker that finishes a job waits its polling interval before fetching again
+  unless a NOTIFY wakes it, and only a send notifies; with NOTIFY on that interval defaults to 30 s
+  (`notifyPollingIntervalSeconds`), so a queued backlog, or a group slot a finished job frees, waits
+  up to 30 s. With the defaults the run had not reached half of entity 1's backlog after 180 s. Arm
+  C therefore sets `pollingIntervalSeconds` and `notifyPollingIntervalSeconds` to 0.5 s, the
+  shortest pg-boss accepts, which bounds entity 1 at the cap to about 5 to 7 jobs a second here. The
+  timings of task 7 run with that setting.
+- Each assertion was seen failing for the right reason with the arms mutated: C without
+  `groupConcurrency` ran 8 of entity 1's jobs at once and finished entity 2 with 0 of entity 1's
+  pending; A with interactive jobs and the sweep sent to the bulk queue started them with 0 of
+  entity 1's pending. The same mutation on C still passed the interactive and sweep invariants: jobs
+  with no group are not capped, so the 6 bulk slots entity 1 cannot take serve them.

@@ -112,6 +112,8 @@ export function createBullmqArm(
     return opened
   }
 
+  // The row's `groupId` is not passed on: open-source BullMQ's add takes no group (group
+  // concurrency is BullMQ Pro's), so a group's jobs reach the queue as ordinary jobs.
   async function publishOutboxRow(row: Parameters<PublishOutboxRow>[0]): Promise<void> {
     const queue = await getQueue(row.queue)
 
@@ -132,8 +134,10 @@ export function createBullmqArm(
     async enqueue(transaction, queue, data, options) {
       const jobId = options?.key === undefined ? null : toKeyedJobId(options.key)
 
-      await insertOutboxRow(transaction, name, queue, data, jobId)
+      await insertOutboxRow(transaction, name, queue, data, jobId, options?.group ?? null)
     },
+    // `groupConcurrency` is ignored: an open-source BullMQ worker has no group option, and no
+    // allocator is built on top of it.
     async work(queue, handler, options) {
       const worker = backend.openWorker(
         toQueueName(queue),

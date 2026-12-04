@@ -10,6 +10,12 @@ import {
 } from "./queueArm"
 import { type JobData, QUEUE_SPIKE_PGBOSS_SCHEMA } from "./spikeSchemas"
 
+// A pg-boss worker that has just finished a job waits its polling interval before fetching again
+// unless a NOTIFY wakes it, and only a send notifies: a backlog already queued, or a group slot a
+// finished job frees, waits the full interval, 30 s by default while NOTIFY is on. Half a second is
+// the shortest interval pg-boss accepts.
+const POLLING_INTERVAL_SECONDS = 0.5
+
 // `useListenNotify` on the instance and `notify` on each queue together let a send wake a worker
 // at once instead of at its next poll; the NOTIFY a send issues inside a business transaction is
 // delivered only when that transaction commits.
@@ -44,17 +50,29 @@ export function createPgBossArm(): QueueArm {
     // nothing unless `singletonSeconds` is set as well.
     async enqueue(transaction, queue, data, options) {
       const id = options?.key === undefined ? undefined : toKeyedJobId(options.key)
+      const group = options?.group === undefined ? undefined : { id: options.group }
 
       await ensureQueue(queue)
-      await boss.send(queue, data, { db: fromDrizzle(transaction, sql), id })
+      await boss.send(queue, data, { db: fromDrizzle(transaction, sql), id, group })
     },
+    // `groupConcurrency`, unlike `localGroupConcurrency`, counts a group's active jobs in the
+    // database, so the cap holds across every instance rather than within one process.
     async work(queue, handler, options) {
       await ensureQueue(queue)
-      await boss.work<JobData>(queue, { localConcurrency: options.concurrency }, async (jobs) => {
-        for (const job of jobs) {
-          await handler({ id: job.id, queue, data: job.data })
+      await boss.work<JobData>(
+        queue,
+        {
+          localConcurrency: options.concurrency,
+          groupConcurrency: options.groupConcurrency,
+          pollingIntervalSeconds: POLLING_INTERVAL_SECONDS,
+          notifyPollingIntervalSeconds: POLLING_INTERVAL_SECONDS
+        },
+        async (jobs) => {
+          for (const job of jobs) {
+            await handler({ id: job.id, queue, data: job.data })
+          }
         }
-      })
+      )
     },
     async countJobs(queue) {
       await ensureQueue(queue)

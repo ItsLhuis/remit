@@ -26,7 +26,8 @@ export const businessRows = spikeSchema.table("business_row", {
 // refuses a custom id that has a colon or is all digits, and pg-boss takes only a UUID, so one value
 // suits every arm. Two rows sharing a `job_id` are both published and collapse in the queue.
 // `claimed_until` is the relay's lease: a claimer that dies between claiming a row and marking it
-// published leaves a row another pass reclaims once the lease runs out.
+// published leaves a row another pass reclaims once the lease runs out. `group_id` is the group the
+// job belongs to, carried so a relay could hand it to a back end that caps a group's concurrency.
 export const outbox = spikeSchema.table("outbox", {
   id: uuid("id")
     .primaryKey()
@@ -34,6 +35,7 @@ export const outbox = spikeSchema.table("outbox", {
   arm: text("arm").notNull(),
   queue: text("queue").notNull(),
   jobId: uuid("job_id"),
+  groupId: text("group_id"),
   data: jsonb("data").$type<JobData>().notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   claimedUntil: timestamp("claimed_until", { withTimezone: true }),
@@ -54,6 +56,7 @@ const CREATE_SPIKE_TABLES = [
     "arm" text NOT NULL,
     "queue" text NOT NULL,
     "job_id" uuid,
+    "group_id" text,
     "data" jsonb NOT NULL,
     "created_at" timestamptz NOT NULL DEFAULT now(),
     "claimed_until" timestamptz,

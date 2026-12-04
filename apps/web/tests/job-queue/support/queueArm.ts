@@ -16,12 +16,16 @@ export type SpikeJob = {
 
 export type JobHandler = (job: SpikeJob) => Promise<void>
 
+// `groupConcurrency` caps how many jobs of one group run at once across every instance, on the
+// arms whose back end can enforce it; an arm that cannot accepts the option and ignores it.
 export type WorkOptions = {
   concurrency: number
+  groupConcurrency?: number
 }
 
 export type EnqueueOptions = {
   key?: string
+  group?: string
 }
 
 export type JobCounts = {
