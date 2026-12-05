@@ -2,6 +2,8 @@ import {
   createPostgresBackend,
   type Job,
   type JobProgress,
+  type JobsOptions,
+  type JobType,
   type PostgresConnectionOptions,
   type PostgresPoolConfig,
   type PostgresQueueBackend,
@@ -13,6 +15,8 @@ import {
 import IORedis from "ioredis"
 
 import { Client } from "pg"
+
+import { isFinalJobAttempt } from "@/lib/jobs/attempts"
 
 import {
   createOutboxRelay,
@@ -26,8 +30,12 @@ import {
   type JobCounts,
   type JobHandler,
   type QueueArm,
+  type QueuePolicy,
   requireEnvironmentVariable,
-  toKeyedJobId
+  type SpikeJob,
+  type StateCounts,
+  toKeyedJobId,
+  type WorkOptions
 } from "./queueArm"
 import { type JobData, QUEUE_SPIKE_BULLMQ_SCHEMA } from "./spikeSchemas"
 
@@ -35,9 +43,21 @@ import { type JobData, QUEUE_SPIKE_BULLMQ_SCHEMA } from "./spikeSchemas"
 // suite obliterates every queue it opens.
 const QUEUE_PREFIX = "remit-spike"
 
+// `QUEUE_COUNT_STATES` in `lib/jobs/stats.ts`, plus `completed` for the record.
+const COUNTED_STATES: JobType[] = [
+  "waiting",
+  "active",
+  "delayed",
+  "prioritized",
+  "waiting-children",
+  "failed",
+  "completed"
+]
+
 type SpikeQueue = {
-  add(name: string, data: JobData, options?: { jobId?: string }): Promise<unknown>
-  getJobCounts(): Promise<Record<string, number>>
+  add(name: string, data: JobData, options?: JobsOptions): Promise<{ id?: string }>
+  getJob(jobId: string): Promise<{ opts: JobsOptions } | undefined>
+  getJobCounts(...types: JobType[]): Promise<Record<string, number>>
 }
 
 type SpikeWorker = {
@@ -46,6 +66,12 @@ type SpikeWorker = {
 }
 
 type Processor = (job: Job<JobData, void>) => Promise<void>
+
+// What `lib/jobs/worker.ts` listens to: `failed` fires for every attempt, retries included.
+type WorkerListeners = {
+  completed(job: Job<JobData, void>): void
+  failed(job: Job<JobData, void> | undefined, error: Error): void
+}
 
 // Built with a backend factory, a BullMQ queue or worker infers `any` for its job data, so every
 // type argument is spelled out.
@@ -69,19 +95,32 @@ type PostgresWorker = Worker<
   PostgresConnectionOptions
 >
 
+type OpenQueueOptions = {
+  defaultJobOptions?: JobsOptions
+  clearsQueue: boolean
+}
+
 // What differs between arms A and B: where BullMQ keeps its state. Everything else, the outbox
 // relay included, is shared, so a difference between the two arms is the backend's.
 type BullmqBackend = {
   prepare(): Promise<void>
-  openQueue(name: string): Promise<SpikeQueue>
-  openWorker(name: string, processor: Processor, concurrency: number): SpikeWorker
+  openQueue(name: string, options?: OpenQueueOptions): Promise<SpikeQueue>
+  openWorker(
+    name: string,
+    processor: Processor,
+    concurrency: number,
+    listeners?: WorkerListeners
+  ): SpikeWorker
   close(): Promise<void>
 }
 
 export type BullmqArmName = Extract<ArmName, "A" | "B">
 
+// `clearsQueues: false` is for an instance that reads queues another instance works: it neither
+// obliterates a queue when it opens it nor when it stops.
 type BullmqArmOptions = {
   startsRelay?: boolean
+  clearsQueues?: boolean
 }
 
 // `publishOutboxRow` is the relay's publish step on its own, so a caller that runs the relay's
@@ -92,20 +131,26 @@ export type BullmqArm = QueueArm & {
 
 export function createBullmqArm(
   name: BullmqArmName,
-  { startsRelay = true }: BullmqArmOptions = {}
+  { startsRelay = true, clearsQueues = true }: BullmqArmOptions = {}
 ): BullmqArm {
   const errors: unknown[] = []
   const backend = createBullmqBackend(name, errors)
-  const queues = new Map<string, SpikeQueue>()
+  const queues = new Map<string, Promise<SpikeQueue>>()
+  const policies = new Map<string, QueuePolicy>()
   const workers: SpikeWorker[] = []
   let relay: OutboxRelay | null = null
 
-  async function getQueue(queue: string): Promise<SpikeQueue> {
+  // Memoised as a promise, so the relay and a caller opening one queue at once share one open.
+  function getQueue(queue: string): Promise<SpikeQueue> {
     const existing = queues.get(queue)
 
     if (existing) return existing
 
-    const opened = await backend.openQueue(toQueueName(queue))
+    const policy = policies.get(queue)
+    const opened = backend.openQueue(toQueueName(queue), {
+      defaultJobOptions: policy ? toDefaultJobOptions(policy) : undefined,
+      clearsQueue: clearsQueues
+    })
 
     queues.set(queue, opened)
 
@@ -116,8 +161,42 @@ export function createBullmqArm(
   // concurrency is BullMQ Pro's), so a group's jobs reach the queue as ordinary jobs.
   async function publishOutboxRow(row: Parameters<PublishOutboxRow>[0]): Promise<void> {
     const queue = await getQueue(row.queue)
+    const retryOverride =
+      row.attempts === null
+        ? {}
+        : {
+            attempts: row.attempts,
+            backoff: { type: "exponential", delay: row.backoffMs ?? 0 }
+          }
 
-    await queue.add(row.queue, row.data, { jobId: row.jobId ?? row.id })
+    await queue.add(row.jobName ?? row.queue, row.data, {
+      ...retryOverride,
+      jobId: row.jobId ?? row.id
+    })
+  }
+
+  // As `settleFailedAttempt` in `lib/jobs/worker.ts`: the exhausted handler runs from the `failed`
+  // event of the attempt that reaches the budget, and what it throws is recorded, never rethrown.
+  function settleFailedAttempt(
+    queue: string,
+    job: Job<JobData, void>,
+    error: Error,
+    options: WorkOptions
+  ): void {
+    const spikeJob = toSpikeJob(queue, job)
+    const isFinal = isFinalJobAttempt(job.attemptsMade, job.opts.attempts)
+
+    options.onFailedAttempt?.({
+      job: spikeJob,
+      attempt: job.attemptsMade,
+      attempts: job.opts.attempts ?? 1,
+      isFinal,
+      error
+    })
+
+    if (isFinal && options.onExhausted) {
+      options.onExhausted(spikeJob).catch((exhaustedError: unknown) => errors.push(exhaustedError))
+    }
   }
 
   return {
@@ -131,18 +210,38 @@ export function createBullmqArm(
       relay = createOutboxRelay(name, publishOutboxRow)
       await relay.start()
     },
-    async enqueue(transaction, queue, data, options) {
-      const jobId = options?.key === undefined ? null : toKeyedJobId(options.key)
+    async configureQueue(queue, policy) {
+      if (queues.has(queue)) throw new Error(`Queue ${queue} was opened before it was configured`)
 
-      await insertOutboxRow(transaction, name, queue, data, jobId, options?.group ?? null)
+      policies.set(queue, policy)
+    },
+    async enqueue(transaction, queue, data, options) {
+      await insertOutboxRow(transaction, name, queue, data, {
+        jobId: options?.key === undefined ? null : toKeyedJobId(options.key),
+        groupId: options?.group ?? null,
+        jobName: options?.name ?? null,
+        attempts: options?.retry?.attempts ?? null,
+        backoffMs: options?.retry?.backoffMs ?? null
+      })
     },
     // `groupConcurrency` is ignored: an open-source BullMQ worker has no group option, and no
     // allocator is built on top of it.
+    //
+    // The queue is opened, and so cleared, before its worker starts: a worker started first would
+    // pick up jobs an earlier run left in Redis and lose them mid-attempt to the clearing.
     async work(queue, handler, options) {
+      if (clearsQueues) await getQueue(queue)
+
       const worker = backend.openWorker(
         toQueueName(queue),
         toProcessor(queue, handler),
-        options.concurrency
+        options.concurrency,
+        {
+          completed: (job) => options.onCompleted?.(toSpikeJob(queue, job)),
+          failed: (job, error) => {
+            if (job) settleFailedAttempt(queue, job, error, options)
+          }
+        }
       )
 
       workers.push(worker)
@@ -152,6 +251,44 @@ export function createBullmqArm(
       const counts = await (await getQueue(queue)).getJobCounts()
 
       return toJobCounts(counts)
+    },
+    async readStateCounts(queue) {
+      const raw = await (await getQueue(queue)).getJobCounts(...COUNTED_STATES)
+
+      return { counts: toStateCounts(raw), raw }
+    },
+    async readRetention(queue, jobIds) {
+      const opened = await getQueue(queue)
+      const completed = await opened.getJob(jobIds.completed)
+      const failed = await opened.getJob(jobIds.failed)
+
+      if (!completed || !failed) throw new Error(`A finished job on ${queue} is no longer kept`)
+
+      const keepCompleted = toKeepJobs(completed.opts.removeOnComplete)
+      const keepFailed = toKeepJobs(failed.opts.removeOnFail)
+
+      return {
+        completedAgeSeconds: keepCompleted.age ?? null,
+        completedCount: keepCompleted.count ?? null,
+        failedAgeSeconds: keepFailed.age ?? null,
+        failedRecord: "failedJob",
+        raw: {
+          removeOnComplete: completed.opts.removeOnComplete,
+          removeOnFail: failed.opts.removeOnFail
+        }
+      }
+    },
+    async probeJobId(queue, jobId) {
+      try {
+        const job = await (await getQueue(queue)).add(queue, {}, { jobId })
+
+        return { outcome: "accepted", storedId: job.id ?? "" }
+      } catch (error) {
+        return {
+          outcome: "refused",
+          reason: error instanceof Error ? error.message : String(error)
+        }
+      }
     },
     async stop() {
       await relay?.stop()
@@ -168,6 +305,7 @@ export function createBullmqBackend(name: BullmqArmName, errors: unknown[]): Bul
 
 function createRedisBackend(errors: unknown[]): BullmqBackend {
   const redisUrl = requireEnvironmentVariable("REDIS_URL")
+  const clearedQueues: Queue<JobData, void>[] = []
   const queues: Queue<JobData, void>[] = []
   const connections: IORedis[] = []
 
@@ -186,15 +324,22 @@ function createRedisBackend(errors: unknown[]): BullmqBackend {
     async prepare() {},
     // Obliterated on open as well as on close, so jobs an interrupted run left in Redis never
     // reach this run's handlers.
-    async openQueue(queueName) {
-      const queue = new Queue<JobData, void>(queueName, { connection: connect() })
+    async openQueue(queueName, options = { clearsQueue: true }) {
+      const queue = new Queue<JobData, void>(queueName, {
+        connection: connect(),
+        defaultJobOptions: options.defaultJobOptions
+      })
 
-      await queue.obliterate({ force: true })
       queues.push(queue)
+
+      if (options.clearsQueue) {
+        await queue.obliterate({ force: true })
+        clearedQueues.push(queue)
+      }
 
       return queue
     },
-    openWorker(queueName, processor, concurrency) {
+    openWorker(queueName, processor, concurrency, listeners) {
       const worker = new Worker<JobData, void>(queueName, processor, {
         connection: connect(),
         concurrency
@@ -202,10 +347,15 @@ function createRedisBackend(errors: unknown[]): BullmqBackend {
 
       worker.on("error", (error) => errors.push(error))
 
+      if (listeners) {
+        worker.on("completed", listeners.completed)
+        worker.on("failed", listeners.failed)
+      }
+
       return worker
     },
     async close() {
-      await Promise.all(queues.map((queue) => queue.obliterate({ force: true })))
+      await Promise.all(clearedQueues.map((queue) => queue.obliterate({ force: true })))
       await Promise.all(queues.map((queue) => queue.close()))
       await Promise.all(connections.map((connection) => connection.quit()))
     }
@@ -236,15 +386,19 @@ function createPostgresQueueBackend(errors: unknown[]): BullmqBackend {
         await migrator.end()
       }
     },
-    async openQueue(queueName) {
-      const queue: PostgresQueue = new Queue(queueName, { connection }, createPostgresBackend)
+    async openQueue(queueName, options) {
+      const queue: PostgresQueue = new Queue(
+        queueName,
+        { connection, defaultJobOptions: options?.defaultJobOptions },
+        createPostgresBackend
+      )
 
       await queue.waitUntilReady()
       queues.push(queue)
 
       return queue
     },
-    openWorker(queueName, processor, concurrency) {
+    openWorker(queueName, processor, concurrency, listeners) {
       const worker: PostgresWorker = new Worker(
         queueName,
         processor,
@@ -253,6 +407,11 @@ function createPostgresQueueBackend(errors: unknown[]): BullmqBackend {
       )
 
       worker.on("error", (error) => errors.push(error))
+
+      if (listeners) {
+        worker.on("completed", listeners.completed)
+        worker.on("failed", listeners.failed)
+      }
 
       return worker
     },
@@ -266,12 +425,24 @@ export function toQueueName(queue: string): string {
   return `${QUEUE_PREFIX}-${queue}`
 }
 
-function toProcessor(queue: string, handler: JobHandler): Processor {
-  return async (job) => {
-    if (!job.id) throw new Error(`A job on ${queue} reached its worker without an id`)
-
-    await handler({ id: job.id, queue, data: job.data })
+// `DEFAULT_JOB_OPTIONS` in `lib/jobs/queue.ts`, with the policy's numbers.
+function toDefaultJobOptions({ retry, retention }: QueuePolicy): JobsOptions {
+  return {
+    attempts: retry.attempts,
+    backoff: { type: "exponential", delay: retry.backoffMs },
+    removeOnComplete: { age: retention.completedAgeSeconds, count: retention.completedCount },
+    removeOnFail: { age: retention.failedAgeSeconds }
   }
+}
+
+function toProcessor(queue: string, handler: JobHandler): Processor {
+  return async (job) => handler(toSpikeJob(queue, job))
+}
+
+function toSpikeJob(queue: string, job: Job<JobData, void>): SpikeJob {
+  if (!job.id) throw new Error(`A job on ${queue} reached its worker without an id`)
+
+  return { id: job.id, queue, name: job.name, data: job.data }
 }
 
 function toJobCounts(counts: Record<string, number>): JobCounts {
@@ -279,4 +450,25 @@ function toJobCounts(counts: Record<string, number>): JobCounts {
     completed: counts.completed ?? 0,
     total: Object.values(counts).reduce((sum, count) => sum + count, 0)
   }
+}
+
+// BullMQ's `wait` state is what `/api/metrics` calls waiting; `prioritized` jobs are waiting too.
+function toStateCounts(counts: Record<string, number>): StateCounts {
+  return {
+    waiting: (counts.waiting ?? 0) + (counts.prioritized ?? 0),
+    active: counts.active ?? 0,
+    delayed: counts.delayed ?? 0,
+    failed: counts.failed ?? 0
+  }
+}
+
+// `true` keeps nothing and `false` or nothing keeps everything; a number is a count.
+function toKeepJobs(option: JobsOptions["removeOnComplete"]): { age?: number; count?: number } {
+  if (option === undefined || option === false) return {}
+
+  if (option === true) return { count: 0 }
+
+  if (typeof option === "number") return { count: option }
+
+  return option
 }

@@ -379,7 +379,7 @@ async function waitUntilSettled(
   )
 }
 
-async function countOutboxRows(arm: ArmName, queue: string): Promise<OutboxRowCounts> {
+export async function countOutboxRows(arm: ArmName, queue: string): Promise<OutboxRowCounts> {
   const rows = await database
     .select({ publishedAt: outbox.publishedAt })
     .from(outbox)

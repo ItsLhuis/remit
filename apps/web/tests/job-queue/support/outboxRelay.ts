@@ -17,6 +17,11 @@ export type OutboxRelayOptions = {
   pollIntervalMs: number
 }
 
+export type OutboxRowOptions = Pick<
+  typeof outbox.$inferInsert,
+  "jobId" | "groupId" | "jobName" | "attempts" | "backoffMs"
+>
+
 export type OutboxRelay = {
   start(): Promise<void>
   stop(): Promise<void>
@@ -35,10 +40,9 @@ export async function insertOutboxRow(
   arm: ArmName,
   queue: string,
   data: JobData,
-  jobId: string | null = null,
-  groupId: string | null = null
+  options: OutboxRowOptions = {}
 ): Promise<void> {
-  await transaction.insert(outbox).values({ arm, queue, jobId, groupId, data })
+  await transaction.insert(outbox).values({ ...options, arm, queue, data })
   await transaction.execute(sql`SELECT pg_notify(${OUTBOX_CHANNEL}, ${arm})`)
 }
 

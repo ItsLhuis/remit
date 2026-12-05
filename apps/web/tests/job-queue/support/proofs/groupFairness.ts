@@ -187,7 +187,10 @@ export async function runGroupFairness(
 function createWorkerInstances(armName: ArmName): QueueArm[] {
   if (armName === "C") return [createArm("C"), createArm("C")]
 
-  return [createBullmqArm(armName), createBullmqArm(armName, { startsRelay: false })]
+  return [
+    createBullmqArm(armName),
+    createBullmqArm(armName, { startsRelay: false, clearsQueues: false })
+  ]
 }
 
 function createRunState(options: GroupFairnessOptions) {

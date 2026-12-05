@@ -70,7 +70,7 @@ Shared ground for every task (read the proposal's Scope and Decisions first):
   - Verify:
     `pnpm --filter @remit/web exec vitest run --config vitest.integration.config.ts tests/job-queue/groupFairness.integration.test.ts`
 
-- [ ] 4. Proof 4, part 1: retries, exhausted handler, ids, retention, metrics
+- [x] 4. Proof 4, part 1: retries, exhausted handler, ids, retention, metrics
   - Do: `workerBehaviours.integration.test.ts`, scenarios in `support/`. Proposal proof 4 behaviours
     1 to 5, 11 and 12, per arm, with delays scaled down: default five attempts with exponential
     backoff and a per-job override; a per-attempt failure signal that tells the final attempt apart;
@@ -257,3 +257,124 @@ Evidence:
   pending; A with interactive jobs and the sweep sent to the bulk queue started them with 0 of
   entity 1's pending. The same mutation on C still passed the interactive and sweep invariants: jobs
   with no group are not capped, so the 6 bulk slots entity 1 cannot take serve them.
+
+### Proof 4, part 1: retries, exhausted handler, ids, retention, metrics
+
+Run on 2026-12-04 with BullMQ 6.7.6 and pg-boss 12.40.1, against the test stack's PostgreSQL 18.7
+(5433) and Redis 8.10.3 (6380). Suite:
+`apps/web/tests/job-queue/workerBehaviours.integration.test.ts`, scenarios in
+`support/proofs/workerBehaviours.ts`, about 65 s for the three arms. Production's backoff base of 5
+s is scaled to 100 ms on A and B and to 1 s on C (pg-boss takes `retryDelay` in whole seconds);
+retention keeps production's values, since it is read back rather than waited out.
+
+| Behaviour                                                             | A      | B      | C          |
+| --------------------------------------------------------------------- | ------ | ------ | ---------- |
+| 1. Five attempts with exponential backoff, and a per-job override     | passed | passed | passed     |
+| 2. A failure signal on every attempt that tells the final one apart   | passed | passed | workaround |
+| 3. Exhausted handler once after the final failure, never after a save | passed | passed | passed     |
+| 4. A deterministic id collapses a re-enqueue while the job is pending | passed | passed | passed     |
+| 5. Completed jobs kept 24 h and failed jobs 7 days, read back         | passed | passed | workaround |
+| 5. Completed jobs capped at 1,000, stored and enforced                | passed | passed | GAP-116    |
+| 11. A job name with no handler fails rather than completing           | passed | passed | passed     |
+| 12. Per-state counts and scheduled-job stats from a non-worker        | passed | passed | passed     |
+| 12. Those counts follow a drained queue within 5 s                    | passed | passed | workaround |
+| **Verdict**                                                           | passed | passed | partial    |
+
+C is partial: one behaviour fails (GAP-116, a `test.fails`) and three are reproduced only through a
+documented workaround, listed here for the owner under decision 5 (A31) rather than counted as
+failures.
+
+Workarounds on C, for the owner:
+
+- Behaviour 2: pg-boss has no event for a failed attempt. The worker catches the handler's error on
+  its way out and reads `retryCount` and `retryLimit` from jobs fetched with `includeMetadata`. An
+  attempt failed by expiry or by a dead worker never returns to the handler and is not signalled.
+- Behaviour 5, failed jobs: one `deleteAfterSeconds` applies to every finished job, completed or
+  failed. Completed jobs are kept 24 h on the queue, and a failed job is kept 7 days only as the
+  copy its final failure makes in the queue's dead letter queue, whose own `deleteAfterSeconds` and
+  `retentionSeconds` are 7 days. The failed job itself goes after 24 h.
+- Behaviour 12, freshness: `getQueueStats(name, { force: true })` serves the counts the monitor
+  cached and reuses any under a minute old. With the defaults (`monitorIntervalSeconds` and
+  `superviseIntervalSeconds` at 60 s) a count read after the queue drained stayed 58,995 ms behind;
+  with both at 1 s on the reading instance it caught up in 871 ms. Each refresh runs a count over
+  the job table. The 5 s bound is the spike's, chosen to tell a live count from a cached one.
+
+Evidence:
+
+- Retries (behaviour 1): the job that always fails ran 5 attempts under one job id on every arm.
+  Gaps between attempt starts, against the floors `base * 2^(n-1)`:
+  - A: 158, 301, 502 and 804 ms (floors 100, 200, 400, 800); B: 117, 213, 418 and 807 ms.
+  - C: 1,521, 2,524, 7,135 and 8,674 ms (floors 1, 2, 4, 8 s). pg-boss waits
+    `retryDelay * 2^(n-1) * (1 + random())`, so each gap lands between its floor and twice it, plus
+    up to the 0.5 s polling interval.
+  - The per-job override (3 attempts from twice the base) ran 3 attempts: A 253 and 502 ms, B 217
+    and 418 ms, C 3,031 and 7,633 ms. A and B take it as the add's `attempts` and `backoff`, carried
+    in the outbox row; C as `retryLimit` (2: it counts retries, not attempts), `retryDelay` and
+    `retryBackoff` on the send, over the settings the queue was created with.
+- The final attempt (behaviour 2): A and B use the worker's `failed` event, which fires for every
+  attempt, and production's `isFinalJobAttempt(attemptsMade, opts.attempts)`; B's Postgres backend
+  fires it with the same `attemptsMade`. Signals, final marked T: `FFFFT` for the default job, `FFT`
+  for the override, `F` for the job that recovers, on all three arms. On C `retryCount` is 0 on the
+  first attempt and goes up by one per claim; the final attempt is `retryCount >= retryLimit`.
+- The exhausted handler (behaviour 3): ran once, with the failed job's id, for the default and the
+  override job, and never for the job that failed once and then completed, two seconds of grace
+  included. A and B run it from the `failed` event of the final attempt, as `lib/jobs/worker.ts`
+  does. C runs it as a worker on the queue's dead letter queue (`deadLetter`, `retryLimit` 0), with
+  the original id from the copy's `sourceId`. This is counted as passed rather than as a workaround:
+  the dead letter queue is pg-boss's own mechanism for a job that has used its retries, it is
+  written in the same statement that fails the job, and it reaches the handler however the job
+  failed. It runs as a job of its own, on any instance, after the failure is stored, and needs a
+  second queue per queue.
+- Ids (behaviour 4): with no worker running, a second enqueue with the same key in a transaction of
+  its own left 1 job in the back end, which ran once. On A and B both outbox rows were published and
+  BullMQ ignored the second add; on C the second send collapsed on the `(name, id)` primary key. The
+  key is a name-based UUID (`toKeyedJobId`) on every arm. Id shapes, added straight to each back
+  end:
+  - A and B refuse `invoice:42` ("Custom Id cannot contain :") and `4242` ("Custom Id cannot be
+    integers"). They accept `invoice:42:2026` (BullMQ's three-part exemption), `invoice-42`, and an
+    empty id, which is stored under BullMQ's counter (`2` on A, `1` on B) and so collapses nothing.
+    B applies the same rules: they live in BullMQ's `Job` class, shared by both backends.
+    `apps/web/lib/jobs/jobId.ts` rejects the colon, the all-digit and the empty id, the three-part
+    exemption included.
+  - C refuses every id that is not a UUID, all five shapes above ("invalid input syntax for type
+    uuid"). Production's readable ids would have to become name-based UUIDs.
+- Retention (behaviour 5): read back from the stored jobs.
+  - A and B: `removeOnComplete` with age 86,400 and count 1,000, `removeOnFail` with age 604,800. A
+    queue capped at 2 that ran 4 jobs kept 2 on both, so B's Postgres backend enforces the count.
+  - C: `deleteAfterSeconds` 86,400 on the completed and on the failed job, 604,800 on the dead
+    letter copy, which is kept 604,800 s unworked too. There is no count option, and the queue
+    capped at 2 kept all 4 (GAP-116).
+  - The count cap is registered as a gap rather than called equivalent: production bounds its
+    completed jobs whatever the volume, and pg-boss bounds them by age alone, so its table holds
+    every job completed in the window. Whether the age bound suffices in Postgres is `job-queues`'
+    call.
+  - pg-boss also deletes a job still waiting or due to retry once `retentionSeconds` (14 days by
+    default) has passed, which a BullMQ queue never does.
+- Unhandled names (behaviour 11): one queue dispatching by job name, as `processJob` does; `known`
+  completed, `unknown` (one attempt) failed for good with `No handler registered for job "unknown"`
+  and never completed. A and B carry the name as the BullMQ job name; C carries it in the payload,
+  since a pg-boss job's name is its queue, which queues per workload class need anyway. With a queue
+  per job name instead, a job on a queue no worker serves was still `created` after 3 s and never
+  failed, and a send to a queue never created was refused: there the production check would become a
+  startup comparison of created queues with registered handlers.
+- Metrics (behaviour 12): a second arm instance that never works read the queue once it held 2
+  completed jobs, 1 failed, 1 waiting out a 60 s retry, 1 running and 3 waiting behind it.
+  - Counts: every arm read 3 waiting, 1 active, 1 delayed and 1 failed. A and B from `getJobCounts`
+    (`prioritized` and `waiting-children` 0); C from `getQueueStats` (`readyCount` 3, `activeCount`
+    1, `deferredCount` 1, `failedCount` 1). After the queue drained, A and B read the new counts 2
+    ms later.
+  - Scheduled-job stats: 2 completed, 1 failed and a last success inside the run on every arm,
+    written by the worker on completion and on the final failure. A keeps them in a Redis hash as
+    `lib/jobs/stats.ts` does; B and C in a table `queue_spike.scheduled_job_stats`, one upsert per
+    outcome. Neither back end's own tables carry lifetime counts: finished jobs are deleted by
+    retention, and pg-boss's `completedDelta` and `failedDelta` cover one monitor pass and are kept
+    only with `persistQueueStats`.
+- Each assertion was seen failing for the right reason with the arms mutated:
+  - A: the per-job override ignored (5 attempts instead of 3), the count cap dropped
+    (`completedCount` null), `removeOnFail` at 24 h, ids probed with a suffix (`4242x` accepted),
+    `delayed` counted from `waiting`, the key dropped (2 jobs pending), a fixed backoff (retry 2 at
+    101 ms against a 200 ms floor), the exhausted handler run on every attempt, the attempt number
+    off by one, and an unhandled name swallowed (`unknown` completed).
+  - C: the dead letter copy kept 24 h, `attempts` off by one, the exhausted handler given the copy's
+    own id, and the reader on the default stats interval (58,990 ms behind).
+  - B: the Postgres stats store not counting failures.
