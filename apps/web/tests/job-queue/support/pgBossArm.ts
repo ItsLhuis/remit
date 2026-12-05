@@ -4,6 +4,7 @@ import { sql } from "drizzle-orm"
 
 import { fromDrizzle, type JobWithMetadata, PgBoss, type SendOptions } from "pg-boss"
 
+import { type PublishOutboxRow } from "./outboxRelay"
 import {
   failOnRecordedErrors,
   type LeaseSettings,
@@ -43,8 +44,12 @@ export type PgBossArmOptions = {
   lease?: LeaseSettings
 }
 
+// `publishOutboxRow` is the publish step of a relay feeding pg-boss from the outbox, as arms A and B
+// are fed, outside any business transaction. The outbox id is a UUID, so it serves as the job id,
+// and a second publish of one row collapses on the job table's (name, id) key as a keyed send does.
 export type PgBossArm = QueueArm & {
   probeUnservedQueue(queue: string, waitMs: number): Promise<UnservedQueueProbe>
+  publishOutboxRow: PublishOutboxRow
 }
 
 // `useListenNotify` on the instance and `notify` on each queue together let a send wake a worker
@@ -135,6 +140,18 @@ export function createPgBossArm({ statsIntervalSeconds, lease }: PgBossArmOption
 
       await ensureQueue(queue)
       await boss.send(queue, payload, { ...retry, db: fromDrizzle(transaction, sql), id, group })
+    },
+    async publishOutboxRow(row) {
+      const payload =
+        row.jobName === null ? row.data : { ...row.data, [JOB_NAME_FIELD]: row.jobName }
+      const retry =
+        row.attempts === null
+          ? {}
+          : toRetryOptions({ attempts: row.attempts, backoffMs: row.backoffMs ?? 0 })
+      const group = row.groupId === null ? undefined : { id: row.groupId }
+
+      await ensureQueue(row.queue)
+      await boss.send(row.queue, payload, { ...retry, id: row.jobId ?? row.id, group })
     },
     // `groupConcurrency`, unlike `localGroupConcurrency`, counts a group's active jobs in the
     // database, so the cap holds across every instance rather than within one process.

@@ -116,7 +116,7 @@ Shared ground for every task (read the proposal's Scope and Decisions first):
   - Verify:
     `pnpm --filter @remit/web exec vitest run --config vitest.integration.config.ts tests/job-queue/redisFree.integration.test.ts`
 
-- [ ] 7. Proof 2 and the timing samples: the queue-spike command
+- [x] 7. Proof 2 and the timing samples: the queue-spike command
   - Do: `apps/web/vitest.queue-spike.config.ts` extending the integration configuration with
     `include: ["tests/job-queue/**/*.load.ts"]` (a suffix neither `pnpm test` nor
     `pnpm test:integration` collects), and the script `test:queue-spike` in `apps/web/package.json`.
@@ -642,3 +642,150 @@ Evidence:
   (the carried count and when it lapses): on the first refusal of a new window the update restarts
   the count and returns the carry the old row held, which `ON CONFLICT DO UPDATE` reads under the
   row's lock. Not built or measured here.
+
+### Proof 2 and the timing samples
+
+Run on 2026-12-05 with `pnpm --filter @remit/web test:queue-spike`
+(`apps/web/vitest.queue-spike.config.ts`, which collects only `tests/job-queue/**/*.load.ts`;
+neither `pnpm test` nor `pnpm test:integration` lists a load file). Suite:
+`apps/web/tests/job-queue/relayLag.load.ts` and `timing.load.ts`, scenarios in
+`support/proofs/relayLag.ts`, `support/proofs/groupFairness.ts` (judged at full size by
+`support/proofs/groupFairnessTimings.ts`) and `support/proofs/limiterLatency.ts`. The command ran
+twice, about 18 minutes each (relay lag 627 s, timings 446 to 457 s), the two files one after the
+other and the arms one after another, with nothing else running on the host. Both runs gave the same
+verdicts; numbers below are run 1 ; run 2.
+
+Host and versions, as the command prints them:
+
+| Item      | Value                                                                                       |
+| --------- | ------------------------------------------------------------------------------------------- |
+| CPU       | 11th Gen Intel Core i5-11400H @ 2.70GHz, 12 logical cores                                   |
+| Memory    | 15.7 GiB                                                                                    |
+| OS        | Windows 11 Pro (Windows_NT 10.0.26300), Node v26.13.1                                       |
+| Docker    | engine 29.9.3 linux/amd64; Docker Desktop VM on WSL2 kernel 6.18.33.2, 12 CPUs, 7.6 GiB     |
+| Postgres  | `postgres:18-alpine` (image sha256:b6972e1115a4) on 5433, server 18.7                       |
+| Redis     | `redis:8-alpine` (image sha256:7958cfbb9d15) on 6380, server 8.10.3                         |
+| Libraries | bullmq 6.7.6, pg-boss 12.40.1, pg 8.23.1, postgres 4.1.1, drizzle-orm 0.45.4, ioredis 6.0.0 |
+
+| Threshold                                                   | A      | B      | C-relay | C-direct |
+| ----------------------------------------------------------- | ------ | ------ | ------- | -------- |
+| Proof 2: commit-to-handler-start p95 at most 500 ms         | passed | passed | passed  | passed   |
+| Proof 2: commit-to-handler-start p99 at most 2 s            | passed | passed | passed  | passed   |
+| Proof 2: the 2,000-event transaction enqueued within 30 s   | passed | passed | passed  | passed   |
+| Proof 2: no event lost and none run twice                   | passed | passed | passed  | passed   |
+| Proof 2: added commit latency p95 at most 5 ms              | passed | passed | passed  | passed   |
+| Proof 3 at full size: entity 1 never above 2 running        | failed | failed | n/a     | passed   |
+| Proof 3 at full size: interactive start p95 1 s and max 2 s | passed | passed | n/a     | passed   |
+| Proof 3 at full size: the sweep starts within 2 s           | passed | passed | n/a     | passed   |
+| Proof 3 at full size: entity 2's 20 jobs done within 5 s    | failed | failed | n/a     | passed   |
+
+Proof 3 runs arm C once, enqueued in the transaction; its column is C-direct's.
+
+| Instance-wide threshold                                                      | Result   |
+| ---------------------------------------------------------------------------- | -------- |
+| Proof 5: a Postgres limiter check p95 at most 5 ms at 500 a second, 100 keys | passed   |
+| Proof 5: one hot key at 500 a second                                         | recorded |
+
+Every arm passes proof 2, and arm C passes every proof 3 time threshold at full size. A and B miss
+the group cap and entity 2's completion, as proof 3 found at integration size; both stay committed
+as `test.fails` under GAP-115, not registered again. No threshold was missed that needs a new gap.
+
+Evidence:
+
+- Proof 2 setup: one arm instance per arm, its worker at concurrency 10 with a handler that only
+  records its start, ten times what 100 trivial jobs a second need, so the lag measured is delivery.
+  A, B and C-relay are fed by the outbox relay (batches of 100, woken by `NOTIFY`, a 1 s poll). The
+  arm's own relay is off and the same relay runs around the arm's publish step, so the moment each
+  row reaches the queue is recorded. C-relay publishes with `boss.send` outside the transaction and
+  the outbox id as the job id (`publishOutboxRow` in `support/pgBossArm.ts`). C-direct sends inside
+  the business transaction. Each event is its own business transaction, a business row and one
+  enqueue. One clock: the test process's `performance.now()` at commit return, at the relay's
+  publish returning and at the handler's start.
+- The rate: a slot every 5 ms, alternating an event transaction and a baseline transaction (the same
+  business row, no enqueue), so the added commit latency is measured under the same load. The
+  database took 200 commits a second, twice the events. Each slot starts without waiting for the one
+  before, and a late timer starts every slot already due. Events started at 100.0 a second on every
+  arm, the latest 14 to 17 ms behind its slot (the Windows timer), and all 12,000 committed on every
+  arm with no failed transaction.
+- Sustained rate, in ms, p50 / p95 / p99:
+
+  | Arm      | Commit-to-enqueued                | Commit-to-handler-start           | Handler start max |
+  | -------- | --------------------------------- | --------------------------------- | ----------------- |
+  | A        | 2.6 / 3.9 / 5.3 ; 2.6 / 4 / 5.3   | 3.5 / 4.9 / 6.3 ; 3.5 / 5 / 6.3   | 92.8 ; 90.5       |
+  | B        | 3.4 / 4.2 / 5.2 ; 3.4 / 4.3 / 5.5 | 5.5 / 6.7 / 8.1 ; 5.5 / 6.8 / 8.5 | 43.1 ; 40.6       |
+  | C-relay  | 4.4 / 7 / 13.4 ; 4.5 / 7.4 / 14   | 7.4 / 10.6 / 17.2 ; 7.4 / 11 / 18 | 42.2 ; 43         |
+  | C-direct | at commit, inside the transaction | 2.8 / 4.2 / 7.9 ; 3 / 7.1 / 8.5   | 33.6 ; 39.7       |
+
+- Added commit latency, the event transaction's p95 minus the baseline's, in ms: A 5.1 − 3.3 = 1.8
+  and 5.2 − 3.4 = 1.8 (an outbox row and a `pg_notify`); B 4.4 − 2.7 = 1.7 and 4.5 − 2.7 = 1.8;
+  C-relay 6.4 − 3.5 = 2.9 and 6.3 − 3.6 = 2.7; C-direct 6.7 − 4.2 = 2.5 and 6.6 − 4.6 = 2.0
+  (pg-boss's job insert and its `pg_notify`).
+- The 2,000-event transaction, in ms:
+
+  | Arm      | Transaction   | Commit to last enqueued | Commit to last handler start |
+  | -------- | ------------- | ----------------------- | ---------------------------- |
+  | A        | 2,139 ; 2,100 | 914 ; 912               | 915 ; 913                    |
+  | B        | 2,103 ; 2,136 | 3,653 ; 3,679           | 3,657 ; 3,683                |
+  | C-relay  | 2,148 ; 2,107 | 7,239 ; 7,335           | 7,242 ; 7,339                |
+  | C-direct | 3,695 ; 3,602 | at commit               | 100,961 ; 100,851            |
+  - The relay publishes one row at a time, so a relayed burst drains at the pace of one add: about
+    0.45 ms on Redis, 1.8 ms on BullMQ's Postgres backend and 3.6 ms through pg-boss's `send`. Each
+    relayed send notifies, so pg-boss's workers stay awake and the handlers keep up.
+  - C-direct's 2,000 sends notify once, since Postgres folds identical notifications within a
+    transaction. The workers wake once, each takes one job and then waits its 0.5 s polling
+    interval, so 10 workers start 20 jobs a second and the burst took 101 s to start. Every job was
+    enqueued at commit; only the start waited. pg-boss documents `batchSize` with
+    `burstWhenBatchFull` (fetch again at once while batches come back full) for this; it was not
+    used, so the arm runs with the settings every other proof used.
+
+- Loss and duplicates: after the sustained phase and again after the burst, the run waited until
+  every committed event had started (at most 300 s), then 5 s more. Each of the 14,000 events per
+  arm started exactly once on every arm in both runs: 0 lost, 0 run twice.
+- Wall time per arm: A 128 s, B 131 s, C-relay 135 s and C-direct 230 s (its burst) in both runs.
+- Proof 3 at full size: the proof 3 scenario with 2,000 bulk jobs for entity 1, then 20 for entity 2
+  (as soon as entity 1's last transaction committed, not a second later), 50 ms handlers, two
+  instances at bulk concurrency 4 with a group cap of 2, and an interactive job every 200 ms until
+  the sweep, which goes in once entity 1 has 1,500 or fewer pending. The thresholds' window ends
+  when entity 1's jobs not yet started fall to 1,000, counted against all 2,000 so the window
+  includes the first second of enqueueing. Interactive jobs enqueued inside it are judged, and
+  entity 2's jobs must all finish inside it. In ms unless marked:
+
+  | Measure                                 | A                             | B                                     | C                                   |
+  | --------------------------------------- | ----------------------------- | ------------------------------------- | ----------------------------------- |
+  | Window ends (s after the first enqueue) | 7.2 ; 7.2                     | 7.1 ; 7.1                             | 169.6 ; 162.0                       |
+  | Interactive jobs in the window          | 16 ; 16                       | 17 ; 18                               | 308 ; 320                           |
+  | Interactive start p50 / p95 / p99       | 7.9 / 60 / 60 ; 9.6 / 63 / 63 | 77 / 87.7 / 87.7 ; 85.2 / 91.7 / 91.7 | 8.4 / 9.3 / 10.4 ; 8.3 / 9.6 / 10.3 |
+  | Interactive start max                   | 60 ; 63                       | 87.7 ; 91.7                           | 13.8 ; 14.3                         |
+  | Sweep start after its enqueue           | 52 ; 51                       | 84 ; 89                               | 9 ; 8                               |
+  | Entity 2's slowest, enqueue to finish   | 12,425 ; 12,407               | 11,610 ; 11,550                       | 2,556 ; 3,443                       |
+  | Entity 2 finished inside the window     | 0 of 20 ; 0 of 20             | 0 of 20 ; 0 of 20                     | 20 of 20 ; 20 of 20                 |
+  | Entity 1's most running at once         | 8 ; 8                         | 8 ; 8                                 | 2 ; 2                               |
+  | Entity 1's throughput (jobs a second)   | 133.8 ; 133.7                 | 134.1 ; 134.2                         | 5.3 ; 5.4                           |
+  | Entity 1's 2,000 drained (s)            | 15.0 ; 15.1                   | 15.0 ; 15.0                           | 379.5 ; 368.2                       |
+  - A and B give entity 1 all 8 bulk slots and finish it in 15 s, and entity 2 waits behind the
+    whole backlog. C holds entity 1 to 2 and finishes entity 2 within 2.6 to 3.4 s, but runs entity
+    1 at 5.3 to 5.4 jobs a second, so a 2,000-job run takes about 6 minutes. The cap would allow 40
+    a second with 50 ms handlers; the bound is pg-boss's 0.5 s polling, as proof 3 found: a worker
+    whose job finished waits its interval before fetching again unless a send wakes it. With
+    production's 378 ms p50 render the cap of 2 alone would hold an entity near the same rate.
+  - Every job ran exactly once, and the bulk queue completed 2,020 of 2,020 on every arm.
+
+- Proof 5, the Postgres limiter at 500 checks a second for 20 s (10,000 checks) after a 2 s warm-up,
+  from the test process through the integration suite's postgres.js pool of 10, limit 10 a minute
+  per key, in ms:
+
+  | Keys | p50 / p95 / p99                   | Max         | Admitted      | p95 at most 5 ms |
+  | ---- | --------------------------------- | ----------- | ------------- | ---------------- |
+  | 100  | 2.6 / 3.5 / 4 ; 2.6 / 3.5 / 4     | 31.8 ; 31.9 | 1,000 ; 1,000 | passed           |
+  | 1    | 2.5 / 6.1 / 8.2 ; 2.5 / 6.2 / 8.6 | 47.4 ; 44.5 | 10 ; 10       | recorded         |
+  - The reading taken, for the owner: the threshold names a rate and no key spread, so it is judged
+    over 100 keys, each checked 5 times a second, a spread per-address limits would see. One hot key
+    at the same rate serialises every check on the key's row lock and reached p95 6.1 to 6.2 ms,
+    recorded without a threshold. Task 6's p95 of about 1 s came from 1,000 checks issued at once,
+    each waiting for a connection and then for the lock; at a steady 500 a second that queue never
+    builds.
+  - Each key admitted exactly its 10 in the window.
+
+- What the run does not show: one host, Postgres in a Docker Desktop VM of 12 CPUs and 7.6 GiB, the
+  workers in the same process as the producer, and no other load on the database. Proof 2's 12,000
+  events are about 7 minutes of profile E's background burst, delivered in 2.

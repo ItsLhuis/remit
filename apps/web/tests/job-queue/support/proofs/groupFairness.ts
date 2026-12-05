@@ -28,15 +28,20 @@ export const GROUP_CONCURRENCY = 2
 
 const SAMPLE_INTERVAL_MS = 50
 const JOBS_PER_TRANSACTION = 20
-const SETTLE_TIMEOUT_MS = 180_000
+const DEFAULT_SETTLE_TIMEOUT_MS = 180_000
 
 const ENTITY_GROUPS = { entityOne: "entity-1", entityTwo: "entity-2" } as const
 
+// The sweep is enqueued, and interactive jobs stop, once entity 1 has
+// `sweepAtEntityOnePending` jobs or fewer pending, half of them unless set. `settleTimeoutMs` bounds
+// the wait for every job to run.
 export type GroupFairnessOptions = {
   entityOneJobs: number
   entityTwoJobs: number
   handlerMs: number
   interactiveIntervalMs: number
+  sweepAtEntityOnePending?: number
+  settleTimeoutMs?: number
 }
 
 export type JobKind = "entityOne" | "entityTwo" | "interactive" | "sweep"
@@ -60,6 +65,8 @@ export type TimedJob = {
   entityOnePendingAtFinish: number
 }
 
+// `entityOneStartsMs` and `entityOneFinishesMs` hold every entity 1 job's start and finish, in the
+// order they happened.
 export type GroupFairnessResult = {
   maxEntityOneActive: number
   sampledMaxEntityOneActive: number
@@ -67,6 +74,8 @@ export type GroupFairnessResult = {
   entityTwoJobs: TimedJob[]
   interactiveJobs: TimedJob[]
   sweep: TimedJob | null
+  entityOneStartsMs: number[]
+  entityOneFinishesMs: number[]
   enqueuedKeys: string[]
   runsPerKey: Map<string, number>
   counts: Record<string, JobCounts>
@@ -82,13 +91,14 @@ type RunState = ReturnType<typeof createRunState>
 // to publish, so a second publishing instance would wipe the jobs the first had already published.
 // Entity 1's jobs are all committed before entity 2's, so a back end that runs a queue in order
 // starts entity 2 only once entity 1 has nothing left pending. Interactive jobs arrive on their own
-// queue until the sweep is enqueued, once entity 1 has half its jobs or fewer pending.
+// queue until the sweep is enqueued (`sweepAtEntityOnePending`).
 export async function runGroupFairness(
   armName: ArmName,
   options: GroupFairnessOptions
 ): Promise<GroupFairnessResult> {
   const instances = createWorkerInstances(armName)
   const run = createRunState(options)
+  const settleTimeoutMs = options.settleTimeoutMs ?? DEFAULT_SETTLE_TIMEOUT_MS
   const background: Promise<void>[] = []
   const timers: NodeJS.Timeout[] = []
   let isSweepEnqueued = false
@@ -148,7 +158,7 @@ export async function runGroupFairness(
 
         run.assertEveryEnqueuedJobRan()
       },
-      { timeout: SETTLE_TIMEOUT_MS, interval: SAMPLE_INTERVAL_MS }
+      { timeout: settleTimeoutMs, interval: SAMPLE_INTERVAL_MS }
     )
 
     const durationMs = performance.now() - run.startedAt
@@ -173,7 +183,7 @@ export async function runGroupFairness(
 
         return settled
       },
-      { timeout: SETTLE_TIMEOUT_MS, interval: SAMPLE_INTERVAL_MS }
+      { timeout: settleTimeoutMs, interval: SAMPLE_INTERVAL_MS }
     )
 
     return { ...run.toResult(), counts, durationMs }
@@ -206,7 +216,10 @@ function createRunState(options: GroupFairnessOptions) {
   const enqueuedAt = new Map<string, number>()
   const runsPerKey = new Map<string, number>()
   const timed = new Map<string, TimedJob>()
+  const entityOneStartsMs: number[] = []
+  const entityOneFinishesMs: number[] = []
   const samples: ActiveSample[] = []
+  const sweepAtEntityOnePending = options.sweepAtEntityOnePending ?? options.entityOneJobs / 2
   let maxEntityOneActive = 0
 
   const pending = (kind: JobKind): number => committed[kind] - started[kind].size
@@ -233,7 +246,7 @@ function createRunState(options: GroupFairnessOptions) {
     isMidRun(): boolean {
       return (
         committed.entityOne === options.entityOneJobs &&
-        pending("entityOne") <= options.entityOneJobs / 2
+        pending("entityOne") <= sweepAtEntityOnePending
       )
     },
     onStart(instance: number, key: string, kind: JobKind): void {
@@ -246,7 +259,11 @@ function createRunState(options: GroupFairnessOptions) {
       counts[kind] += 1
       maxEntityOneActive = Math.max(maxEntityOneActive, entityOneActive(active))
 
-      if (kind === "entityOne") return
+      if (kind === "entityOne") {
+        entityOneStartsMs.push(state.elapsed())
+
+        return
+      }
 
       timed.set(key, {
         key,
@@ -264,6 +281,8 @@ function createRunState(options: GroupFairnessOptions) {
       if (!counts) throw new Error(`No worker instance ${instance}`)
 
       counts[kind] -= 1
+
+      if (kind === "entityOne") entityOneFinishesMs.push(state.elapsed())
 
       const job = timed.get(key)
 
@@ -294,6 +313,8 @@ function createRunState(options: GroupFairnessOptions) {
         entityTwoJobs: timedOf("entityTwo"),
         interactiveJobs: timedOf("interactive"),
         sweep: timedOf("sweep")[0] ?? null,
+        entityOneStartsMs,
+        entityOneFinishesMs,
         enqueuedKeys: [...enqueuedAt.keys()],
         runsPerKey
       }

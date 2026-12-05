@@ -36,6 +36,7 @@
     "build:source-maps": "tsx ./scripts/ship-server-source-maps.ts",
     "start": "next start",
     "test:integration": "vitest run --config vitest.integration.config.ts",
+    "test:queue-spike": "vitest run --config vitest.queue-spike.config.ts",
     "test:e2e": "playwright test",
     "test:e2e:ui": "playwright test --ui",
     "database:generate": "drizzle-kit generate",
