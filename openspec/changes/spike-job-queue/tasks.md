@@ -131,7 +131,7 @@ Shared ground for every task (read the proposal's Scope and Decisions first):
     numbers recorded.
   - Verify: `pnpm --filter @remit/web test:queue-spike`
 
-- [ ] 8. Verdict and recommendation
+- [x] 8. Verdict and recommendation
   - Do: under "Verdicts", a summary table of proof by arm, the recommendation for the queue and for
     Redis judged by decision 5 (A31: misses listed for the owner, not automatic), and what Redis is
     still for. Remove GAP-30 from `openspec/backlog.md` with that sentence recorded here. Confirm
@@ -789,3 +789,63 @@ Evidence:
 - What the run does not show: one host, Postgres in a Docker Desktop VM of 12 CPUs and 7.6 GiB, the
   workers in the same process as the producer, and no other load on the database. Proof 2's 12,000
   events are about 7 minutes of profile E's background burst, delivered in 2.
+
+### Summary and recommendation
+
+Arms: A BullMQ 6.7.6 on Redis with the outbox relay, B BullMQ 6.7.6 on its Postgres backend with the
+relay, C pg-boss 12.40.1 enqueued in the business transaction (and through the relay for proof 2).
+Host and versions as recorded under Proof 2.
+
+| Proof                                      | A                 | B                 | C                                |
+| ------------------------------------------ | ----------------- | ----------------- | -------------------------------- |
+| 1. Transactional enqueue                   | passed (relay)    | passed (relay)    | passed (direct)                  |
+| 2. Relay lag and direct enqueue under load | passed            | passed            | passed (relay and direct)        |
+| 3. Group concurrency and fairness          | partial (GAP-115) | partial (GAP-115) | passed                           |
+| 4. Today's worker behaviours, part 1       | passed            | passed            | partial (GAP-116, 3 workarounds) |
+| 4. Today's worker behaviours, part 2       | passed            | passed            | passed                           |
+| 5. No Redis (A28)                          | n/a (is Redis)    | passed            | passed                           |
+
+Every failed or partial proof has its gap: GAP-115 (A and B, proof 3) and GAP-116 (C, proof 4). No
+proof 2 threshold was missed.
+
+**Queue: pg-boss is recommended** (decision 5 as amended by A31). It passes proofs 1, 3 and 5; it is
+the only arm that passes proof 3 with open-source packages, and the only one whose enqueue commits
+with the business transaction without a relay. BullMQ on its Postgres backend (B) remains the
+fallback: it passes proofs 1, 4 and 5 through the relay and fails only proof 3 (GAP-115).
+
+Listed for the owner at close (A31), none of them a verdict:
+
+- Proof 4, GAP-116: no count cap on finished jobs; completed jobs are bounded by age only.
+- Proof 4 workarounds: the final-attempt signal is read from `retryCount` and `retryLimit` in the
+  handler (an attempt failed by expiry or a dead worker is not signalled); a failed job is kept 7
+  days only as its dead letter copy; per-state counts are the monitor's cache unless
+  `monitorIntervalSeconds` and `superviseIntervalSeconds` are lowered on the reading instance.
+- Settings production would need, measured in proof 4 part 2: crash redelivery in about 13 s took
+  `heartbeatSeconds` 10 and a 2 s monitor interval; with the 60 s monitor default it took 62 s, and
+  without a heartbeat a dead worker's job waits `expireInSeconds` (15 minutes by default).
+- Throughput, measured in proof 2 and proof 3 at full size: a pg-boss worker fetches again only
+  after its polling interval (0.5 s at the least) unless a send notifies it. Entity 1's 2,000 capped
+  jobs drained at 5.3 to 5.4 jobs a second (368 to 380 s; BullMQ uncapped: 134 a second, 15 s), and
+  a 2,000-job transaction sent directly drained in about 101 s at 10 workers. `batchSize` with
+  `burstWhenBatchFull` is pg-boss's documented remedy; it was not measured.
+- Job ids must be UUIDs: production's readable deterministic ids become name-based UUIDs
+  (`toKeyedJobId`), and a waiting or retrying job is deleted after `retentionSeconds` (14 days by
+  default), which a BullMQ queue never does.
+- `pnpm test:integration` now runs the `apps/web/tests/job-queue/` folder, about 9 minutes on this
+  host (551 s), most of it schedules, crash redelivery and the Redis-free reruns.
+
+**Redis: it leaves the default instance.** The Postgres limiter passed proof 5: exactly 10 of 1,000
+admitted across two processes, directly and through Better Auth's `customStorage`, and a check at
+500 a second over 100 keys at p95 3.5 ms. One hot key at 500 a second measured p95 6.1 to 6.2 ms
+(recorded, no threshold; the 100-key reading of the threshold is the one taken here).
+
+What Redis is still for, closing GAP-30: nothing on the default instance. The queue and its
+schedules, the scheduled-job stats and the cross-process rate limits (Better Auth's included) run on
+Postgres, Redis holds no cache today, and realtime is decided as `LISTEN/NOTIFY` with server-sent
+events; Redis returns only as an optional store where a measurement shows a need, and none was
+measured. The rate-limit trip counter (`apps/web/lib/rateLimit/tripCounter.ts`) needs the same
+single-statement upsert with two more columns, not built here.
+
+Nothing is deleted yet. Once the owner decides, the losing arms' tests and dependencies leave the
+suite at close and the winning arm's correctness proofs stay as an upgrade guard until `job-queues`
+replaces them (decision 4).
