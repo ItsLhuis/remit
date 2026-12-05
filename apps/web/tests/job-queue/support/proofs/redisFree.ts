@@ -1,5 +1,4 @@
 import { existsSync, readFileSync } from "node:fs"
-import { createRequire } from "node:module"
 import { connect } from "node:net"
 import { setTimeout as delay } from "node:timers/promises"
 import { fileURLToPath } from "node:url"
@@ -12,13 +11,17 @@ import { vi } from "vitest"
 
 import { database } from "@/tests/integration/database"
 
-import { createArm } from "../arms"
-import { type ArmName, requireEnvironmentVariable } from "../queueArm"
-import { REDIS_GUARD_LOG_VARIABLE, type RedisGuard, type RedisGuardTrip } from "../redisGuard"
+import { requireEnvironmentVariable } from "../queueArm"
+import {
+  REDIS_GUARD_LOG_VARIABLE,
+  REDIS_PORTS,
+  type RedisGuard,
+  type RedisGuardTrip
+} from "../redisGuard"
 import { rateLimitWindows } from "../spikeSchemas"
 import { spawnSupportProcess, type SupportExit, type SupportProcess } from "../supportProcess"
 
-const CRASH_WORKER = fileURLToPath(new URL("../crashWorker.ts", import.meta.url))
+const REDIS_CLIENT_WORKER = fileURLToPath(new URL("../redisClientWorker.ts", import.meta.url))
 const RATE_LIMIT_WORKER = fileURLToPath(new URL("../rateLimitWorker.ts", import.meta.url))
 const CONNECTION_WORKER = fileURLToPath(new URL("../connectionWorker.ts", import.meta.url))
 
@@ -45,12 +48,9 @@ const WINDOW_TIMEOUT_MS = 30_000
 export type RefusalOutcome = { isRefused: true; message: string } | { isRefused: false }
 
 export type GuardControlResult = {
-  ioredisPaths: string[]
-  constructedLikeArmA: RefusalOutcome
-  constructedFromEachPath: RefusalOutcome[]
-  socketToRedisPort: RefusalOutcome
-  armAWorking: RefusalOutcome
-  childArmA: { exit: SupportExit; events: number; trips: RedisGuardTrip[] }
+  constructedClient: RefusalOutcome
+  socketsToRedisPorts: RefusalOutcome[]
+  childClient: { exit: SupportExit; events: number; trips: RedisGuardTrip[] }
   tripsInProcess: number
 }
 
@@ -90,43 +90,30 @@ export type WorkerConnections = {
   exit: SupportExit
 }
 
-// Each control must be refused: arm A's own client, every ioredis copy the guard patched, a raw
-// socket to the test Redis, an arm A instance asked to work a queue, and an arm A crash worker run as
-// a child with the guard's log set.
+// Each control must be refused: a client constructed from the `ioredis` package, as
+// `lib/jobs/connection.ts` constructs one, a raw socket to each Redis port, and the same client
+// constructed in a child process run with the guard's log set.
 export async function runGuardControls(
   guard: RedisGuard,
   childTripLog: string
 ): Promise<GuardControlResult> {
   const redisUrl = requireEnvironmentVariable("REDIS_URL")
-  const requireHere = createRequire(import.meta.url)
   const tripsBefore = guard.trips().length
 
-  const constructedLikeArmA = outcomeOf(() => {
+  const constructedClient = outcomeOf(() => {
     new IORedis(redisUrl, { maxRetriesPerRequest: null, lazyConnect: true }).disconnect()
   })
-  const constructedFromEachPath = guard.ioredisPaths.map((path) =>
+  const socketsToRedisPorts = REDIS_PORTS.map((port) =>
     outcomeOf(() => {
-      const loaded: unknown = requireHere(path)
-      const Redis: unknown = loaded === null ? null : Reflect.get(Object(loaded), "Redis")
-
-      if (typeof Redis !== "function") throw new Error(`${path} exports no Redis`)
-
-      Reflect.construct(Redis, [redisUrl, { lazyConnect: true }])
+      connect({ port, host: "127.0.0.1" }).destroy()
     })
   )
-  const socketToRedisPort = outcomeOf(() => {
-    connect({ port: Number(new URL(redisUrl).port), host: "127.0.0.1" }).destroy()
-  })
-  const armAWorking = await armAOutcome()
-  const childArmA = await crashWorkerOutcome(childTripLog)
+  const childClient = await redisClientWorkerOutcome(childTripLog)
 
   return {
-    ioredisPaths: guard.ioredisPaths,
-    constructedLikeArmA,
-    constructedFromEachPath,
-    socketToRedisPort,
-    armAWorking,
-    childArmA,
+    constructedClient,
+    socketsToRedisPorts,
+    childClient,
     tripsInProcess: guard.trips().length - tripsBefore
   }
 }
@@ -181,14 +168,11 @@ export async function runRateLimitAcrossProcesses(
 }
 
 // Counted from `pg_stat_activity` by application name: the worker's postgres.js business client
-// (the transactions it enqueues in and, on arm B, the outbox relay with its LISTEN) under one name,
-// and every connection the queue library opens under the other.
-export async function measureWorkerConnections(armName: ArmName): Promise<WorkerConnections> {
-  const names = {
-    business: `queue-spike-${armName.toLowerCase()}-business`,
-    queue: `queue-spike-${armName.toLowerCase()}-queue`
-  }
-  const worker = spawnSupportProcess(CONNECTION_WORKER, [armName, names.queue], {
+// (the transactions it enqueues in) under one name, and every connection pg-boss opens under the
+// other.
+export async function measureWorkerConnections(): Promise<WorkerConnections> {
+  const names = { business: "job-queue-guard-business", queue: "job-queue-guard-queue" }
+  const worker = spawnSupportProcess(CONNECTION_WORKER, [names.queue], {
     PGAPPNAME: names.business
   })
 
@@ -233,26 +217,10 @@ function outcomeOf(attempt: () => void): RefusalOutcome {
   }
 }
 
-async function armAOutcome(): Promise<RefusalOutcome> {
-  const arm = createArm("A", { startsRelay: false })
-
-  await arm.start()
-
-  try {
-    await arm.work("redis-guard-control", async () => {}, { concurrency: 1 })
-
-    return { isRefused: false }
-  } catch (error) {
-    return { isRefused: true, message: error instanceof Error ? error.message : String(error) }
-  } finally {
-    // Best-effort: a client refused only at the socket has no connection to quit, and its close
-    // throws; the outcome above is what the control reports.
-    await arm.stop().catch(() => {})
-  }
-}
-
-async function crashWorkerOutcome(tripLog: string): Promise<GuardControlResult["childArmA"]> {
-  const worker = spawnSupportProcess(CRASH_WORKER, ["A", "redis-guard-control", "5000", "5000"], {
+async function redisClientWorkerOutcome(
+  tripLog: string
+): Promise<GuardControlResult["childClient"]> {
+  const worker = spawnSupportProcess(REDIS_CLIENT_WORKER, [], {
     [REDIS_GUARD_LOG_VARIABLE]: tripLog
   })
 

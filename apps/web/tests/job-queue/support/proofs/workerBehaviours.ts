@@ -5,11 +5,8 @@ import { vi } from "vitest"
 
 import { database } from "@/tests/integration/database"
 
-import { createArm } from "../arms"
-import { createBullmqArm } from "../bullmqArm"
 import { createPgBossArm, type UnservedQueueProbe } from "../pgBossArm"
 import {
-  type ArmName,
   type EnqueueOptions,
   type FailedAttempt,
   type JobCounts,
@@ -24,14 +21,12 @@ import {
 import { createScheduledJobStatsStore, type ScheduledJobStatsReading } from "../scheduledJobStats"
 import { type JobData } from "../spikeSchemas"
 
-import { countOutboxRows, type OutboxRowCounts } from "./transactionalEnqueue"
-
 const SETTLE_TIMEOUT_MS = 90_000
 const WAIT_INTERVAL_MS = 50
 
 // What `DEFAULT_JOB_OPTIONS` in `lib/jobs/queue.ts` sets: five attempts, completed jobs kept 24 h and
 // at most 1,000, failed jobs 7 days. Retention is kept at production's values because it is only
-// read back; the backoff is scaled down per arm below.
+// read back; the backoff is scaled down below.
 export const DEFAULT_ATTEMPTS = 5
 
 export const PRODUCTION_RETENTION: RetentionPolicy = {
@@ -40,9 +35,9 @@ export const PRODUCTION_RETENTION: RetentionPolicy = {
   failedAgeSeconds: 60 * 60 * 24 * 7
 }
 
-// Production backs off from 5 s. BullMQ takes milliseconds, so arms A and B back off from 100 ms;
-// pg-boss takes whole seconds, so arm C backs off from 1 s, its shortest.
-export const BACKOFF_BASE_MS: Record<ArmName, number> = { A: 100, B: 100, C: 1_000 }
+// Production backs off from 5 s; pg-boss takes whole seconds, so the suite backs off from 1 s, its
+// shortest.
+export const BACKOFF_BASE_MS = 1_000
 
 // The per-job override, as the webhook job's (`features/webhooks/deliveries.ts`) is: a different
 // number of attempts from a longer base delay.
@@ -50,7 +45,7 @@ export const OVERRIDE_ATTEMPTS = 3
 export const OVERRIDE_BACKOFF_FACTOR = 2
 
 // Long enough after the last expected call for a second exhausted call, or a late retry, to land:
-// several polling intervals of the slowest arm.
+// several of pg-boss's polling intervals.
 const GRACE_MS = 2_000
 
 export const RETRY_JOB_NAMES = {
@@ -96,7 +91,6 @@ export type RetriesResult = {
 
 export type PendingDuplicateResult = {
   countsWhilePending: JobCounts
-  outboxRows: OutboxRowCounts
   runs: number
   countsAfterRun: JobCounts
 }
@@ -126,12 +120,11 @@ export type MetricsResult = {
 
 // Three jobs on one queue configured with the default policy: one always fails, one always fails
 // under a per-job override, one fails its first attempt only. The handler throws at once, so the
-// gap between two attempts' starts is the backoff plus whatever the back end adds to promote the
-// retry.
-export async function runRetries(armName: ArmName): Promise<RetriesResult> {
+// gap between two attempts' starts is the backoff plus whatever pg-boss adds to promote the retry.
+export async function runRetries(): Promise<RetriesResult> {
   const queue = "retries"
-  const backoffBaseMs = BACKOFF_BASE_MS[armName]
-  const arm = createArm(armName)
+  const backoffBaseMs = BACKOFF_BASE_MS
+  const arm = createPgBossArm()
   const startedAt = performance.now()
   const jobs = Object.fromEntries(
     Object.values(RETRY_JOB_NAMES).map((name) => [name, createRetriedJob()])
@@ -193,7 +186,7 @@ export async function runRetries(armName: ArmName): Promise<RetriesResult> {
         jobs[RETRY_JOB_NAMES.defaultPolicy].exhaustedJobIds.length > 0 &&
         jobs[RETRY_JOB_NAMES.overridePolicy].exhaustedJobIds.length > 0 &&
         jobs[RETRY_JOB_NAMES.recovers].isCompleted,
-      `the retries on arm ${armName} to settle`
+      "the retries to settle"
     )
     await delay(GRACE_MS)
 
@@ -209,21 +202,21 @@ export async function runRetries(armName: ArmName): Promise<RetriesResult> {
   }
 }
 
-// No worker runs while the duplicate is enqueued, so the first job is still pending in the back end
-// when the second enqueue, in a transaction of its own, reaches it.
-export async function runPendingDuplicate(armName: ArmName): Promise<PendingDuplicateResult> {
+// No worker runs while the duplicate is enqueued, so the first job is still pending in pg-boss when
+// the second enqueue, in a transaction of its own, reaches it.
+export async function runPendingDuplicate(): Promise<PendingDuplicateResult> {
   const queue = "pending-duplicate"
   const key = "pending-duplicate"
-  const arm = createArm(armName)
+  const arm = createPgBossArm()
   let runs = 0
 
   await arm.start()
 
   try {
     await enqueueOne(arm, queue, { copy: 1 }, { key })
-    await waitUntilPublished(arm, queue, 1)
+    await waitUntilQueued(arm, queue, 1)
     await enqueueOne(arm, queue, { copy: 2 }, { key })
-    await waitUntilPublished(arm, queue, 1)
+    await waitUntilQueued(arm, queue, 1)
 
     const countsWhilePending = await arm.countJobs(queue)
 
@@ -234,12 +227,11 @@ export async function runPendingDuplicate(armName: ArmName): Promise<PendingDupl
       },
       { concurrency: 1 }
     )
-    await waitUntil(() => runs > 0, `the pending job to run on arm ${armName}`)
+    await waitUntil(() => runs > 0, "the pending job to run")
     await delay(GRACE_MS)
 
     return {
       countsWhilePending,
-      outboxRows: await countOutboxRows(armName, queue),
       runs,
       countsAfterRun: await arm.countJobs(queue)
     }
@@ -248,9 +240,9 @@ export async function runPendingDuplicate(armName: ArmName): Promise<PendingDupl
   }
 }
 
-export async function runJobIdProbes(armName: ArmName): Promise<Record<JobIdShape, JobIdProbe>> {
+export async function runJobIdProbes(): Promise<Record<JobIdShape, JobIdProbe>> {
   const queue = "job-id-shapes"
-  const arm = createArm(armName)
+  const arm = createPgBossArm()
   const probes: Partial<Record<JobIdShape, JobIdProbe>> = {}
 
   await arm.start()
@@ -267,15 +259,15 @@ export async function runJobIdProbes(armName: ArmName): Promise<Record<JobIdShap
 }
 
 // One job completes and one fails on a queue configured with production's retention, which is then
-// read back from what the back end stored for those two jobs. A second queue caps completed jobs at
-// two and runs four, to show whether the cap is enforced rather than only stored.
-export async function runRetention(armName: ArmName): Promise<RetentionResult> {
+// read back from what pg-boss stored for those two jobs. A second queue caps completed jobs at two
+// and runs four, to show whether the cap is enforced rather than only stored.
+export async function runRetention(): Promise<RetentionResult> {
   const queue = "retention"
   const cappedQueue = "retention-cap"
   const cappedCount = 2
   const cappedRuns = 4
-  const backoffBaseMs = BACKOFF_BASE_MS[armName]
-  const arm = createArm(armName)
+  const backoffBaseMs = BACKOFF_BASE_MS
+  const arm = createPgBossArm()
   const completedIds: string[] = []
   const failedIds: string[] = []
   let cappedCompletions = 0
@@ -324,7 +316,7 @@ export async function runRetention(armName: ArmName): Promise<RetentionResult> {
 
     await waitUntil(
       () => completedIds.length > 0 && failedIds.length > 0 && cappedCompletions === cappedRuns,
-      `the retention jobs to finish on arm ${armName}`
+      "the retention jobs to finish"
     )
 
     const [completed] = completedIds
@@ -332,14 +324,14 @@ export async function runRetention(armName: ArmName): Promise<RetentionResult> {
 
     if (!completed || !failed) throw new Error("The retention jobs did not finish")
 
-    // A failure is signalled before the back end has stored it, and pg-boss makes its dead letter
-    // copy in that same write, so the reading is retried until the failed job's record is there.
+    // A failure is signalled before pg-boss has stored it, and pg-boss makes its dead letter copy in
+    // that same write, so the reading is retried until the failed job's record is there.
     const reading = await vi.waitFor(
       async () => {
         const read = await arm.readRetention(queue, { completed, failed })
 
         if (read.failedRecord === "deadLetterCopy" && read.failedAgeSeconds === null) {
-          throw new Error(`The dead letter copy is not stored yet on arm ${armName}`)
+          throw new Error("The dead letter copy is not stored yet")
         }
 
         return read
@@ -362,11 +354,11 @@ export async function runRetention(armName: ArmName): Promise<RetentionResult> {
 
 // As `processJob` in `lib/jobs/worker.ts`: one queue, a handler per job name, and a name with none
 // throws. The unknown job is given one attempt so its failure is final at once.
-export async function runUnhandledName(armName: ArmName): Promise<UnhandledNameResult> {
+export async function runUnhandledName(): Promise<UnhandledNameResult> {
   const queue = "dispatch"
-  const backoffBaseMs = BACKOFF_BASE_MS[armName]
+  const backoffBaseMs = BACKOFF_BASE_MS
   const handlers: Record<string, () => Promise<void>> = { known: async () => {} }
-  const arm = createArm(armName)
+  const arm = createPgBossArm()
   const completedNames: string[] = []
   const failures: RecordedFailure[] = []
 
@@ -404,7 +396,7 @@ export async function runUnhandledName(armName: ArmName): Promise<UnhandledNameR
       () =>
         completedNames.includes("known") &&
         (completedNames.includes("unknown") || failures.some((failure) => failure.isFinal)),
-      `the dispatched jobs to finish on arm ${armName}`
+      "the dispatched jobs to finish"
     )
     await delay(GRACE_MS)
 
@@ -438,12 +430,14 @@ export async function runUnservedQueue(waitMs: number): Promise<UnservedQueuePro
 // stats, as the app container answering `/api/metrics` does. The queue is driven into every
 // counted state: two sweeps complete, a sweep fails for good, a job waits out a minute's retry, a
 // job holds the only worker slot and three wait behind it.
-export async function runMetrics(armName: ArmName): Promise<MetricsResult> {
+export async function runMetrics(): Promise<MetricsResult> {
   const queue = "metrics"
-  const worker = createArm(armName)
-  const reader = createReaderArm(armName)
-  const workerStats = createScheduledJobStatsStore(armName)
-  const readerStats = createScheduledJobStatsStore(armName)
+  const worker = createPgBossArm()
+  // Refreshes pg-boss's cached counts every second: with the default minute, a count read after a
+  // change was measured 59 s behind it.
+  const reader = createPgBossArm({ statsIntervalSeconds: 1 })
+  const workerStats = createScheduledJobStatsStore()
+  const readerStats = createScheduledJobStatsStore()
   const statsWrites: Promise<void>[] = []
   const completed: string[] = []
   const failures: RecordedFailure[] = []
@@ -463,7 +457,7 @@ export async function runMetrics(armName: ArmName): Promise<MetricsResult> {
   await reader.start()
 
   try {
-    await worker.configureQueue(queue, defaultPolicy(BACKOFF_BASE_MS[armName]))
+    await worker.configureQueue(queue, defaultPolicy(BACKOFF_BASE_MS))
     await worker.work(
       queue,
       async (job) => {
@@ -494,7 +488,7 @@ export async function runMetrics(armName: ArmName): Promise<MetricsResult> {
       worker,
       queue,
       { fails: true },
-      { name: SCHEDULED_JOB_NAME, retry: { attempts: 1, backoffMs: BACKOFF_BASE_MS[armName] } }
+      { name: SCHEDULED_JOB_NAME, retry: { attempts: 1, backoffMs: BACKOFF_BASE_MS } }
     )
     await enqueueOne(
       worker,
@@ -507,17 +501,17 @@ export async function runMetrics(armName: ArmName): Promise<MetricsResult> {
         completed.length === 2 &&
         failures.some((failure) => failure.isFinal) &&
         failures.some((failure) => failure.name === "retry-later"),
-      `the finished jobs on arm ${armName}`
+      "the finished jobs"
     )
 
     await enqueueOne(worker, queue, {}, { name: "hold" })
-    await waitUntil(() => isHoldStarted, `the held job to start on arm ${armName}`)
+    await waitUntil(() => isHoldStarted, "the held job to start")
 
     for (let index = 0; index < 3; index += 1) {
       await enqueueOne(worker, queue, {}, { name: "waiting" })
     }
 
-    await waitUntilPublished(worker, queue, 8)
+    await waitUntilQueued(worker, queue, 8)
     await Promise.all(statsWrites)
 
     const stateCounts = await reader.readStateCounts(queue)
@@ -525,7 +519,7 @@ export async function runMetrics(armName: ArmName): Promise<MetricsResult> {
     const readAtSeconds = Math.floor(Date.now() / 1000)
 
     releaseHold()
-    await waitUntil(() => completed.length === 6, `the held and waiting jobs on arm ${armName}`)
+    await waitUntil(() => completed.length === 6, "the held and waiting jobs")
 
     const drainedAt = performance.now()
     const rereadCounts = await reader.readStateCounts(queue)
@@ -535,7 +529,7 @@ export async function runMetrics(armName: ArmName): Promise<MetricsResult> {
         const { counts } = await reader.readStateCounts(queue)
 
         if (counts.waiting > 0 || counts.active > 0) {
-          throw new Error(`The reader still counts the drained jobs on arm ${armName}`)
+          throw new Error("The reader still counts the drained jobs")
         }
       },
       { timeout: SETTLE_TIMEOUT_MS, interval: WAIT_INTERVAL_MS }
@@ -563,15 +557,6 @@ function defaultPolicy(backoffBaseMs: number): QueuePolicy {
     retry: { attempts: DEFAULT_ATTEMPTS, backoffMs: backoffBaseMs },
     retention: PRODUCTION_RETENTION
   }
-}
-
-// On arms A and B the reader neither runs the relay nor clears the queues it opens, which would
-// wipe the jobs the worker instance published. On arm C it refreshes pg-boss's cached counts every
-// second: with the default minute, a count read after a change was measured 59 s behind it.
-function createReaderArm(armName: ArmName): QueueArm {
-  return armName === "C"
-    ? createPgBossArm({ statsIntervalSeconds: 1 })
-    : createBullmqArm(armName, { startsRelay: false, clearsQueues: false })
 }
 
 function createRetriedJob(): RetriedJob {
@@ -603,17 +588,14 @@ async function enqueueOne(
   await database.transaction((transaction) => arm.enqueue(transaction, queue, data, options))
 }
 
-// On arms A and B a job reaches the back end only once the relay has published its outbox row.
-async function waitUntilPublished(arm: QueueArm, queue: string, jobs: number): Promise<void> {
+async function waitUntilQueued(arm: QueueArm, queue: string, jobs: number): Promise<void> {
   await vi.waitFor(
     async () => {
       const counts = await arm.countJobs(queue)
-      const outboxRows = await countOutboxRows(arm.name, queue)
 
-      if (counts.total < jobs || outboxRows.unpublished > 0) {
-        throw new Error(`${queue} does not hold ${jobs} job(s) yet on arm ${arm.name}`)
-      }
+      if (counts.total < jobs) throw new Error(`${queue} does not hold ${jobs} job(s) yet`)
     },
+
     { timeout: SETTLE_TIMEOUT_MS, interval: WAIT_INTERVAL_MS }
   )
 }

@@ -6,17 +6,13 @@ import { dirname, join } from "node:path"
 
 import { sql } from "drizzle-orm"
 
-import IORedis from "ioredis"
-
 import { database } from "@/tests/integration/database"
 
-import { requireEnvironmentVariable } from "./queueArm"
+const REPORTED_PACKAGES = ["pg-boss", "pg", "postgres", "drizzle-orm"]
 
-const REPORTED_PACKAGES = ["bullmq", "pg-boss", "pg", "postgres", "drizzle-orm", "ioredis"]
-
-// The test stack's containers, found by the port docker-compose.test.yml publishes rather than by
-// name, so a renamed Compose project still reports the containers the suite talks to.
-const TEST_STACK_PORTS = { postgres: 5433, redis: 6380 }
+// The test stack's database container, found by the port docker-compose.test.yml publishes rather
+// than by name, so a renamed Compose project still reports the container the suite talks to.
+const TEST_STACK_POSTGRES_PORT = 5433
 
 const BYTES_PER_GIB = 1024 ** 3
 
@@ -62,13 +58,12 @@ export function formatTable(title: string, header: string[], rows: string[][]): 
   ].join("\n")
 }
 
-// Read once per load file and printed with its numbers: the host, the Docker engine and the virtual
+// Read once per timed file and printed with its numbers: the host, the Docker engine and the virtual
 // machine it runs in (Docker Desktop's limits, not the host's, bound the database), the test stack's
-// images and servers, and the library versions resolved from `apps/web`.
+// database image and server, and the library versions resolved from `apps/web`.
 export async function readHostReport(): Promise<ReportRow[]> {
   const [cpu] = cpus()
   const postgresVersion = await readPostgresVersion()
-  const redisVersion = await readRedisVersion()
 
   return [
     ["CPU", `${cpu?.model ?? "unknown"}, ${availableParallelism()} logical cores`],
@@ -80,10 +75,8 @@ export async function readHostReport(): Promise<ReportRow[]> {
       runDocker(["version", "--format", "{{.Server.Version}} {{.Server.Os}}/{{.Server.Arch}}"])
     ],
     ["Docker VM", readDockerVm()],
-    ["Postgres container", describeContainer(TEST_STACK_PORTS.postgres)],
+    ["Postgres container", describeContainer(TEST_STACK_POSTGRES_PORT)],
     ["Postgres server", postgresVersion],
-    ["Redis container", describeContainer(TEST_STACK_PORTS.redis)],
-    ["Redis server", redisVersion],
     ...REPORTED_PACKAGES.map((name): ReportRow => [name, readPackageVersion(name)])
   ]
 }
@@ -100,20 +93,6 @@ async function readPostgresVersion(): Promise<string> {
   const [row] = await database.execute<{ server_version: string }>(sql`SHOW server_version`)
 
   return row?.server_version ?? "unknown"
-}
-
-async function readRedisVersion(): Promise<string> {
-  const redis = new IORedis(requireEnvironmentVariable("REDIS_URL"), { lazyConnect: true })
-
-  try {
-    await redis.connect()
-
-    const info = await redis.info("server")
-
-    return /^redis_version:(.+)$/m.exec(info)?.[1]?.trim() ?? "unknown"
-  } finally {
-    redis.disconnect()
-  }
 }
 
 function readDockerVm(): string {

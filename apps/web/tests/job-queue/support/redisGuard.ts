@@ -3,13 +3,13 @@ import { createRequire } from "node:module"
 import { Socket } from "node:net"
 
 // Set to a file path, a support process (`crashWorker.ts`, `connectionWorker.ts`,
-// `rateLimitWorker.ts`) installs the guard as well and appends each trip to that file, one JSON
-// object a line: an in-process guard does not reach a child, and a child killed with SIGKILL reports
-// nothing on its way out.
+// `rateLimitWorker.ts`, `redisClientWorker.ts`) installs the guard as well and appends each trip to
+// that file, one JSON object a line: an in-process guard does not reach a child, and a child killed
+// with SIGKILL reports nothing on its way out.
 export const REDIS_GUARD_LOG_VARIABLE = "QUEUE_SPIKE_REDIS_GUARD_LOG"
 
 // The development stack's Redis and the test stack's.
-const REDIS_PORTS = new Set([6379, 6380])
+export const REDIS_PORTS: readonly number[] = [6379, 6380]
 
 export type RedisGuardTrip = {
   mechanism: "construct" | "clusterConnect" | "socket"
@@ -17,7 +17,7 @@ export type RedisGuardTrip = {
 }
 
 export type RedisGuard = {
-  ioredisPaths: string[]
+  ioredisPath: string
   trips(): RedisGuardTrip[]
   uninstall(): void
 }
@@ -26,17 +26,17 @@ export class RedisRefusedError extends Error {}
 
 type Method = (this: unknown, ...args: unknown[]) => unknown
 
-// `vi.mock` cannot reach the `ioredis` BullMQ imports, since Vitest leaves node_modules to Node, so
-// the guard patches the module instance itself, every copy the suite can resolve: the one this
-// package resolves and the one BullMQ's package resolves. Construction is refused at
+// `vi.mock` cannot reach a module Vitest leaves to Node, nor a support process that runs outside
+// Vitest, so the guard patches the `ioredis` module instance `apps/web` resolves, the one every
+// importer of `ioredis` here shares (pg-boss has no Redis dependency). Construction is refused at
 // `parseOptions`, the first call `Redis`'s constructor makes, so a lazily connecting client is
 // refused too; a `Cluster` creates its node clients through that same constructor when it
 // connects. Any other Redis client is caught at the socket: a connection to a Redis port is refused
 // whatever library opens it.
 export function installRedisGuard(tripLogPath?: string): RedisGuard {
   const trips: RedisGuardTrip[] = []
-  const ioredisPaths = resolveIoredisPaths()
   const requireHere = createRequire(import.meta.url)
+  const ioredisPath = requireHere.resolve("ioredis")
 
   function refuse(mechanism: RedisGuardTrip["mechanism"], detail: string): never {
     const trip = { mechanism, detail }
@@ -50,16 +50,13 @@ export function installRedisGuard(tripLogPath?: string): RedisGuard {
     throw new RedisRefusedError(`Redis is refused in this process (${mechanism}: ${detail})`)
   }
 
-  const restores = ioredisPaths.flatMap((path) => {
-    const { redisPrototype, clusterPrototype } = toIoredisPrototypes(requireHere(path), path)
-
-    return [
-      replaceMethod(redisPrototype, "parseOptions", () => () => refuse("construct", path)),
-      replaceMethod(clusterPrototype, "connect", () => () => refuse("clusterConnect", path))
-    ]
-  })
-
-  restores.push(
+  const { redisPrototype, clusterPrototype } = toIoredisPrototypes(
+    requireHere(ioredisPath),
+    ioredisPath
+  )
+  const restores = [
+    replaceMethod(redisPrototype, "parseOptions", () => () => refuse("construct", ioredisPath)),
+    replaceMethod(clusterPrototype, "connect", () => () => refuse("clusterConnect", ioredisPath)),
     replaceMethod(
       Socket.prototype,
       "connect",
@@ -67,15 +64,15 @@ export function installRedisGuard(tripLogPath?: string): RedisGuard {
         function guardedConnect(this: unknown, ...args: unknown[]) {
           const port = toPort(args)
 
-          if (port !== null && REDIS_PORTS.has(port)) refuse("socket", `port ${port}`)
+          if (port !== null && REDIS_PORTS.includes(port)) refuse("socket", `port ${port}`)
 
           return Reflect.apply(original, this, args)
         }
     )
-  )
+  ]
 
   return {
-    ioredisPaths,
+    ioredisPath,
     trips: () => [...trips],
     uninstall() {
       for (const restore of restores.toReversed()) restore()
@@ -87,13 +84,6 @@ export function installRedisGuardFromEnvironment(): void {
   const tripLogPath = process.env[REDIS_GUARD_LOG_VARIABLE]
 
   if (tripLogPath) installRedisGuard(tripLogPath)
-}
-
-export function resolveIoredisPaths(): string[] {
-  const requireHere = createRequire(import.meta.url)
-  const requireFromBullmq = createRequire(requireHere.resolve("bullmq/package.json"))
-
-  return [...new Set([requireHere.resolve("ioredis"), requireFromBullmq.resolve("ioredis")])]
 }
 
 function toIoredisPrototypes(

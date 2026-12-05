@@ -4,27 +4,22 @@ import { type database } from "@/tests/integration/database"
 
 import { type JobData } from "./spikeSchemas"
 
-export type ArmName = "A" | "B" | "C"
-
 export type BusinessTransaction = Parameters<Parameters<typeof database.transaction>[0]>[0]
 
 // `name` is the job's own name, which is the queue's unless the job was enqueued with another one:
-// one queue serving several job names is how `lib/jobs/worker.ts` dispatches. `occurrenceAt` is set
-// on a job a schedule created when the back end records the occurrence it was created for, and
-// `createdAt` when the back end records when the job was created; both in epoch milliseconds.
-export type SpikeJob = {
+// one queue serving several job names is how `lib/jobs/worker.ts` dispatches. `createdAt` is when
+// pg-boss created the job, in epoch milliseconds.
+export type QueueJob = {
   id: string
   queue: string
   name: string
   data: JobData
-  occurrenceAt?: number
   createdAt?: number
 }
 
-export type JobHandler = (job: SpikeJob) => Promise<void>
+export type JobHandler = (job: QueueJob) => Promise<void>
 
-// Exponential: retry n waits at least `backoffMs * 2^(n-1)`, as BullMQ's exponential backoff does
-// and as the floor of pg-boss's jittered one is.
+// Exponential: retry n waits at least `backoffMs * 2^(n-1)`, the floor of pg-boss's jittered backoff.
 export type RetryPolicy = {
   attempts: number
   backoffMs: number
@@ -42,22 +37,21 @@ export type QueuePolicy = {
 }
 
 export type FailedAttempt = {
-  job: SpikeJob
+  job: QueueJob
   attempt: number
   attempts: number
   isFinal: boolean
   error: unknown
 }
 
-// `groupConcurrency` caps how many jobs of one group run at once across every instance, on the
-// arms whose back end can enforce it; an arm that cannot accepts the option and ignores it.
+// `groupConcurrency` caps how many jobs of one group run at once across every instance.
 // `onFailedAttempt` is called for every attempt that fails, retries included, and `onExhausted`
 // once for a job whose final attempt failed, as `lib/jobs/worker.ts` does with BullMQ's `failed`
 // event.
 export type WorkOptions = {
   concurrency: number
   groupConcurrency?: number
-  onCompleted?: (job: SpikeJob) => void
+  onCompleted?: (job: QueueJob) => void
   onFailedAttempt?: (failure: FailedAttempt) => void
   onExhausted?: JobHandler
 }
@@ -74,8 +68,8 @@ export type JobCounts = {
   total: number
 }
 
-// The states `/api/metrics` reports (`QUEUE_COUNT_STATES` in `lib/jobs/stats.ts`), mapped from each
-// back end's own; `raw` is what the back end itself returned.
+// The states `/api/metrics` reports (`QUEUE_COUNT_STATES` in `lib/jobs/stats.ts`), mapped from
+// pg-boss's own; `raw` is what pg-boss itself returned.
 export type StateCounts = {
   waiting: number
   active: number
@@ -88,9 +82,9 @@ export type StateCountsReading = {
   raw: Record<string, unknown>
 }
 
-// Read back from what the back end stored for two finished jobs, never from the policy passed in.
-// `null` where the back end has no such setting. `failedRecord` names what holds a failed job for
-// `failedAgeSeconds`: the failed job itself, or a copy the back end made of it.
+// Read back from what pg-boss stored for two finished jobs, never from the policy passed in. `null`
+// where pg-boss has no such setting. `failedRecord` names what holds a failed job for
+// `failedAgeSeconds`: the failed job itself, or a copy pg-boss made of it.
 export type RetentionReading = {
   completedAgeSeconds: number | null
   completedCount: number | null
@@ -109,9 +103,8 @@ export type ScheduleDefinition = {
   pattern: string
 }
 
-// What the back end stored for a schedule, with the occurrences the back end itself computes from it:
-// `count` of them, after `from` where the back end can start anywhere and from the stored next
-// occurrence where it keeps one.
+// What pg-boss stored for a schedule, with `count` of the occurrences pg-boss itself computes from
+// it after `from`.
 export type StoredSchedule = {
   key: string
   pattern: string
@@ -120,23 +113,21 @@ export type StoredSchedule = {
 }
 
 // How long a job a dead worker held stays claimed before another instance can take it: `leaseMs` is
-// BullMQ's `lockDuration` and pg-boss's `heartbeatSeconds`, `checkIntervalMs` how often a live
-// instance looks for a lapsed one (BullMQ's `stalledInterval`, pg-boss's `monitorIntervalSeconds`
-// and `superviseIntervalSeconds`).
+// pg-boss's `heartbeatSeconds`, `checkIntervalMs` how often a live instance looks for a lapsed one
+// (`monitorIntervalSeconds` and `superviseIntervalSeconds`).
 export type LeaseSettings = {
   leaseMs: number
   checkIntervalMs: number
 }
 
-// One arm instance owns its own connections, so two instances of one arm stand for two worker
-// processes. `enqueue` runs inside the caller's business transaction and must leave nothing behind
-// when that transaction rolls back; two enqueues with one `key` must collapse into one job.
-// `configureQueue` sets a queue's retries and retention and must run before the queue is first
-// used; a queue never configured keeps the back end's defaults. `countJobs` counts every job the
-// back end holds for the queue, whatever its state. `probeJobId` adds a job with that exact id
-// straight to the back end, bypassing any outbox, and reports whether the back end took it.
+// One instance owns its own connections, so two instances stand for two worker processes.
+// `enqueue` runs inside the caller's business transaction and must leave nothing behind when that
+// transaction rolls back; two enqueues with one `key` must collapse into one job. `configureQueue`
+// sets a queue's retries and retention and must run before the queue is first used; a queue never
+// configured keeps pg-boss's defaults. `countJobs` counts every job pg-boss holds for the queue,
+// whatever its state. `probeJobId` sends a job with that exact id and reports whether pg-boss took
+// it.
 export type QueueArm = {
-  name: ArmName
   start(): Promise<void>
   configureQueue(queue: string, policy: QueuePolicy): Promise<void>
   enqueue(
@@ -162,9 +153,8 @@ export type QueueArm = {
   stop(): Promise<void>
 }
 
-// A name-based UUID (version 8 over SHA-256), so one key gives one job id every arm accepts: pg-boss
-// takes only a UUID, and BullMQ refuses an id with a colon or made only of digits, which a UUID never
-// is.
+// A name-based UUID (version 8 over SHA-256), so one key always gives one job id: pg-boss takes only
+// a UUID as a job id.
 export function toKeyedJobId(key: string): string {
   const hex = createHash("sha256").update(key).digest("hex")
   const variant = ((Number.parseInt(hex.charAt(16), 16) & 0x3) | 0x8).toString(16)
@@ -186,8 +176,8 @@ export function requireEnvironmentVariable(name: string): string {
   return value
 }
 
-export function failOnRecordedErrors(arm: ArmName, errors: unknown[]): void {
+export function failOnRecordedErrors(errors: unknown[]): void {
   if (errors.length > 0) {
-    throw new AggregateError(errors, `Arm ${arm} reported ${errors.length} background error(s)`)
+    throw new AggregateError(errors, `pg-boss reported ${errors.length} background error(s)`)
   }
 }

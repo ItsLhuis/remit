@@ -181,6 +181,19 @@ whether tonight is a backup night is decided from `settings.backup_cadence` in
 and report exports run in the worker. A document with no template of its type renders from the
 built-in layout (`apps/web/features/invoices/pdfRenderJob.ts`).
 
+The suite in `apps/web/tests/job-queue/` guards the queue Remit plans to move to, pg-boss 12.40.1,
+pinned exactly as a `devDependency` of `apps/web` until the `job-queues` change adopts it: a job
+enqueued inside a Drizzle transaction over postgres.js commits or rolls back with it, a group's
+concurrency is capped across worker instances, retries and the exhausted handler, job ids and
+retention, the production schedules and their registration, a job held by a killed worker
+redelivered, graceful shutdown, an instance running with no Redis client, and a Postgres rate
+limiter counting across processes. Every table it creates lives in throwaway `queue_spike` and
+`queue_spike_pgboss` Postgres schemas, never in `public`. The fast proofs run in
+`pnpm test:integration`; schedules, crash redelivery, the runs without Redis and the timings under
+load run only from `pnpm --filter @remit/web test:job-queue` (`apps/web/vitest.job-queue.config.ts`,
+`*.slow.ts`). A pg-boss upgrade must pass both. Each `test.fails` names its gap and turns red when
+the behaviour starts to hold, which is the cue to re-evaluate that gap.
+
 ## Data model principles
 
 - Table shapes, constraints and foreign-key actions are `apps/web/database/schema/` and

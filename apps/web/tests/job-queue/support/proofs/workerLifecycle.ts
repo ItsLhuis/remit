@@ -9,14 +9,13 @@ import { vi } from "vitest"
 
 import { database } from "@/tests/integration/database"
 
-import { createArm } from "../arms"
+import { createPgBossArm } from "../pgBossArm"
 import {
-  type ArmName,
   type JobCounts,
   type LeaseSettings,
   type QueueArm,
+  type QueueJob,
   type ScheduleDefinition,
-  type SpikeJob,
   type StoredSchedule
 } from "../queueArm"
 import { type JobData } from "../spikeSchemas"
@@ -59,13 +58,8 @@ export const LIVE_OCCURRENCES = 2
 const DUE_WINDOW_MS = 60_000
 const DUPLICATE_GRACE_MS = 2_000
 
-// Test-sized and far under the 5-minute ceiling. BullMQ's defaults are 30 s each; pg-boss refuses a
-// heartbeat under 10 s.
-export const DECLARED_LEASES: Record<ArmName, LeaseSettings> = {
-  A: { leaseMs: 5_000, checkIntervalMs: 5_000 },
-  B: { leaseMs: 5_000, checkIntervalMs: 5_000 },
-  C: { leaseMs: 10_000, checkIntervalMs: 2_000 }
-}
+// Test-sized and far under the 5-minute ceiling; pg-boss refuses a heartbeat under 10 s.
+export const DECLARED_LEASE: LeaseSettings = { leaseMs: 10_000, checkIntervalMs: 2_000 }
 
 // Round trips, a worker's fetch and pg-boss's 0.5 s polling interval, on top of what the settings
 // themselves allow.
@@ -103,15 +97,14 @@ export type ScheduleRegistrationResult = {
   registeredAt: number
 }
 
-// `occurrenceAt` is in epoch milliseconds, null when it could not be told. `recorded` when the back
-// end stored it on the job; `derived` when it is the latest occurrence at or before the job's
+// `occurrenceAt` is in epoch milliseconds, null when it could not be told. A pg-boss job does not
+// record the occurrence it was sent for, so it is the latest occurrence at or before the job's
 // creation, which pg-boss's cron pass makes unambiguous: it sends an occurrence only within 60 s of
 // it, and this pattern's occurrences are a minute apart.
 export type ScheduledRun = {
   instance: number
   jobId: string
   occurrenceAt: number | null
-  occurrenceSource: "recorded" | "derived" | null
   startedAt: number
 }
 
@@ -158,7 +151,7 @@ type CrashWorker = {
 }
 
 // As `registerRepeatableJobs` and `removeUnknownJobSchedulers` in `lib/jobs/schedules.ts`, through
-// each arm's own calls: every schedule in code is upserted, then any the queue holds that the code
+// pg-boss's own calls: every schedule in code is upserted, then any the queue holds that the code
 // no longer names is removed.
 export async function registerSchedules(
   arm: QueueArm,
@@ -177,54 +170,43 @@ export async function registerSchedules(
   }
 }
 
-// Three boots, each a fresh arm instance that registers and stops, as three worker starts would: the
+// Three boots, each a fresh instance that registers and stops, as three worker starts would: the
 // first with the retired schedule still in code, the next two without it. No instance works the
-// queue, so a pending job is the next one a scheduler has queued.
-export async function runScheduleRegistration(
-  armName: ArmName
-): Promise<ScheduleRegistrationResult> {
+// queue, so a pending job is one a cron pass has sent.
+export async function runScheduleRegistration(): Promise<ScheduleRegistrationResult> {
   const queue = "schedules"
   const parser = loadReferenceCronParser()
   const boots: BootReading[] = []
 
-  await resetQueue(armName, queue)
+  boots.push((await boot(queue, [...PRODUCTION_SCHEDULES, RETIRED_SCHEDULE])).reading)
+  boots.push((await boot(queue, PRODUCTION_SCHEDULES)).reading)
 
-  try {
-    boots.push((await boot(armName, queue, [...PRODUCTION_SCHEDULES, RETIRED_SCHEDULE])).reading)
-    boots.push((await boot(armName, queue, PRODUCTION_SCHEDULES)).reading)
+  const registeredAt = Date.now()
+  const last = await boot(queue, PRODUCTION_SCHEDULES, new Date(registeredAt))
 
-    const registeredAt = Date.now()
-    const last = await boot(armName, queue, PRODUCTION_SCHEDULES, new Date(registeredAt))
+  boots.push(last.reading)
 
-    boots.push(last.reading)
-
-    return {
-      boots,
-      schedules: last.schedules,
-      reference: Object.fromEntries(
-        PRODUCTION_SCHEDULES.map(({ key, pattern }) => [
-          key,
-          referenceOccurrences(parser, pattern, registeredAt, OCCURRENCES_COMPARED)
-        ])
-      ),
-      referenceParserVersion: parser.version,
-      registeredAt
-    }
-  } finally {
-    await resetQueue(armName, queue)
+  return {
+    boots,
+    schedules: last.schedules,
+    reference: Object.fromEntries(
+      PRODUCTION_SCHEDULES.map(({ key, pattern }) => [
+        key,
+        referenceOccurrences(parser, pattern, registeredAt, OCCURRENCES_COMPARED)
+      ])
+    ),
+    referenceParserVersion: parser.version,
+    registeredAt
   }
 }
 
 // Two instances stand for two worker processes: each registers the schedule on boot, as every worker
 // does, and both work the queue. The occurrences expected are the first ones after both have
 // registered, and the run lasts until the last of them has left pg-boss's due window.
-export async function runLiveSchedule(armName: ArmName): Promise<LiveScheduleResult> {
+export async function runLiveSchedule(): Promise<LiveScheduleResult> {
   const queue = "live-schedule"
   const parser = loadReferenceCronParser()
-  const instances = [
-    createArm(armName, { startsRelay: false }),
-    createArm(armName, { startsRelay: false, clearsQueues: false })
-  ]
+  const instances = [createPgBossArm(), createPgBossArm()]
   const runs: ScheduledRun[] = []
 
   try {
@@ -236,7 +218,12 @@ export async function runLiveSchedule(armName: ArmName): Promise<LiveScheduleRes
         async (job) => {
           const startedAt = Date.now()
 
-          runs.push({ instance: index, jobId: job.id, startedAt, ...toOccurrence(parser, job) })
+          runs.push({
+            instance: index,
+            jobId: job.id,
+            occurrenceAt: toOccurrence(parser, job),
+            startedAt
+          })
         },
         { concurrency: 1 }
       )
@@ -255,7 +242,7 @@ export async function runLiveSchedule(armName: ArmName): Promise<LiveScheduleRes
       () => {
         if (!expectedOccurrences.every((occurrence) => hasRunFor(runs, occurrence))) {
           throw new Error(
-            `The live schedule has not fired for every occurrence on arm ${armName}: expected ${JSON.stringify(expectedOccurrences)}, ran ${JSON.stringify(runs)}`
+            `The live schedule has not fired for every occurrence: expected ${JSON.stringify(expectedOccurrences)}, ran ${JSON.stringify(runs)}`
           )
         }
       },
@@ -275,13 +262,13 @@ export async function runLiveSchedule(armName: ArmName): Promise<LiveScheduleRes
 }
 
 // The worker that takes the job is a child process, so the kill is a real one: no `finally`, no
-// close, no lock released. The parent instance owns the queue and the relay and starts working the
-// queue only once the child holds the job, so the child is certain to take it. Both run with the
-// declared lease, the child's to stop renewing it and the parent's to find it lapsed.
-export async function runCrashRedelivery(armName: ArmName): Promise<CrashResult> {
+// stop, no last heartbeat. The parent instance owns the queue and starts working it only once the
+// child holds the job, so the child is certain to take it. Both run with the declared lease, the
+// child's to stop renewing it and the parent's to find it lapsed.
+export async function runCrashRedelivery(): Promise<CrashResult> {
   const queue = "crash"
-  const lease = DECLARED_LEASES[armName]
-  const survivor = createArm(armName, { lease })
+  const lease = DECLARED_LEASE
+  const survivor = createPgBossArm({ lease })
   const survivorRunJobIds: string[] = []
   let crashWorker: CrashWorker | null = null
   let redeliveredAt = 0
@@ -290,13 +277,11 @@ export async function runCrashRedelivery(armName: ArmName): Promise<CrashResult>
 
   try {
     await survivor.configureQueue(queue, {
-      retry: { attempts: DEFAULT_ATTEMPTS, backoffMs: BACKOFF_BASE_MS[armName] },
+      retry: { attempts: DEFAULT_ATTEMPTS, backoffMs: BACKOFF_BASE_MS },
       retention: PRODUCTION_RETENTION
     })
-    // Opens the queue, which on arm A clears what an earlier run left, before the child works it.
-    await survivor.countJobs(queue)
 
-    const worker = spawnCrashWorker(armName, queue, lease)
+    const worker = spawnCrashWorker(queue, lease)
 
     crashWorker = worker
     await waitForEvent(worker, (event) => event.event === "ready", "the crash worker to listen")
@@ -329,7 +314,7 @@ export async function runCrashRedelivery(armName: ArmName): Promise<CrashResult>
     await vi.waitFor(
       () => {
         if (survivorRunJobIds.length === 0) {
-          throw new Error(`The held job was not redelivered on arm ${armName}`)
+          throw new Error("The held job was not redelivered")
         }
       },
       { timeout: SETTLE_TIMEOUT_MS, interval: WAIT_INTERVAL_MS }
@@ -348,7 +333,7 @@ export async function runCrashRedelivery(armName: ArmName): Promise<CrashResult>
 
     return {
       lease,
-      boundMs: redeliveryBoundMs(armName, lease),
+      boundMs: redeliveryBoundMs(lease),
       heldJobId,
       childExit,
       isChildAlive,
@@ -366,26 +351,20 @@ export async function runCrashRedelivery(armName: ArmName): Promise<CrashResult>
   }
 }
 
-// The upper bound on kill-to-redelivery each arm's settings allow, before the pickup allowance.
-// BullMQ: the lock lapses at most `leaseMs` after the kill, and the stalled checker, which runs once
-// a check interval across the queue, takes two passes: one marks the active job as a candidate, the
-// next moves it back to waiting if its lock is gone by then. So lease plus two check intervals.
-// pg-boss: the heartbeat lapses at most `leaseMs` after the kill, the next monitor step fails the
-// attempt into a retry, and the retry waits its backoff, at most twice the base with pg-boss's
-// jitter.
-export function redeliveryBoundMs(armName: ArmName, lease: LeaseSettings): number {
-  if (armName === "C") return lease.leaseMs + lease.checkIntervalMs + 2 * BACKOFF_BASE_MS.C
-
-  return lease.leaseMs + 2 * lease.checkIntervalMs
+// The upper bound on kill-to-redelivery the settings allow, before the pickup allowance: the
+// heartbeat lapses at most `leaseMs` after the kill, the next monitor step fails the attempt into a
+// retry, and the retry waits its backoff, at most twice the base with pg-boss's jitter.
+export function redeliveryBoundMs(lease: LeaseSettings): number {
+  return lease.leaseMs + lease.checkIntervalMs + 2 * BACKOFF_BASE_MS
 }
 
 // The worker instance stops while its handler is mid-job; a second instance that owns the queue
 // reads it afterwards and then works it for a grace period, so a job given back rather than
 // completed would run again.
-export async function runGracefulShutdown(armName: ArmName): Promise<ShutdownResult> {
+export async function runGracefulShutdown(): Promise<ShutdownResult> {
   const queue = "shutdown"
-  const owner = createArm(armName)
-  const worker = createArm(armName, { startsRelay: false, clearsQueues: false })
+  const owner = createPgBossArm()
+  const worker = createPgBossArm()
   let runs = 0
   let handlerStartedAt: number | null = null
   let handlerFinishedAt = 0
@@ -397,8 +376,6 @@ export async function runGracefulShutdown(armName: ArmName): Promise<ShutdownRes
   await worker.start()
 
   try {
-    // Opens the queue, which on arm A clears what an earlier run left, before the worker works it.
-    await owner.countJobs(queue)
     await worker.work(
       queue,
       async () => {
@@ -420,7 +397,7 @@ export async function runGracefulShutdown(armName: ArmName): Promise<ShutdownRes
     await enqueueOne(owner, queue, {})
     await vi.waitFor(
       () => {
-        if (handlerStartedAt === null) throw new Error(`The job has not started on arm ${armName}`)
+        if (handlerStartedAt === null) throw new Error("The job has not started")
       },
       { timeout: SETTLE_TIMEOUT_MS, interval: WAIT_INTERVAL_MS }
     )
@@ -465,29 +442,12 @@ export function hasRunFor(runs: ScheduledRun[], occurrence: number): boolean {
   return runs.some((run) => run.occurrenceAt === occurrence)
 }
 
-// One instance that neither registers nor reads: on arm A its opening and closing the queue
-// obliterates what an earlier run left in Redis, schedulers included. Arms B and C keep their
-// queues in schemas the suite drops.
-async function resetQueue(armName: ArmName, queue: string): Promise<void> {
-  const arm = createArm(armName, { startsRelay: false })
-
-  await arm.start()
-
-  try {
-    await arm.countJobs(queue)
-  } finally {
-    await arm.stop()
-  }
-}
-
-// Neither runs the relay nor clears the queue, so what one boot registered is there for the next.
 async function boot(
-  armName: ArmName,
   queue: string,
   schedules: readonly ScheduleDefinition[],
   readFrom: Date = new Date()
 ): Promise<{ reading: BootReading; schedules: StoredSchedule[] }> {
-  const arm = createArm(armName, { startsRelay: false, clearsQueues: false })
+  const arm = createPgBossArm()
 
   await arm.start()
 
@@ -506,13 +466,14 @@ async function boot(
   }
 }
 
-// `cron-parser` is not a dependency of this package, only of BullMQ and pg-boss, so it is loaded
-// from where BullMQ resolves it rather than added as one.
+// `cron-parser` is not a dependency of this package, only of pg-boss, so it is loaded from where
+// pg-boss resolves it rather than added as one. It is the copy pg-boss itself uses, so the
+// comparison proves the stored pattern and zone rather than a second implementation.
 function loadReferenceCronParser(): ReferenceCronParser {
   const requireFromHere = createRequire(import.meta.url)
-  const requireFromBullmq = createRequire(requireFromHere.resolve("bullmq/package.json"))
-  const parserModule: unknown = requireFromBullmq("cron-parser")
-  const parserPackage: unknown = requireFromBullmq("cron-parser/package.json")
+  const requireFromPgBoss = createRequire(requireFromHere.resolve("pg-boss"))
+  const parserModule: unknown = requireFromPgBoss("cron-parser")
+  const parserPackage: unknown = requireFromPgBoss("cron-parser/package.json")
 
   if (!isCronParserModule(parserModule) || !isVersionedPackage(parserPackage)) {
     throw new Error("cron-parser did not load as expected")
@@ -526,22 +487,15 @@ function loadReferenceCronParser(): ReferenceCronParser {
   }
 }
 
-function toOccurrence(
-  parser: ReferenceCronParser,
-  job: SpikeJob
-): Pick<ScheduledRun, "occurrenceAt" | "occurrenceSource"> {
-  if (job.occurrenceAt !== undefined) {
-    return { occurrenceAt: job.occurrenceAt, occurrenceSource: "recorded" }
-  }
-
-  if (job.createdAt === undefined) return { occurrenceAt: null, occurrenceSource: null }
+function toOccurrence(parser: ReferenceCronParser, job: QueueJob): number | null {
+  if (job.createdAt === undefined) return null
 
   const expression = parser.parse(LIVE_SCHEDULE.pattern, {
     tz: "UTC",
     currentDate: new Date(job.createdAt + 1)
   })
 
-  return { occurrenceAt: expression.prev().getTime(), occurrenceSource: "derived" }
+  return expression.prev().getTime()
 }
 
 function referenceOccurrences(
@@ -579,18 +533,10 @@ function isVersionedPackage(value: unknown): value is { version: string } {
 // Node runs the child with tsx's loader in this process tree rather than through the `tsx` command,
 // which would put a second process between the parent and the worker and leave the worker alive
 // when the kill reaches only the first. tsx resolves the `@/` alias from `apps/web/tsconfig.json`.
-function spawnCrashWorker(armName: ArmName, queue: string, lease: LeaseSettings): CrashWorker {
+function spawnCrashWorker(queue: string, lease: LeaseSettings): CrashWorker {
   const child = spawn(
     process.execPath,
-    [
-      "--import",
-      "tsx",
-      CRASH_WORKER,
-      armName,
-      queue,
-      String(lease.leaseMs),
-      String(lease.checkIntervalMs)
-    ],
+    ["--import", "tsx", CRASH_WORKER, queue, String(lease.leaseMs), String(lease.checkIntervalMs)],
     { cwd: WEB_ROOT, stdio: ["ignore", "pipe", "pipe"] }
   )
   const events: CrashWorkerEvent[] = []

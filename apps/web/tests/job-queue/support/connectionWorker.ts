@@ -2,17 +2,17 @@ import { setTimeout as delay } from "node:timers/promises"
 
 import { client, database } from "@/tests/integration/database"
 
-import { createArm, toArmName } from "./arms"
+import { createPgBossArm } from "./pgBossArm"
 import { type JobHandler, requireEnvironmentVariable } from "./queueArm"
 import { installRedisGuardFromEnvironment } from "./redisGuard"
 import { readCommands, reportEvent } from "./supportChannel"
 
 // A worker process of its own, spawned by `proofs/redisFree.ts` so the parent can count the
-// Postgres connections it holds by `application_name`. Arguments: the arm and the application name
-// for the queue library's connections. It reports `idle` once it works one queue with nothing to do,
-// and on the command `busy` works two more and fills every slot of all three with jobs that hold
-// until stdin closes, then reports `busy`.
-const [armArgument = "", queueApplicationName = ""] = process.argv.slice(2)
+// Postgres connections it holds by `application_name`. Argument: the application name for
+// pg-boss's connections. It reports `idle` once it works one queue with nothing to do, and on the
+// command `busy` works two more and fills every slot of all three with jobs that hold until stdin
+// closes, then reports `busy`.
+const [queueApplicationName = ""] = process.argv.slice(2)
 
 const QUEUES = {
   interactive: { name: "connections-interactive", concurrency: 1 },
@@ -25,15 +25,15 @@ const BUSY_TIMEOUT_MS = 30_000
 installRedisGuardFromEnvironment()
 
 // postgres.js read `PGAPPNAME` when `tests/integration/database` built the business client during
-// import, under the name the parent spawned this process with. The queue library's connections are
-// named through the connection string the arm reads next: pg-boss sets its own `application_name`
+// import, under the name the parent spawned this process with. pg-boss's connections are named
+// through the connection string the arm reads next: pg-boss sets its own `application_name`
 // (`pgboss`) over `PGAPPNAME`, and node-postgres lets a connection string's parameter win over both.
 const queueDatabaseUrl = new URL(requireEnvironmentVariable("DATABASE_URL"))
 
 queueDatabaseUrl.searchParams.set("application_name", queueApplicationName)
 process.env.DATABASE_URL = queueDatabaseUrl.toString()
 
-const arm = createArm(toArmName(armArgument))
+const arm = createPgBossArm()
 let running = 0
 let release = (): void => {}
 const released = new Promise<void>((resolve) => {

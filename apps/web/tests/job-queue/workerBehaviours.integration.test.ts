@@ -1,6 +1,5 @@
 import { afterAll, beforeAll, expect } from "vitest"
 
-import { selectArms } from "./support/arms"
 import {
   createSpikeSchemas,
   dropSpikeSchemas,
@@ -26,4 +25,4 @@ afterAll(async () => {
   expect(await listPublicTables()).toEqual(publicTablesBefore)
 })
 
-defineWorkerBehavioursSuite(selectArms(), WORKER_BEHAVIOUR_SCENARIOS)
+defineWorkerBehavioursSuite(WORKER_BEHAVIOUR_SCENARIOS)

@@ -5,10 +5,8 @@ import { vi } from "vitest"
 
 import { database } from "@/tests/integration/database"
 
-import { createArm } from "../arms"
-import { createBullmqArm } from "../bullmqArm"
+import { createPgBossArm } from "../pgBossArm"
 import {
-  type ArmName,
   type BusinessTransaction,
   type JobCounts,
   type JobHandler,
@@ -86,17 +84,14 @@ type BulkKind = keyof typeof ENTITY_GROUPS
 
 type RunState = ReturnType<typeof createRunState>
 
-// Two arm instances stand for two worker processes, each working the three queues. On arms A and B
-// only the first runs the outbox relay: the arm obliterates a Redis queue the first time it opens it
-// to publish, so a second publishing instance would wipe the jobs the first had already published.
-// Entity 1's jobs are all committed before entity 2's, so a back end that runs a queue in order
-// starts entity 2 only once entity 1 has nothing left pending. Interactive jobs arrive on their own
-// queue until the sweep is enqueued (`sweepAtEntityOnePending`).
+// Two pg-boss instances stand for two worker processes, each working the three queues. Entity 1's
+// jobs are all committed before entity 2's, so a queue run in order would start entity 2 only once
+// entity 1 has nothing left pending. Interactive jobs arrive on their own queue until the sweep is
+// enqueued (`sweepAtEntityOnePending`).
 export async function runGroupFairness(
-  armName: ArmName,
   options: GroupFairnessOptions
 ): Promise<GroupFairnessResult> {
-  const instances = createWorkerInstances(armName)
+  const instances = [createPgBossArm(), createPgBossArm()]
   const run = createRunState(options)
   const settleTimeoutMs = options.settleTimeoutMs ?? DEFAULT_SETTLE_TIMEOUT_MS
   const background: Promise<void>[] = []
@@ -178,7 +173,7 @@ export async function runGroupFairness(
         }
 
         if (QUEUES.some((queue) => (settled[queue]?.completed ?? 0) < run.committedTo(queue))) {
-          throw new Error(`The jobs have not all completed on arm ${armName}`)
+          throw new Error("The jobs have not all completed")
         }
 
         return settled
@@ -192,15 +187,6 @@ export async function runGroupFairness(
 
     await stopAll(instances)
   }
-}
-
-function createWorkerInstances(armName: ArmName): QueueArm[] {
-  if (armName === "C") return [createArm("C"), createArm("C")]
-
-  return [
-    createBullmqArm(armName),
-    createBullmqArm(armName, { startsRelay: false, clearsQueues: false })
-  ]
 }
 
 function createRunState(options: GroupFairnessOptions) {
@@ -357,7 +343,7 @@ async function enqueueBulk(
     for (const key of keys) run.markEnqueued(key)
 
     await database.transaction(async (transaction) => {
-      await writeBusinessRow(transaction, arm, kind)
+      await writeBusinessRow(transaction, kind)
 
       for (const key of keys) {
         await arm.enqueue(transaction, BULK_QUEUE, { key, kind }, { group })
@@ -376,18 +362,14 @@ async function enqueueOne(
 ): Promise<void> {
   run.markEnqueued(key)
   await database.transaction(async (transaction) => {
-    await writeBusinessRow(transaction, arm, kind)
+    await writeBusinessRow(transaction, kind)
     await arm.enqueue(transaction, queue, { key, kind })
   })
   run.markCommitted(kind, 1)
 }
 
-async function writeBusinessRow(
-  transaction: BusinessTransaction,
-  arm: QueueArm,
-  kind: JobKind
-): Promise<void> {
-  await transaction.insert(businessRows).values({ label: `group fairness ${arm.name} ${kind}` })
+async function writeBusinessRow(transaction: BusinessTransaction, kind: JobKind): Promise<void> {
+  await transaction.insert(businessRows).values({ label: `group fairness ${kind}` })
 }
 
 function readJobData(data: Record<string, unknown>): { key: string; kind: JobKind } {

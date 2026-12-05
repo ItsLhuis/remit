@@ -10,8 +10,8 @@ import {
   type LeaseSettings,
   type QueueArm,
   type RetryPolicy,
+  type QueueJob,
   requireEnvironmentVariable,
-  type SpikeJob,
   toKeyedJobId
 } from "./queueArm"
 import { type JobData, QUEUE_SPIKE_PGBOSS_SCHEMA } from "./spikeSchemas"
@@ -44,9 +44,9 @@ export type PgBossArmOptions = {
   lease?: LeaseSettings
 }
 
-// `publishOutboxRow` is the publish step of a relay feeding pg-boss from the outbox, as arms A and B
-// are fed, outside any business transaction. The outbox id is a UUID, so it serves as the job id,
-// and a second publish of one row collapses on the job table's (name, id) key as a keyed send does.
+// `publishOutboxRow` is the publish step of a relay feeding pg-boss from the outbox, outside any
+// business transaction. The outbox id is a UUID, so it serves as the job id, and a second publish of
+// one row collapses on the job table's (name, id) key as a keyed send does.
 export type PgBossArm = QueueArm & {
   probeUnservedQueue(queue: string, waitMs: number): Promise<UnservedQueueProbe>
   publishOutboxRow: PublishOutboxRow
@@ -96,7 +96,6 @@ export function createPgBossArm({ statsIntervalSeconds, lease }: PgBossArmOption
   }
 
   return {
-    name: "C",
     async start() {
       await boss.start()
     },
@@ -142,16 +141,8 @@ export function createPgBossArm({ statsIntervalSeconds, lease }: PgBossArmOption
       await boss.send(queue, payload, { ...retry, db: fromDrizzle(transaction, sql), id, group })
     },
     async publishOutboxRow(row) {
-      const payload =
-        row.jobName === null ? row.data : { ...row.data, [JOB_NAME_FIELD]: row.jobName }
-      const retry =
-        row.attempts === null
-          ? {}
-          : toRetryOptions({ attempts: row.attempts, backoffMs: row.backoffMs ?? 0 })
-      const group = row.groupId === null ? undefined : { id: row.groupId }
-
       await ensureQueue(row.queue)
-      await boss.send(row.queue, payload, { ...retry, id: row.jobId ?? row.id, group })
+      await boss.send(row.queue, row.data, { id: row.id })
     },
     // `groupConcurrency`, unlike `localGroupConcurrency`, counts a group's active jobs in the
     // database, so the cap holds across every instance rather than within one process.
@@ -180,13 +171,13 @@ export function createPgBossArm({ statsIntervalSeconds, lease }: PgBossArmOption
         },
         async (jobs: JobWithMetadata<JobData>[]) => {
           for (const job of jobs) {
-            const spikeJob = toSpikeJob(queue, job.id, job.data, job.createdOn)
+            const queueJob = toQueueJob(queue, job.id, job.data, job.createdOn)
 
             try {
-              await handler(spikeJob)
+              await handler(queueJob)
             } catch (error) {
               options.onFailedAttempt?.({
-                job: spikeJob,
+                job: queueJob,
                 attempt: job.retryCount + 1,
                 attempts: job.retryLimit + 1,
                 isFinal: job.retryCount >= job.retryLimit,
@@ -196,7 +187,7 @@ export function createPgBossArm({ statsIntervalSeconds, lease }: PgBossArmOption
               throw error
             }
 
-            options.onCompleted?.(spikeJob)
+            options.onCompleted?.(queueJob)
           }
         }
       )
@@ -214,7 +205,7 @@ export function createPgBossArm({ statsIntervalSeconds, lease }: PgBossArmOption
         { ...pollingOptions, includeMetadata: true },
         async (jobs: JobWithMetadata<JobData>[]) => {
           for (const job of jobs) {
-            await onExhausted(toSpikeJob(queue, job.sourceId ?? job.id, job.data))
+            await onExhausted(toQueueJob(queue, job.sourceId ?? job.id, job.data))
           }
         }
       )
@@ -338,7 +329,7 @@ export function createPgBossArm({ statsIntervalSeconds, lease }: PgBossArmOption
     },
     async stop() {
       await boss.stop({ graceful: true })
-      failOnRecordedErrors("C", errors)
+      failOnRecordedErrors(errors)
     }
   }
 }
@@ -355,7 +346,7 @@ function toRetryOptions({ attempts, backoffMs }: RetryPolicy): SendOptions {
 
 // A job the cron pass sends does not record the occurrence it is for: the pass deduplicates on the
 // schedule row's cursor, and the job carries the schedule's data and its creation time alone.
-function toSpikeJob(queue: string, id: string, payload: JobData, createdOn?: Date): SpikeJob {
+function toQueueJob(queue: string, id: string, payload: JobData, createdOn?: Date): QueueJob {
   const { [JOB_NAME_FIELD]: name, ...data } = payload
 
   return {

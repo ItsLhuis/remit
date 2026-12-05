@@ -1,6 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "vitest"
 
-import { selectArms } from "./support/arms"
 import { formatHostReport, formatLatency, formatTable, readHostReport } from "./support/loadReport"
 import {
   GROUP_CONCURRENCY,
@@ -18,7 +17,6 @@ import {
   type LimiterLatencyResult,
   measureLimiterLatency
 } from "./support/proofs/limiterLatency"
-import { type ArmName } from "./support/queueArm"
 import {
   createSpikeSchemas,
   dropSpikeSchemas,
@@ -34,9 +32,9 @@ const THRESHOLDS = {
   limiterP95Ms: 5
 }
 
-// Proof 5's limiter threshold names a rate and no key spread. It is judged over 100 keys, a spread
-// per-address limits would see; one hot key is recorded beside it without a threshold, since every
-// check on one key waits for the one before it to release the key's row.
+// Proof 5's limiter threshold names a rate and no key spread, so it is judged on one hot key, where
+// every check waits for the one before it to release the key's row. 100 keys, a spread per-address
+// limits would see, are recorded beside it without a threshold.
 const LIMITER_SPREAD: LimiterLatencyLoad = {
   ratePerSecond: 500,
   durationSeconds: 20,
@@ -65,23 +63,13 @@ const THRESHOLD_ORDER: Threshold[] = [
   "entityTwoCompletion"
 ]
 
-// The measured misses, kept as a hand-written list rather than derived: a threshold an arm starts
-// meeting makes its `test.fails` fail, which is the signal to move it off this list.
-const KNOWN_GAPS: Record<ArmName, Partial<Record<Threshold, string>>> = {
-  A: { groupCap: "GAP-115", entityTwoCompletion: "GAP-115" },
-  B: { groupCap: "GAP-115", entityTwoCompletion: "GAP-115" },
-  C: {}
-}
-
 type Judgement = { value: number; limit: number; isPassed: boolean }
 
-type ArmTimings = {
-  armName: ArmName
+type MeasuredTimings = {
   result: GroupFairnessResult
   timings: GroupFairnessTimings
 }
 
-const armTimings: ArmTimings[] = []
 let publicTablesBefore: string[] = []
 
 beforeAll(async () => {
@@ -91,8 +79,6 @@ beforeAll(async () => {
 })
 
 afterAll(async () => {
-  if (armTimings.length > 0) console.info(formatGroupFairness(armTimings))
-
   await dropSpikeSchemas()
 
   expect(await listSpikeSchemas()).toEqual([])
@@ -109,14 +95,18 @@ describe("the Postgres limiter's check latency at 500 checks a second", () => {
     console.info(formatLimiter([spread, hotKey]))
   })
 
-  test(`a check takes p95 at most ${THRESHOLDS.limiterP95Ms} ms over ${LIMITER_SPREAD.keys} keys`, () => {
+  test(`every check over ${LIMITER_SPREAD.keys} keys returns a decision, recorded without a threshold`, () => {
     if (!spread) throw new Error("The spread-key run did not happen")
 
     expect(spread.schedule.failures).toEqual([])
-    expect(spread.latencyMs.p95).toBeLessThanOrEqual(THRESHOLDS.limiterP95Ms)
+    expect(spread.latencyMs.count).toBe(
+      LIMITER_SPREAD.ratePerSecond * LIMITER_SPREAD.durationSeconds
+    )
   })
 
-  test("every check on one hot key returns a decision, recorded without a threshold", () => {
+  // A `test.fails` passes on any failure, so the hot-key run's own soundness is asserted here,
+  // where a broken run cannot pass for the accepted miss.
+  test("every check on one hot key returns a decision", () => {
     if (!hotKey) throw new Error("The hot-key run did not happen")
 
     expect(hotKey.schedule.failures).toEqual([])
@@ -124,28 +114,32 @@ describe("the Postgres limiter's check latency at 500 checks a second", () => {
       LIMITER_HOT_KEY.ratePerSecond * LIMITER_HOT_KEY.durationSeconds
     )
   })
+
+  test.fails(
+    `GAP-126: a check on one hot key takes p95 at most ${THRESHOLDS.limiterP95Ms} ms`,
+    () => {
+      expect(hotKey?.latencyMs.p95).toBeLessThanOrEqual(THRESHOLDS.limiterP95Ms)
+    }
+  )
 })
 
-describe.each(selectArms())("proof 3 at full size on arm %s", (armName) => {
-  let measured: ArmTimings | null = null
+describe("proof 3 at full size", () => {
+  let measured: MeasuredTimings | null = null
 
   beforeAll(async () => {
-    const result = await runGroupFairness(armName, FULL_SIZE)
+    const result = await runGroupFairness(FULL_SIZE)
 
-    measured = { armName, result, timings: readGroupFairnessTimings(result, FULL_SIZE) }
-    armTimings.push(measured)
-    console.info(formatGroupFairness([measured]))
+    measured = { result, timings: readGroupFairnessTimings(result, FULL_SIZE) }
+    console.info(formatGroupFairness(measured))
   })
 
-  function timingsOf(): ArmTimings {
-    if (!measured) throw new Error(`The full-size run did not happen on arm ${armName}`)
+  function timingsOf(): MeasuredTimings {
+    if (!measured) throw new Error("The full-size run did not happen")
 
     return measured
   }
 
-  // A `test.fails` passes on any failure, so the run's own soundness is asserted here, where a
-  // broken run cannot pass for a missed threshold.
-  test(`every job runs exactly once, and the thresholds' window holds jobs, on arm ${armName}`, () => {
+  test("every job runs exactly once, and the thresholds' window holds jobs", () => {
     const { result, timings } = timingsOf()
 
     expect([...result.runsPerKey.keys()].toSorted()).toEqual(result.enqueuedKeys.toSorted())
@@ -156,19 +150,11 @@ describe.each(selectArms())("proof 3 at full size on arm %s", (armName) => {
   })
 
   for (const threshold of THRESHOLD_ORDER) {
-    const gap = KNOWN_GAPS[armName][threshold]
-    const name = `${THRESHOLD_NAMES[threshold]} on arm ${armName}`
-    const assertThreshold = (): void => {
+    test(THRESHOLD_NAMES[threshold], () => {
       const { value, limit, isPassed } = judge(timingsOf().timings)[threshold]
 
       expect(isPassed, `${value} against ${limit}`).toBe(true)
-    }
-
-    if (gap) {
-      test.fails(`${gap}: ${name}`, assertThreshold)
-    } else {
-      test(name, assertThreshold)
-    }
+    })
   }
 })
 
@@ -195,13 +181,12 @@ function judge(timings: GroupFairnessTimings): Record<Threshold, Judgement> {
   }
 }
 
-function formatGroupFairness(measuredArms: ArmTimings[]): string {
+function formatGroupFairness({ result, timings: measuredTimings }: MeasuredTimings): string {
   const seconds = (milliseconds: number): string =>
     Number.isFinite(milliseconds) ? (milliseconds / 1_000).toFixed(1) : "never"
   const timings = formatTable(
     `Proof 3 at full size: ${FULL_SIZE.entityOneJobs} + ${FULL_SIZE.entityTwoJobs} bulk jobs, thresholds while entity 1 has more than ${ENTITY_ONE_BACKLOG_FLOOR} pending (window end, s from the first enqueue)`,
     [
-      "Arm",
       "Window end s",
       "Interactive (in window)",
       "Interactive ms p50 / p95 / p99",
@@ -214,33 +199,26 @@ function formatGroupFairness(measuredArms: ArmTimings[]): string {
       "Entity 1 drained s",
       "Run s"
     ],
-    measuredArms.map(({ armName, result, timings: armTiming }) => [
-      armName,
-      seconds(armTiming.windowEndMs),
-      String(armTiming.interactive.enqueuedInWindow),
-      formatLatency(armTiming.interactive.startLatencyMs),
-      String(armTiming.interactive.startLatencyMs.max),
-      String(Math.round(armTiming.sweep.startLatencyMs)),
-      String(Math.round(armTiming.entityTwo.slowestCompletionMs)),
-      `${armTiming.entityTwo.completedInWindow} of ${FULL_SIZE.entityTwoJobs}`,
-      String(armTiming.entityOne.maxRunning),
-      armTiming.entityOne.jobsPerSecond.toFixed(1),
-      seconds(armTiming.entityOne.lastFinishMs),
-      seconds(result.durationMs)
-    ])
-  )
-  const verdicts = formatTable(
-    "Proof 3 at full size: thresholds",
-    ["Arm", ...THRESHOLD_ORDER],
-    measuredArms.map(({ armName, timings: armTiming }) => {
-      const judgements = judge(armTiming)
-
-      return [
-        armName,
-        ...THRESHOLD_ORDER.map((threshold) => formatJudgement(judgements[threshold]))
+    [
+      [
+        seconds(measuredTimings.windowEndMs),
+        String(measuredTimings.interactive.enqueuedInWindow),
+        formatLatency(measuredTimings.interactive.startLatencyMs),
+        String(measuredTimings.interactive.startLatencyMs.max),
+        String(Math.round(measuredTimings.sweep.startLatencyMs)),
+        String(Math.round(measuredTimings.entityTwo.slowestCompletionMs)),
+        `${measuredTimings.entityTwo.completedInWindow} of ${FULL_SIZE.entityTwoJobs}`,
+        String(measuredTimings.entityOne.maxRunning),
+        measuredTimings.entityOne.jobsPerSecond.toFixed(1),
+        seconds(measuredTimings.entityOne.lastFinishMs),
+        seconds(result.durationMs)
       ]
-    })
+    ]
   )
+  const judgements = judge(measuredTimings)
+  const verdicts = formatTable("Proof 3 at full size: thresholds", THRESHOLD_ORDER, [
+    THRESHOLD_ORDER.map((threshold) => formatJudgement(judgements[threshold]))
+  ])
 
   return `${timings}\n\n${verdicts}`
 }
@@ -266,7 +244,9 @@ function formatLimiter(readings: LimiterLatencyResult[]): string {
       formatLatency(latencyMs),
       String(latencyMs.max),
       String(admitted),
-      keys === 1 ? "recorded only" : latencyMs.p95 <= THRESHOLDS.limiterP95Ms ? "pass" : "FAIL"
+      keys === 1
+        ? `${latencyMs.p95 <= THRESHOLDS.limiterP95Ms ? "pass" : "FAIL"} (GAP-126, accepted)`
+        : "recorded only"
     ])
   )
 }

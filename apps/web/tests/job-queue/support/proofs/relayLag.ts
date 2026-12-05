@@ -3,7 +3,6 @@ import { setTimeout as delay } from "node:timers/promises"
 
 import { database } from "@/tests/integration/database"
 
-import { createBullmqArm } from "../bullmqArm"
 import { type LatencySummary, summarizeLatencies } from "../loadReport"
 import {
   createOutboxRelay,
@@ -12,7 +11,7 @@ import {
   type PublishOutboxRow
 } from "../outboxRelay"
 import { createPgBossArm } from "../pgBossArm"
-import { type ArmName, type BusinessTransaction, type QueueArm } from "../queueArm"
+import { type BusinessTransaction, type QueueArm } from "../queueArm"
 import { businessRows } from "../spikeSchemas"
 import { runAtSteadyRate, type SteadyRateReading } from "../steadyRate"
 
@@ -21,9 +20,9 @@ const DRAIN_INTERVAL_MS = 100
 // handler and is counted as a duplicate rather than missed.
 const QUIET_PERIOD_MS = 5_000
 
-// The four ways an event reaches a handler: arms A and B through the outbox relay, and arm C both
-// through the same relay and sent straight from the business transaction.
-export type RelayLagVariant = "A" | "B" | "C-relay" | "C-direct"
+// The two ways an event reaches pg-boss: through the outbox relay, which sends it outside the
+// business transaction, and sent straight from the business transaction.
+export type RelayLagVariant = "relay" | "direct"
 
 export type RelayLagLoad = {
   ratePerSecond: number
@@ -76,7 +75,7 @@ export async function runRelayLag(
   load: RelayLagLoad
 ): Promise<RelayLagResult> {
   const startedAt = performance.now()
-  const queue = `relay-lag-${variant.toLowerCase()}`
+  const queue = `relay-lag-${variant}`
   const tracker = createTracker()
   const { arm, relay, enqueue } = createVariant(variant, queue, tracker)
   const sustainedEvents = load.ratePerSecond * load.durationSeconds
@@ -178,9 +177,8 @@ export async function runRelayLag(
   }
 }
 
-// On arms A and B the arm's own relay is left off and an equivalent one started here around the
-// arm's publish step, so the moment each row reaches the queue is recorded. Arm C fed by the relay
-// writes the same outbox row arms A and B write.
+// The relay is wrapped around pg-boss's publish step, so the moment each row reaches the queue is
+// recorded.
 function createVariant(
   variant: RelayLagVariant,
   queue: string,
@@ -190,9 +188,9 @@ function createVariant(
   relay: OutboxRelay | null
   enqueue: (transaction: BusinessTransaction, key: string) => Promise<void>
 } {
-  if (variant === "C-direct") {
-    const arm = createPgBossArm()
+  const arm = createPgBossArm()
 
+  if (variant === "direct") {
     return {
       arm,
       relay: null,
@@ -200,8 +198,6 @@ function createVariant(
     }
   }
 
-  const armName: ArmName = variant === "C-relay" ? "C" : variant
-  const arm = armName === "C" ? createPgBossArm() : createBullmqArm(armName, { startsRelay: false })
   const publish: PublishOutboxRow = async (row) => {
     await arm.publishOutboxRow(row)
     tracker.markEnqueued(readKey(row.data))
@@ -209,8 +205,8 @@ function createVariant(
 
   return {
     arm,
-    relay: createOutboxRelay(armName, publish),
-    enqueue: (transaction, key) => insertOutboxRow(transaction, armName, queue, { key })
+    relay: createOutboxRelay(publish),
+    enqueue: (transaction, key) => insertOutboxRow(transaction, queue, { key })
   }
 }
 

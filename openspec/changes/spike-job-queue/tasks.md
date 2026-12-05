@@ -141,7 +141,7 @@ Shared ground for every task (read the proposal's Scope and Decisions first):
     `pnpm exec vitest run tests/docs` passes.
   - Verify: `pnpm exec vitest run tests/docs`
 
-- [ ] 9. Reduce the suite to a pg-boss guard (A36)
+- [x] 9. Reduce the suite to a pg-boss guard (A36)
   - Do: remove arms A and B from `apps/web/tests/job-queue/`: `support/bullmqArm.ts`, the arm
     selection (`QUEUE_SPIKE_ARMS`), the BullMQ-only scenarios (relay crash points, the C11-2 record)
     and every A or B expectation, `KNOWN_GAPS` entry and `test.fails` (GAP-115 leaves the suite with
@@ -874,3 +874,60 @@ single-statement upsert with two more columns, not built here.
 Nothing is deleted yet. Once the owner decides, the losing arms' tests and dependencies leave the
 suite at close and the winning arm's correctness proofs stay as an upgrade guard until `job-queues`
 replaces them (decision 4).
+
+### Suite reduction (A36)
+
+Done on 2026-12-05 with pg-boss 12.40.1 against the test stack's PostgreSQL 18.7 (5433), on Node
+26.13.1. The suite is now a pg-boss guard; no file under `apps/web/tests/job-queue/` imports
+`bullmq`.
+
+- Removed: arms A and B (`support/bullmqArm.ts`), the arm selection (`support/arms.ts`,
+  `QUEUE_SPIKE_ARMS`), the smoke file (`armSmoke.integration.test.ts`, covered by proof 1), the
+  relay crash points and the C11-2 record, every A or B expectation, the GAP-115 `KNOWN_GAPS`
+  entries and their `test.fails`, the Redis scheduled-job stats store, Redis and BullMQ in the
+  printed host report, and the `queue_spike_bullmq` schema.
+- Kept: proofs 1, 3, 4 and 5 and the timings on pg-boss, each with the same scenarios and sizes as
+  its verdict above; GAP-116 as a `test.fails` in proof 4 part 1. The outbox relay stays only for
+  proof 2's relay path into pg-boss (`publishOutboxRow`), trimmed to what that path uses: the outbox
+  keeps its id, queue, data, lease and published marker, and the relay no longer filters by arm. The
+  Redis guard now patches the one `ioredis` copy `apps/web` resolves; its controls refuse a raw
+  `ioredis` client, a raw socket to 6379 and to 6380, and a raw client in a child process
+  (`support/redisClientWorker.ts`, which replaces the arm A crash worker as the child control). The
+  reference `cron-parser` is now the copy pg-boss resolves (5.10.7), since BullMQ's is no longer
+  reached.
+- Renamed: `SpikeJob` to `QueueJob`; the relay lag variants `C-relay` and `C-direct` to `relay` and
+  `direct`; the connection worker's application names to `job-queue-guard-*`. Kept: the
+  `queue_spike` and `queue_spike_pgboss` schema names, `spikeSchemas.ts` and the
+  `QUEUE_SPIKE_REDIS_GUARD_LOG` variable, as `auth_spike` stayed for the Better Auth guard, and the
+  `QueueArm` harness type.
+- The limiter's hot key at 500 checks a second is judged against the 5 ms p95 threshold as
+  `test.fails` under GAP-126 (A35); the 100-key reading is printed and recorded only.
+
+The split, by suffix: `pnpm test:integration` collects `tests/job-queue/*.integration.test.ts`
+(proof 1, proof 3 at integration size, proof 4 part 1, graceful shutdown). The explicit command,
+renamed `pnpm --filter @remit/web test:job-queue` (`apps/web/vitest.job-queue.config.ts`), collects
+`tests/job-queue/**/*.slow.ts`: `workerLifecycle.slow.ts` (schedules, registration, one run per
+occurrence, crash redelivery), `redisFree.slow.ts` (the guard controls, every pg-boss proof rerun
+without Redis, the rate limits across processes and the connection counts), `relayLag.slow.ts`
+(proof 2) and `timing.slow.ts` (proof 3 at full size and the limiter latency). Collection, by
+`vitest list --filesOnly`: the integration configuration lists the four `.integration.test.ts` files
+and no `.slow.ts`; the job-queue configuration lists the four `.slow.ts` files only;
+`apps/web/vitest.config.ts` and the root configuration of `pnpm test` list no file of the folder.
+
+| Run                                          | Tests                           | Wall time |
+| -------------------------------------------- | ------------------------------- | --------- |
+| The folder through the integration config, 1 | 21 passed, 1 expected fail (22) | 88 s      |
+| The folder through the integration config, 2 | 21 passed, 1 expected fail (22) | 87 s      |
+| `pnpm --filter @remit/web test:job-queue`    | 64 passed, 2 expected fail (66) | 1,182 s   |
+
+- The folder now adds about 87 s to `pnpm test:integration`, down from 551 s: worker behaviours 45
+  s, group fairness 30 s, graceful shutdown 4.5 s, transactional enqueue 3.4 s (run 2's per-file
+  times). The expected fail is GAP-116.
+- The explicit command's files: timing 407 s, relay lag 366 s, Redis-free 241 s, schedules and crash
+  163 s. Its expected fails are GAP-116 (in the Redis-free rerun) and GAP-126. Every threshold
+  judged held as before: proof 2 commit-to-handler-start p95 9 ms (relay) and 7.4 ms (direct), no
+  event lost or run twice, added commit p95 2.8 and 2 ms, the relayed burst enqueued in 7.0 s and
+  the direct burst drained in 101 s; proof 3 at full size entity 1 at most 2 running, interactive
+  p95 15.8 ms, the sweep 8 ms, entity 2 done within 4.8 s, entity 1 at 5.5 jobs a second; the
+  limiter p95 3.9 ms over 100 keys and 7.2 ms on the hot key; connections 5 (1 LISTEN) idle and 7
+  busy for pg-boss, 0 and 1 for the business client.

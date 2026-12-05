@@ -1,6 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "vitest"
 
-import { selectArms } from "./support/arms"
 import { formatHostReport, formatLatency, formatTable, readHostReport } from "./support/loadReport"
 import {
   type RelayLagLoad,
@@ -16,8 +15,8 @@ import {
 } from "./support/spikeSchemas"
 
 // Proof 2's load: 100 business commits a second for 120 s, one event each, then one transaction
-// carrying 2,000 events. Handlers do nothing but record their start, and each arm works the queue at
-// concurrency 10, ten times what 100 trivial jobs a second need, so the lag measured is delivery.
+// carrying 2,000 events. Handlers do nothing but record their start, and the worker works the queue
+// at concurrency 10, ten times what 100 trivial jobs a second need, so the lag measured is delivery.
 const LOAD: RelayLagLoad = {
   ratePerSecond: 100,
   durationSeconds: 120,
@@ -46,14 +45,9 @@ type Threshold =
 
 type Judgement = { value: number; limit: number; isPassed: boolean }
 
-// The measured misses, kept as a hand-written list rather than derived: a threshold an arm starts
-// meeting makes its `test.fails` fail, which is the signal to move it off this list.
-const KNOWN_GAPS: Record<RelayLagVariant, Partial<Record<Threshold, string>>> = {
-  A: {},
-  B: {},
-  "C-relay": {},
-  "C-direct": {}
-}
+// The relay path publishes each outbox row to pg-boss outside the business transaction; the direct
+// path sends the job inside it.
+const VARIANTS: RelayLagVariant[] = ["relay", "direct"]
 
 const THRESHOLD_NAMES: Record<Threshold, string> = {
   handlerStartP95: `commit-to-handler-start p95 is at most ${THRESHOLDS.handlerStartP95Ms} ms`,
@@ -100,7 +94,7 @@ afterAll(async () => {
   expect(await listPublicTables()).toEqual(publicTablesBefore)
 })
 
-describe.each(selectVariants())("relay lag under load on %s", (variant) => {
+describe.each(VARIANTS)("proof 2 under load on the %s path", (variant) => {
   let result: RelayLagResult | null = null
 
   beforeAll(async () => {
@@ -115,8 +109,6 @@ describe.each(selectVariants())("relay lag under load on %s", (variant) => {
     return result
   }
 
-  // A `test.fails` passes on any failure, so the run's own soundness is asserted here, where a
-  // broken run cannot pass for a missed threshold.
   test("every business transaction commits at the sustained rate", () => {
     const { sustained, failedCommits } = measured()
 
@@ -128,28 +120,13 @@ describe.each(selectVariants())("relay lag under load on %s", (variant) => {
   })
 
   for (const threshold of THRESHOLD_ORDER) {
-    const gap = KNOWN_GAPS[variant][threshold]
-    const name = `${THRESHOLD_NAMES[threshold]} on ${variant}`
-    const assertThreshold = (): void => {
+    test(`${THRESHOLD_NAMES[threshold]} on the ${variant} path`, () => {
       const { value, limit, isPassed } = judge(measured())[threshold]
 
       expect(isPassed, `${value} against ${limit}`).toBe(true)
-    }
-
-    if (gap) {
-      test.fails(`${gap}: ${name}`, assertThreshold)
-    } else {
-      test(name, assertThreshold)
-    }
+    })
   }
 })
-
-// Arm C runs twice: fed by the relay as arms A and B are, and sent straight from the transaction.
-function selectVariants(): RelayLagVariant[] {
-  return selectArms().flatMap((arm): RelayLagVariant[] =>
-    arm === "C" ? ["C-relay", "C-direct"] : [arm]
-  )
-}
 
 // A variant with no relay is enqueued by its commit, so its burst is enqueued at 0 ms.
 function judge(result: RelayLagResult): Record<Threshold, Judgement> {
@@ -177,7 +154,7 @@ function formatResults(measuredResults: RelayLagResult[]): string {
   const lag = formatTable(
     "Proof 2: relay lag in ms (p50 / p95 / p99), one clock: the test process",
     [
-      "Arm",
+      "Path",
       "Wall s",
       "Rate/s",
       "Late max",
@@ -211,7 +188,8 @@ function formatResults(measuredResults: RelayLagResult[]): string {
   )
   const verdicts = formatTable(
     "Proof 2: thresholds",
-    ["Arm", ...THRESHOLD_ORDER.map((threshold) => THRESHOLD_LABELS[threshold])],
+    ["Path", ...THRESHOLD_ORDER.map((threshold) => THRESHOLD_LABELS[threshold])],
+
     measuredResults.map((measuredResult) => {
       const judgements = judge(measuredResult)
 
