@@ -6,6 +6,7 @@ import { fromDrizzle, type JobWithMetadata, PgBoss, type SendOptions } from "pg-
 
 import {
   failOnRecordedErrors,
+  type LeaseSettings,
   type QueueArm,
   type RetryPolicy,
   requireEnvironmentVariable,
@@ -31,9 +32,15 @@ export type UnservedQueueProbe = {
 
 // `statsIntervalSeconds` is how often an instance refreshes the cached queue counts that
 // `getQueueStats` serves. A refresh needs both a monitor and a supervise pass, so it sets both
-// intervals; pg-boss's defaults are 60 s each.
-type PgBossArmOptions = {
+// intervals; pg-boss's defaults are 60 s each. `lease` gives every queue the instance creates a
+// `heartbeatSeconds`, which a worker refreshes every half of it, and sets both intervals to its check
+// interval as well: the step that fails a job whose heartbeat has lapsed runs inside a supervise pass
+// but only on the queues whose monitor claim is due, so it runs every `monitorIntervalSeconds` at
+// best. Without a heartbeat a job a dead worker held is failed only when `expireInSeconds` runs out,
+// 15 minutes by default.
+export type PgBossArmOptions = {
   statsIntervalSeconds?: number
+  lease?: LeaseSettings
 }
 
 export type PgBossArm = QueueArm & {
@@ -43,7 +50,7 @@ export type PgBossArm = QueueArm & {
 // `useListenNotify` on the instance and `notify` on each queue together let a send wake a worker
 // at once instead of at its next poll; the NOTIFY a send issues inside a business transaction is
 // delivered only when that transaction commits.
-export function createPgBossArm({ statsIntervalSeconds }: PgBossArmOptions = {}): PgBossArm {
+export function createPgBossArm({ statsIntervalSeconds, lease }: PgBossArmOptions = {}): PgBossArm {
   const errors: unknown[] = []
   const boss = new PgBoss({
     connectionString: requireEnvironmentVariable("DATABASE_URL"),
@@ -54,8 +61,15 @@ export function createPgBossArm({ statsIntervalSeconds }: PgBossArmOptions = {})
       : {
           monitorIntervalSeconds: statsIntervalSeconds,
           superviseIntervalSeconds: statsIntervalSeconds
+        }),
+    ...(lease === undefined
+      ? {}
+      : {
+          monitorIntervalSeconds: lease.checkIntervalMs / 1_000,
+          superviseIntervalSeconds: lease.checkIntervalMs / 1_000
         })
   })
+  const heartbeat = lease === undefined ? {} : { heartbeatSeconds: lease.leaseMs / 1_000 }
   const createdQueues = new Set<string>()
   const deadLetterQueues = new Map<string, string>()
 
@@ -66,7 +80,7 @@ export function createPgBossArm({ statsIntervalSeconds }: PgBossArmOptions = {})
   async function ensureQueue(queue: string): Promise<void> {
     if (createdQueues.has(queue)) return
 
-    await boss.createQueue(queue, { notify: true })
+    await boss.createQueue(queue, { notify: true, ...heartbeat })
     createdQueues.add(queue)
   }
 
@@ -99,6 +113,7 @@ export function createPgBossArm({ statsIntervalSeconds }: PgBossArmOptions = {})
       })
       await boss.createQueue(queue, {
         notify: true,
+        ...heartbeat,
         ...toRetryOptions(retry),
         deleteAfterSeconds: retention.completedAgeSeconds,
         deadLetter
@@ -148,7 +163,7 @@ export function createPgBossArm({ statsIntervalSeconds }: PgBossArmOptions = {})
         },
         async (jobs: JobWithMetadata<JobData>[]) => {
           for (const job of jobs) {
-            const spikeJob = toSpikeJob(queue, job.id, job.data)
+            const spikeJob = toSpikeJob(queue, job.id, job.data, job.createdOn)
 
             try {
               await handler(spikeJob)
@@ -260,6 +275,28 @@ export function createPgBossArm({ statsIntervalSeconds }: PgBossArmOptions = {})
         return { outcome: "refused", reason: toMessage(error) }
       }
     },
+    // A schedule belongs to a queue and is keyed within it, so the six production schedules are six
+    // keys on one queue, each sending its key as the job's name. pg-boss takes the six-field pattern
+    // as it is: a seconds field of 0 keeps it on the cron pass, which sends at most one job a minute.
+    async upsertSchedule(queue, { key, pattern }) {
+      await ensureQueue(queue)
+      await boss.schedule(queue, pattern, { [JOB_NAME_FIELD]: key }, { tz: "UTC", key })
+    },
+    async listSchedules(queue, { from, count }) {
+      const schedules = await boss.getSchedules(queue)
+
+      return schedules.map((schedule) => ({
+        key: schedule.key,
+        pattern: schedule.cron,
+        timezone: schedule.timezone,
+        occurrencesMs: boss
+          .previewSchedule(schedule.cron, { tz: schedule.timezone, from, count })
+          .map((occurrence) => occurrence.getTime())
+      }))
+    },
+    async removeSchedule(queue, key) {
+      await boss.unschedule(queue, key)
+    },
     // A queue per job name is how pg-boss is meant to be used, and there a job name nobody handles
     // is a queue nobody works: its job is never fetched, so it never fails.
     async probeUnservedQueue(queue, waitMs) {
@@ -299,10 +336,18 @@ function toRetryOptions({ attempts, backoffMs }: RetryPolicy): SendOptions {
   return { retryLimit: attempts - 1, retryDelay: backoffMs / 1_000, retryBackoff: true }
 }
 
-function toSpikeJob(queue: string, id: string, payload: JobData): SpikeJob {
+// A job the cron pass sends does not record the occurrence it is for: the pass deduplicates on the
+// schedule row's cursor, and the job carries the schedule's data and its creation time alone.
+function toSpikeJob(queue: string, id: string, payload: JobData, createdOn?: Date): SpikeJob {
   const { [JOB_NAME_FIELD]: name, ...data } = payload
 
-  return { id, queue, name: typeof name === "string" ? name : queue, data }
+  return {
+    id,
+    queue,
+    name: typeof name === "string" ? name : queue,
+    data,
+    createdAt: createdOn?.getTime()
+  }
 }
 
 function toMessage(error: unknown): string {

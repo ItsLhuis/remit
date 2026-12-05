@@ -9,12 +9,16 @@ export type ArmName = "A" | "B" | "C"
 export type BusinessTransaction = Parameters<Parameters<typeof database.transaction>[0]>[0]
 
 // `name` is the job's own name, which is the queue's unless the job was enqueued with another one:
-// one queue serving several job names is how `lib/jobs/worker.ts` dispatches.
+// one queue serving several job names is how `lib/jobs/worker.ts` dispatches. `occurrenceAt` is set
+// on a job a schedule created when the back end records the occurrence it was created for, and
+// `createdAt` when the back end records when the job was created; both in epoch milliseconds.
 export type SpikeJob = {
   id: string
   queue: string
   name: string
   data: JobData
+  occurrenceAt?: number
+  createdAt?: number
 }
 
 export type JobHandler = (job: SpikeJob) => Promise<void>
@@ -98,6 +102,32 @@ export type RetentionReading = {
 export type JobIdProbe =
   { outcome: "refused"; reason: string } | { outcome: "accepted"; storedId: string }
 
+// A repeatable job as `lib/jobs/schedules.ts` registers one: `key` names the schedule and the job it
+// creates, and `pattern` is evaluated in UTC.
+export type ScheduleDefinition = {
+  key: string
+  pattern: string
+}
+
+// What the back end stored for a schedule, with the occurrences the back end itself computes from it:
+// `count` of them, after `from` where the back end can start anywhere and from the stored next
+// occurrence where it keeps one.
+export type StoredSchedule = {
+  key: string
+  pattern: string
+  timezone: string | null
+  occurrencesMs: number[]
+}
+
+// How long a job a dead worker held stays claimed before another instance can take it: `leaseMs` is
+// BullMQ's `lockDuration` and pg-boss's `heartbeatSeconds`, `checkIntervalMs` how often a live
+// instance looks for a lapsed one (BullMQ's `stalledInterval`, pg-boss's `monitorIntervalSeconds`
+// and `superviseIntervalSeconds`).
+export type LeaseSettings = {
+  leaseMs: number
+  checkIntervalMs: number
+}
+
 // One arm instance owns its own connections, so two instances of one arm stand for two worker
 // processes. `enqueue` runs inside the caller's business transaction and must leave nothing behind
 // when that transaction rolls back; two enqueues with one `key` must collapse into one job.
@@ -123,6 +153,12 @@ export type QueueArm = {
     jobIds: { completed: string; failed: string }
   ): Promise<RetentionReading>
   probeJobId(queue: string, jobId: string): Promise<JobIdProbe>
+  upsertSchedule(queue: string, schedule: ScheduleDefinition): Promise<void>
+  listSchedules(
+    queue: string,
+    occurrences: { from: Date; count: number }
+  ): Promise<StoredSchedule[]>
+  removeSchedule(queue: string, key: string): Promise<void>
   stop(): Promise<void>
 }
 

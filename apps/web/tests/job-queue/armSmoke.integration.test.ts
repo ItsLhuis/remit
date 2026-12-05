@@ -56,7 +56,12 @@ test.each(selectArms())(
       .where(and(eq(outbox.arm, armName), isNull(outbox.publishedAt)))
 
     expect(received).toEqual([
-      { id: expect.any(String), queue: "smoke", name: "smoke", data: { businessRowId } }
+      expect.objectContaining({
+        id: expect.any(String),
+        queue: "smoke",
+        name: "smoke",
+        data: { businessRowId }
+      })
     ])
     expect(unpublished).toEqual([])
   }

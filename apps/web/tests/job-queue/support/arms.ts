@@ -1,4 +1,4 @@
-import { createBullmqArm } from "./bullmqArm"
+import { type BullmqArmOptions, createBullmqArm } from "./bullmqArm"
 import { createPgBossArm } from "./pgBossArm"
 import { type ArmName, type QueueArm } from "./queueArm"
 
@@ -12,21 +12,25 @@ export function selectArms(): ArmName[] {
     .map((name) => name.trim().toUpperCase())
     .filter((name) => name.length > 0)
 
-  return requested.map((name) => {
-    const arm = ARM_NAMES.find((candidate) => candidate === name)
-
-    if (!arm) throw new Error(`QUEUE_SPIKE_ARMS names an unknown arm "${name}"`)
-
-    return arm
-  })
+  return requested.map(toArmName)
 }
 
-export function createArm(name: ArmName): QueueArm {
+export function toArmName(name: string): ArmName {
+  const arm = ARM_NAMES.find((candidate) => candidate === name)
+
+  if (!arm) throw new Error(`Unknown arm "${name}"`)
+
+  return arm
+}
+
+// The relay and queue-clearing options are BullMQ's alone: a pg-boss instance has no relay and
+// clears nothing, so arm C takes only the lease.
+export function createArm(name: ArmName, options: BullmqArmOptions = {}): QueueArm {
   switch (name) {
     case "A":
     case "B":
-      return createBullmqArm(name)
+      return createBullmqArm(name, options)
     case "C":
-      return createPgBossArm()
+      return createPgBossArm({ lease: options.lease })
   }
 }

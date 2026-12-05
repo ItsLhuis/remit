@@ -1,7 +1,9 @@
 import {
   createPostgresBackend,
+  getNextMillis,
   type Job,
   type JobProgress,
+  type JobSchedulerJson,
   type JobsOptions,
   type JobType,
   type PostgresConnectionOptions,
@@ -29,11 +31,13 @@ import {
   failOnRecordedErrors,
   type JobCounts,
   type JobHandler,
+  type LeaseSettings,
   type QueueArm,
   type QueuePolicy,
   requireEnvironmentVariable,
   type SpikeJob,
   type StateCounts,
+  type StoredSchedule,
   toKeyedJobId,
   type WorkOptions
 } from "./queueArm"
@@ -58,6 +62,13 @@ type SpikeQueue = {
   add(name: string, data: JobData, options?: JobsOptions): Promise<{ id?: string }>
   getJob(jobId: string): Promise<{ opts: JobsOptions } | undefined>
   getJobCounts(...types: JobType[]): Promise<Record<string, number>>
+  upsertJobScheduler(
+    jobSchedulerId: string,
+    repeatOptions: { pattern: string; tz: string },
+    template: { name: string }
+  ): Promise<unknown>
+  getJobSchedulers(): Promise<JobSchedulerJson<JobData>[]>
+  removeJobScheduler(jobSchedulerId: string): Promise<boolean>
 }
 
 type SpikeWorker = {
@@ -100,6 +111,11 @@ type OpenQueueOptions = {
   clearsQueue: boolean
 }
 
+type WorkerLeaseOptions = {
+  lockDuration?: number
+  stalledInterval?: number
+}
+
 // What differs between arms A and B: where BullMQ keeps its state. Everything else, the outbox
 // relay included, is shared, so a difference between the two arms is the backend's.
 type BullmqBackend = {
@@ -117,10 +133,12 @@ type BullmqBackend = {
 export type BullmqArmName = Extract<ArmName, "A" | "B">
 
 // `clearsQueues: false` is for an instance that reads queues another instance works: it neither
-// obliterates a queue when it opens it nor when it stops.
-type BullmqArmOptions = {
+// obliterates a queue when it opens it nor when it stops. `lease` sets every worker's
+// `lockDuration` and `stalledInterval`; BullMQ's defaults are 30 s each.
+export type BullmqArmOptions = {
   startsRelay?: boolean
   clearsQueues?: boolean
+  lease?: LeaseSettings
 }
 
 // `publishOutboxRow` is the relay's publish step on its own, so a caller that runs the relay's
@@ -131,10 +149,10 @@ export type BullmqArm = QueueArm & {
 
 export function createBullmqArm(
   name: BullmqArmName,
-  { startsRelay = true, clearsQueues = true }: BullmqArmOptions = {}
+  { startsRelay = true, clearsQueues = true, lease }: BullmqArmOptions = {}
 ): BullmqArm {
   const errors: unknown[] = []
-  const backend = createBullmqBackend(name, errors)
+  const backend = createBullmqBackend(name, errors, lease)
   const queues = new Map<string, Promise<SpikeQueue>>()
   const policies = new Map<string, QueuePolicy>()
   const workers: SpikeWorker[] = []
@@ -290,6 +308,21 @@ export function createBullmqArm(
         }
       }
     },
+    // As `registerRepeatableJobs` in `lib/jobs/schedules.ts`: the scheduler's id is the job's name.
+    async upsertSchedule(queue, { key, pattern }) {
+      await (await getQueue(queue)).upsertJobScheduler(key, { pattern, tz: "UTC" }, { name: key })
+    },
+    // BullMQ stores one next occurrence per scheduler, so `from` is not used: the walk starts at the
+    // stored `next` and goes on through `getNextMillis`, the strategy the scheduler itself calls to
+    // move to the occurrence after.
+    async listSchedules(queue, { count }) {
+      const schedulers = await (await getQueue(queue)).getJobSchedulers()
+
+      return schedulers.map((scheduler) => toStoredSchedule(scheduler, count))
+    },
+    async removeSchedule(queue, key) {
+      await (await getQueue(queue)).removeJobScheduler(key)
+    },
     async stop() {
       await relay?.stop()
       await Promise.all(workers.map((worker) => worker.close()))
@@ -299,11 +332,19 @@ export function createBullmqArm(
   }
 }
 
-export function createBullmqBackend(name: BullmqArmName, errors: unknown[]): BullmqBackend {
-  return name === "A" ? createRedisBackend(errors) : createPostgresQueueBackend(errors)
+export function createBullmqBackend(
+  name: BullmqArmName,
+  errors: unknown[],
+  lease?: LeaseSettings
+): BullmqBackend {
+  const workerOptions = toWorkerLeaseOptions(lease)
+
+  return name === "A"
+    ? createRedisBackend(errors, workerOptions)
+    : createPostgresQueueBackend(errors, workerOptions)
 }
 
-function createRedisBackend(errors: unknown[]): BullmqBackend {
+function createRedisBackend(errors: unknown[], workerOptions: WorkerLeaseOptions): BullmqBackend {
   const redisUrl = requireEnvironmentVariable("REDIS_URL")
   const clearedQueues: Queue<JobData, void>[] = []
   const queues: Queue<JobData, void>[] = []
@@ -341,6 +382,7 @@ function createRedisBackend(errors: unknown[]): BullmqBackend {
     },
     openWorker(queueName, processor, concurrency, listeners) {
       const worker = new Worker<JobData, void>(queueName, processor, {
+        ...workerOptions,
         connection: connect(),
         concurrency
       })
@@ -365,7 +407,10 @@ function createRedisBackend(errors: unknown[]): BullmqBackend {
 // Each queue and worker builds its own `pg.Pool` from this config. A pre-built `pg.Pool` cannot be
 // passed instead: BullMQ 6.7.6 reads `schema` only from a config object and pins any other
 // connection to its default `bullmq` schema.
-function createPostgresQueueBackend(errors: unknown[]): BullmqBackend {
+function createPostgresQueueBackend(
+  errors: unknown[],
+  workerOptions: WorkerLeaseOptions
+): BullmqBackend {
   const connection: PostgresPoolConfig = {
     connectionString: requireEnvironmentVariable("DATABASE_URL"),
     schema: QUEUE_SPIKE_BULLMQ_SCHEMA
@@ -402,7 +447,7 @@ function createPostgresQueueBackend(errors: unknown[]): BullmqBackend {
       const worker: PostgresWorker = new Worker(
         queueName,
         processor,
-        { connection, concurrency },
+        { ...workerOptions, connection, concurrency },
         createPostgresBackend
       )
 
@@ -439,10 +484,32 @@ function toProcessor(queue: string, handler: JobHandler): Processor {
   return async (job) => handler(toSpikeJob(queue, job))
 }
 
+// A scheduler's job carries the occurrence it was created for as `prevMillis`, the value its id
+// (`repeat:<scheduler>:<millis>`) is built from.
 function toSpikeJob(queue: string, job: Job<JobData, void>): SpikeJob {
   if (!job.id) throw new Error(`A job on ${queue} reached its worker without an id`)
 
-  return { id: job.id, queue, name: job.name, data: job.data }
+  const occurrenceAt = job.repeatJobKey ? job.opts.prevMillis : undefined
+
+  return { id: job.id, queue, name: job.name, data: job.data, occurrenceAt }
+}
+
+function toStoredSchedule(scheduler: JobSchedulerJson<JobData>, count: number): StoredSchedule {
+  const pattern = scheduler.pattern ?? ""
+  const timezone = scheduler.tz ?? null
+  const occurrencesMs: number[] = []
+  let next = scheduler.next
+
+  while (next !== undefined && occurrencesMs.length < count) {
+    occurrencesMs.push(next)
+    next = getNextMillis(next, { pattern, tz: timezone ?? undefined })
+  }
+
+  return { key: scheduler.key, pattern, timezone, occurrencesMs }
+}
+
+function toWorkerLeaseOptions(lease: LeaseSettings | undefined): WorkerLeaseOptions {
+  return lease ? { lockDuration: lease.leaseMs, stalledInterval: lease.checkIntervalMs } : {}
 }
 
 function toJobCounts(counts: Record<string, number>): JobCounts {

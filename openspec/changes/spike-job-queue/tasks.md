@@ -86,7 +86,7 @@ Shared ground for every task (read the proposal's Scope and Decisions first):
   - Verify:
     `pnpm --filter @remit/web exec vitest run --config vitest.integration.config.ts tests/job-queue/workerBehaviours.integration.test.ts`
 
-- [ ] 5. Proof 4, part 2: schedules, two instances, crash and shutdown
+- [x] 5. Proof 4, part 2: schedules, two instances, crash and shutdown
   - Do: `workerLifecycle.integration.test.ts`, scenarios in `support/`. Proposal proof 4 behaviours
     6 to 10, per arm: the six patterns of `apps/web/lib/jobs/schedules.ts` (six fields, seconds 0,
     UTC) registered and their next occurrences compared with `cron-parser`, translated to five
@@ -378,3 +378,132 @@ Evidence:
   - C: the dead letter copy kept 24 h, `attempts` off by one, the exhausted handler given the copy's
     own id, and the reader on the default stats interval (58,990 ms behind).
   - B: the Postgres stats store not counting failures.
+
+### Proof 4, part 2: schedules, two instances, crash and shutdown
+
+Run on 2026-12-05 with BullMQ 6.7.6 and pg-boss 12.40.1, against the test stack's PostgreSQL 18.7
+(5433) and Redis 8.10.3 (6380). Suite:
+`apps/web/tests/job-queue/workerLifecycle.integration.test.ts`, scenarios in
+`support/proofs/workerLifecycle.ts`, the crash worker in `support/crashWorker.ts`. The three arms
+run at once, each its four scenarios in turn; the file takes about 200 s, most of it the live
+schedule waiting out real minutes. Two full runs gave the same verdicts.
+
+| Behaviour                                                                         | A      | B      | C      |
+| --------------------------------------------------------------------------------- | ------ | ------ | ------ |
+| 6. The six production schedules stored in UTC, next occurrences match cron-parser | passed | passed | passed |
+| 6. A schedule's job starts within 60 s of its occurrence                          | passed | passed | passed |
+| 7. Registration idempotent across restarts, a schedule no longer in code removed  | passed | passed | passed |
+| 8. One run per occurrence with two worker instances                               | passed | passed | passed |
+| 9. A job held by a worker killed with SIGKILL redelivered within the lease        | passed | passed | passed |
+| 10. Graceful shutdown waits for the in-flight job                                 | passed | passed | passed |
+| **Verdict**                                                                       | passed | passed | passed |
+
+No gap and no workaround: each behaviour goes through the arm's documented API. On C, two settings
+production would have to add are listed under behaviour 9: a `heartbeatSeconds` on every queue and a
+`monitorIntervalSeconds` small enough to bound redelivery.
+
+Evidence:
+
+- Registration (behaviours 6 and 7): the six patterns of `apps/web/lib/jobs/schedules.ts` go on one
+  queue, keyed by job name, and each sends its key as the job's name.
+  - A and B: `upsertJobScheduler(key, { pattern, tz: "UTC" }, { name: key })`, as production does.
+    B's Postgres backend keeps schedulers in a `scheduler` table of its own schema.
+  - C: `schedule(queue, pattern, { jobName: key }, { tz: "UTC", key })`. A pg-boss schedule is keyed
+    by `(queue, key)`.
+  - pg-boss 12.40.1 takes the six-field patterns as they are, so A30's translation to five fields
+    was not needed. The stored `cron` is the production pattern verbatim. A seconds field of 0 keeps
+    the pattern on the cron pass, which sends at most one job a minute. `precision: 'second'` is
+    opt-in, and it changes only an expression whose seconds field is not 0 (`isSecondCron` in
+    `pg-boss/dist/timekeeper.js`).
+- Patterns (behaviour 6): read back on every arm verbatim, with timezone `UTC`. The library's own
+  next 5 occurrences of each matched `cron-parser` evaluated in UTC from the moment the last boot
+  began registering.
+  - A and B read the stored `next` and walk it with BullMQ's exported `getNextMillis`, the strategy
+    the scheduler calls itself. C reads `previewSchedule(cron, { tz, from, count: 5 })`.
+  - First occurrences, registered at 10:17:47 UTC: `storage.deletion.sweep` 10:45:00 (then hourly),
+    `backup.run.sweep` 01:00:00 the next day, `recurring.schedule.sweep` 02:00:00,
+    `invoice.overdue.sweep` 02:15:00, `retention.purge.sweep` 02:30:00, `invoice.reminder.sweep`
+    08:00:00.
+  - The reference is cron-parser 5.10.4, the copy BullMQ resolves. It is loaded with `createRequire`
+    from BullMQ's package, since `apps/web` cannot resolve `cron-parser` and no dependency was
+    added; pg-boss bundles 5.10.7. On A and B the reference is the parser BullMQ itself uses, so
+    there the comparison proves the stored pattern and zone rather than a second implementation.
+- Idempotent registration (behaviour 7): three boots, each a fresh arm instance that registers and
+  stops, as three worker starts would.
+  - The first boot still has a retired seventh schedule in code; the next two do not. Each boot
+    upserts every schedule and then removes any the queue holds that the code does not name, as
+    `removeUnknownJobSchedulers` does. A and B list with `getJobSchedulers` and remove with
+    `removeJobScheduler`; C lists with `getSchedules(queue)` and removes with
+    `unschedule(queue, key)`.
+  - Keys after each boot: 7, 6, 6, with no key twice and the retired one gone from the second boot.
+  - Pending jobs after each boot: 7, 6 and 6 on A and B (one delayed job per scheduler; removing a
+    scheduler removes its job; re-registering replaces the job rather than adding one); 0 on C,
+    where a job exists only once a cron pass sends it.
+- Live schedule (behaviour 6) and two instances (behaviour 8): pattern `0 * * * * *`, the shortest
+  six-field pattern with the seconds at 0. Two arm instances stand for two worker processes; each
+  registers on boot and works the queue at concurrency 1. The two occurrences after both had
+  registered (10:19 and 10:20 UTC) were awaited, then 62 s more, pg-boss's 60 s due window plus a
+  poll.
+  - Delay from occurrence to handler start: A 20 and 84 ms, B 41 and 30 ms, C 18,702 and 18,713 ms.
+    C runs its cron pass every `cronMonitorIntervalSeconds`, kept at the default 30 s.
+  - Runs per occurrence: exactly one on every arm. A ran both, and the 10:21 occurrence in the tail,
+    on the second instance; B split them across both; C ran both on the second. BullMQ's upsert by
+    the second instance replaces the scheduler's one delayed job, whose id is
+    `repeat:<scheduler>:<millis>`. pg-boss claims each pass across instances and moves a schedule's
+    `sent_on` cursor with a compare-and-set, so a second instance's pass sends nothing for an
+    occurrence already sent.
+  - BullMQ records the occurrence on the job (`opts.prevMillis`). A pg-boss job does not: its
+    `singletonOn` is null and it carries only the schedule's data. The spike attributes a pg-boss
+    job to the latest occurrence at or before its `createdOn`, which is unambiguous because the pass
+    sends an occurrence only within 60 s of it and this pattern's occurrences are a minute apart. A
+    handler that needs to know which occurrence it runs for gets it on BullMQ and not on pg-boss.
+- Crash (behaviour 9): the worker holding the job is a child process, spawned as
+  `node --import tsx support/crashWorker.ts <arm> <queue> <lease>`. tsx resolves the `@/` alias from
+  `apps/web/tsconfig.json`. The `tsx` command was not used, because it puts a second process between
+  the parent and the worker.
+  - Sequence: the child takes the job and reports it on stdout, the parent instance starts its own
+    worker on the queue, and the parent kills the child with `SIGKILL` (TerminateProcess on this
+    Windows host). The child's exit reported code `null` and signal `SIGKILL`, and
+    `process.kill(pid, 0)` then found no process.
+  - Declared leases, test-sized: A and B `lockDuration` 5 s and `stalledInterval` 5 s (BullMQ's
+    defaults, which production runs on, are 30 s each). C `heartbeatSeconds` 10 (the minimum pg-boss
+    accepts) on the queue, `monitorIntervalSeconds` and `superviseIntervalSeconds` 2 s, and the
+    queue's `retryDelay` 1 s with backoff.
+  - Bounds, in `redeliveryBoundMs`, each asserted with a 2 s allowance for the round trips, a
+    worker's fetch and pg-boss's 0.5 s polling:
+    - A and B: lease + 2 × check interval = 15 s. The lock lapses at most a lease after the kill.
+      BullMQ's stalled checker runs once per interval across the queue (its `stalled-check` key) and
+      takes two passes: one marks the active job and the next moves it to waiting once the lock is
+      gone (`moveStalledJobsToWait-9.lua`). With production's defaults this is 90 s.
+    - C: heartbeat + check interval + 2 × retry delay = 14 s. The heartbeat lapses, the next monitor
+      step fails the attempt into a retry, and the retry waits its jittered backoff.
+  - Measured kill-to-redelivery: A 10,013 ms, B 10,016 ms, C 13,281 ms. On every arm the survivor
+    ran the held job's id exactly once and the job completed (1 of 1).
+  - pg-boss fails a job whose heartbeat lapsed in the monitor step of a supervise pass. That step
+    runs only on queues whose monitor claim is due, every `monitorIntervalSeconds` (60 s by
+    default). With `superviseIntervalSeconds` at 2 s and the monitor left at its default,
+    kill-to-redelivery was 62,298 ms. Without `heartbeatSeconds` a dead worker's job waits for
+    `expireInSeconds`, 15 minutes by default. Production on pg-boss would set both.
+  - Redelivery costs C one retry (`retryCount` + 1, within the queue's `retryLimit`). On A and B it
+    counts as a stall: `maxStalledCount` is 1 by default, so a second stall fails the job, except a
+    scheduler's job, which the stalled script never fails for it.
+- Graceful shutdown (behaviour 10): one instance works the queue with a 2 s handler. A second
+  instance that owns the queue reads it after the stop, then works it for 2 s.
+  - `stop` was called 217 ms (A), 236 ms (B) and 259 ms (C) into the handler. The handler finished
+    at 2,007, 2,006 and 2,000 ms, and `stop` resolved at 2,052, 2,016 and 2,031 ms.
+  - On every arm: one completion signal, no failed attempt, the job completed (1 of 1), and no
+    second run while the other instance worked the queue. A and B stop through BullMQ's
+    `Worker.close()`; C through `stop({ graceful: true })`, which waits up to its `timeout`, 30 s by
+    default.
+- Each assertion was seen failing for the right reason with the arms mutated in one run, which
+  failed 15 of 24 tests, as predicted:
+  - Schedules registered in `America/New_York` failed the pattern test on all three arms.
+  - The reconcile's removal disabled kept the retired schedule on all three.
+  - A second instance registering a copy of the live schedule under another key ran each occurrence
+    twice on all three.
+  - The child worker given a 30 s `lockDuration` took 30,053 ms (A) and 30,057 ms (B) against 17 s.
+    C was seen failing with the monitor interval at its default (62,298 ms against 16 s, above).
+  - A forced close (`close(true)`) or `stop({ graceful: false })` resolved 214 ms (A), 238 ms (B)
+    and 293 ms (C) after the handler started, before it finished.
+  - The live-fire limit lowered to 5 s failed C at 17,996 ms and passed A and B. No mutation was
+    found that makes A or B miss the 60 s limit itself.
