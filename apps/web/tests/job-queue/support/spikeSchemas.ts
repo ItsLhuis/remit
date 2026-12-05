@@ -61,6 +61,14 @@ export const scheduledJobStats = spikeSchema.table(
   (table) => [primaryKey({ columns: [table.arm, table.job] })]
 )
 
+// The rate-limit counters `lib/rateLimit/redisAdapter.ts` keeps in Redis, kept in Postgres for the
+// instance without Redis: one row per key, holding its current window's count and when it closes.
+export const rateLimitWindows = spikeSchema.table("rate_limit_window", {
+  key: text("key").primaryKey(),
+  count: integer("count").notNull(),
+  resetAt: timestamp("reset_at", { withTimezone: true }).notNull()
+})
+
 // Hand-written DDL rather than drizzle-kit's generator: `drizzle-kit/api` assigns an enumerable
 // `Array.prototype.random` on import (see `tests/better-auth/support/spikeSchema.ts`), and the queue
 // libraries under test must run on an unpatched runtime. The statements mirror the tables above.
@@ -93,6 +101,11 @@ const CREATE_SPIKE_TABLES = [
     "failed" integer NOT NULL DEFAULT 0,
     "last_success_at" timestamptz,
     PRIMARY KEY ("arm", "job")
+  )`,
+  `CREATE TABLE "${QUEUE_SPIKE_SCHEMA}"."rate_limit_window" (
+    "key" text PRIMARY KEY,
+    "count" integer NOT NULL,
+    "reset_at" timestamptz NOT NULL
   )`
 ]
 

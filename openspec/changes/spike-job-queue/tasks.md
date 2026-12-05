@@ -99,7 +99,7 @@ Shared ground for every task (read the proposal's Scope and Decisions first):
   - Verify:
     `pnpm --filter @remit/web exec vitest run --config vitest.integration.config.ts tests/job-queue/workerLifecycle.integration.test.ts`
 
-- [ ] 6. Proof 5: an instance with no Redis
+- [x] 6. Proof 5: an instance with no Redis
   - Do: `redisFree.integration.test.ts` reruns the proof 1, 3 and 4 scenarios for arms B and C with
     a guard that makes any Redis client construction or connection fail. `vi.mock` does not reach
     imports inside `bullmq`, which Vitest externalises, so the guard patches the `ioredis` module
@@ -507,3 +507,138 @@ Evidence:
     and 293 ms (C) after the handler started, before it finished.
   - The live-fire limit lowered to 5 s failed C at 17,996 ms and passed A and B. No mutation was
     found that makes A or B miss the 60 s limit itself.
+
+### Proof 5: an instance with no Redis
+
+Run on 2026-12-05 with BullMQ 6.7.6, pg-boss 12.40.1 and Better Auth 1.7.25, against the test
+stack's PostgreSQL 18.7 (5433), on Node 26.13.1. Suite:
+`apps/web/tests/job-queue/redisFree.integration.test.ts`, the guard in `support/redisGuard.ts`, the
+limiter in `support/postgresRateLimit.ts`, the support processes in `support/rateLimitWorker.ts` and
+`support/connectionWorker.ts`, and the measurements in `support/proofs/redisFree.ts`. The file takes
+about 4.5 minutes: arms B and C run at once, each its scenarios in turn, with the rate-limit runs
+beside them. Three full runs gave the same proof verdicts; the last, on the final code, ran inside a
+run of the whole folder (6 files, 154 passed and 8 failed as expected, 551 s).
+
+| Criterion                                                        | B      | C      |
+| ---------------------------------------------------------------- | ------ | ------ |
+| Nothing constructs a Redis client or opens a socket to Redis     | passed | passed |
+| Proof 1 verdicts match the runs with Redis                       | passed | passed |
+| Proof 3 verdicts match (B partial under GAP-115, as before)      | passed | passed |
+| Proof 4 verdicts match (C partial under GAP-116 and workarounds) | passed | passed |
+| Scheduled-job stats kept and read in Postgres                    | passed | passed |
+| **Verdict**                                                      | passed | passed |
+
+| Instance-wide criterion                                                  | Result   |
+| ------------------------------------------------------------------------ | -------- |
+| Postgres limiter: exactly 10 of 1,000 concurrent attempts, two processes | passed   |
+| Better Auth `customStorage` over the limiter: exactly 10 of 1,000        | passed   |
+| A second window admits 10 again, through both                            | passed   |
+| Postgres connections an idle and a busy worker hold, per arm             | recorded |
+
+Both arms pass proof 5 (A28). No new failure appeared, so no gap was added.
+
+Evidence:
+
+- The guard is installed when the file loads, before any arm exists, and stays until the file ends.
+  `vi.mock` cannot reach the `ioredis` BullMQ imports, which Vitest leaves to Node, so the guard
+  patches the module instance itself:
+  - `Redis.prototype.parseOptions`, the first call ioredis's constructor makes, throws, so
+    construction fails, lazy clients included. `Cluster.prototype.connect` throws too, though a
+    cluster's node clients go through the same constructor.
+  - Every copy the suite can resolve is patched: from `apps/web` and from BullMQ's package. Both
+    resolve to one file, `ioredis@6.0.0_supports-color@7.2.0/node_modules/ioredis/built/index.js`
+    under `node_modules/.pnpm`, so one instance is patched. pg-boss has no Redis dependency.
+  - `net.Socket.prototype.connect` refuses a connection to port 6379 or 6380, whatever library opens
+    it.
+  - A child process does not inherit an in-process guard. The support processes (the crash worker of
+    behaviour 9, the connection worker and the rate-limit workers) install the same guard when
+    `QUEUE_SPIKE_REDIS_GUARD_LOG` names a file, and append each trip to it as a JSON line, so a trip
+    in a child later killed with SIGKILL is still on record.
+- Controls, run first and alone, all refused:
+  - a client constructed as arm A constructs one
+    (`new IORedis(REDIS_URL, { maxRetriesPerRequest: null })`, lazily), and one constructed from
+    each resolved copy;
+  - a raw socket to 6380;
+  - an arm A instance asked to work a queue, refused when BullMQ's `Worker` constructs its
+    connection;
+  - an arm A crash worker run as a child with the log set: it exited non-zero before reporting
+    `ready`, with a `construct` trip in its log.
+- Each control was seen failing for the right reason. With the construction patch removed, the
+  arm-A-style client was constructed (`isRefused: false`) and arm A was refused only at the socket.
+  With the socket patch removed, the raw socket connected and the in-process trips fell from 4 to 3.
+- Nothing constructs a Redis client: after the controls, 0 trips in the test process and an empty
+  trip log for every support process across all reruns. Seen failing with two mutations in one run:
+  arm C's scheduled-job stats store moved to Redis (one `construct` trip in the test process, and
+  the metrics scenario failed) and the connection worker constructing a client and swallowing the
+  error (one `construct` trip in the worker log).
+- Reruns: the scenario code of tasks 2 to 5, with the same sizes and in the same order per arm. The
+  tests are shared too: each proof file's assertions and `KNOWN_GAPS` list moved to
+  `support/suites/` (`defineTransactionalEnqueueSuite`, `defineGroupFairnessSuite`,
+  `defineWorkerBehavioursSuite`, `defineWorkerLifecycleSuite`), which the proof files and this one
+  both register, so matching means the same tests pass and the same `test.fails` fail. 65 passed and
+  3 failed as expected:
+
+  | Proof | B                                                     | C                                             | Match  |
+  | ----- | ----------------------------------------------------- | --------------------------------------------- | ------ |
+  | 1     | 3, both relay crash points, C11-2 recorded (job ran)  | 3                                             | passed |
+  | 3     | soundness and isolation; GAP-115 cap and interleaving | soundness and all 4 invariants                | passed |
+  | 4, 1  | all 11, the count cap included                        | 10 and the unserved-queue record; GAP-116 cap | passed |
+  | 4, 2  | all 8                                                 | all 8                                         | passed |
+
+- Rate limits: a fixed window in `queue_spike.rate_limit_window`, one row per key, counted in one
+  `INSERT ... ON CONFLICT (key) DO UPDATE ... RETURNING` that restarts the count at 1 when
+  `reset_at <= clock_timestamp()` and otherwise adds 1. The upsert locks the key's row, so consumes
+  on one key from any process run one after another. It implements `RateLimitAdapter` exactly, and
+  Better Auth's `customStorage` is production's `toBetterAuthRateLimitStorage` over it, under the
+  key `auth:203.0.113.7|/sign-in/email`.
+  - Two processes (`node --import tsx support/rateLimitWorker.ts`), each with its own postgres.js
+    pool of 10, sent 500 attempts each at once on one key, limit 10, window 5 s: 10 admitted of
+    1,000, and the window row counted 1,000, so every attempt landed in one window. Once the
+    database said the window had closed, 50 each: 10 admitted of 100, counted 100. Through Better
+    Auth the same: 10 of 1,000, then 10 of 100.
+  - Seen failing with the limiter made read-then-write (a `SELECT`, then an upsert of the count it
+    read): 1,000 of 1,000 admitted on both paths, the row ending at 3 and 1.
+  - Latency, recorded only (task 7 measures checks at 500 a second): with 500 checks issued at once
+    per process, each waits for one of 10 connections and then for the row's lock, so the figures
+    are time in that queue, measured while the reruns ran. Over two runs, limiter: p50 481 to 775 ms
+    and p95 830 to 1,310 ms in the burst of 1,000; p50 51 to 67 ms and p95 87 to 110 ms in the burst
+    of 100. Better Auth: p50 677 to 868 ms and p95 1,287 to 1,352 ms; then p50 71 to 84 ms and p95
+    112 to 126 ms.
+- Scheduled-job stats: B and C record them in `queue_spike.scheduled_job_stats`, one upsert per
+  outcome (`support/scheduledJobStats.ts`). The reader instance read 2 completed, 1 failed and a
+  last success inside the run on both arms, under the guard.
+- Connections, from `pg_stat_activity` by `application_name`, the most seen in 10 samples 200 ms
+  apart. The worker is a process of its own (`support/connectionWorker.ts`). Its postgres.js
+  business client (the transactions it enqueues in; on B the outbox relay and its LISTEN) runs under
+  one name, and everything the queue library opens under another, set in the connection string
+  because pg-boss sets `application_name` to `pgboss` over `PGAPPNAME`. Idle: started, working one
+  queue at concurrency 1, no jobs. Busy: three queues at concurrency 4, 1 and 1, all 6 slots holding
+  a job.
+
+  | Arm | State | Business client (of them LISTEN) | Queue library (of them LISTEN) |
+  | --- | ----- | -------------------------------- | ------------------------------ |
+  | B   | idle  | 2 (1)                            | 3 (0)                          |
+  | B   | busy  | 2 (1)                            | 9 (0)                          |
+  | C   | idle  | 0 (0)                            | 5 (1)                          |
+  | C   | busy  | 1 (0)                            | 7 (1)                          |
+  - B: the business client holds the relay's LISTEN and its claim connection. BullMQ's Postgres
+    backend builds a `pg.Pool` for each `Queue` and each `Worker`, so its count grows with the
+    queues a process works: 3 idle with one queue, 9 busy with three, their last statements its job
+    claim, job insert and claimable-job check. No queue connection's last statement was a LISTEN in
+    any sample, so the LISTEN client the proposal names was not seen this way.
+  - C: one pg-boss pool (10 at most by default) and its LISTEN connection: 5 idle, among them
+    supervise and cron statements, and 7 busy. The business client connects only for the
+    transactions that enqueue: 0 idle, 1 busy.
+
+- What Redis is still for (proposed for task 8): nothing on the default instance. The queue and its
+  schedules (pg-boss, or BullMQ on its Postgres backend), the scheduled-job stats and the
+  cross-process rate limits ran here with no Redis client constructed, and Better Auth's limits go
+  through the same Postgres limiter. Redis holds no cache today, and realtime is decided as
+  `LISTEN/NOTIFY` with server-sent events. Redis would return as an optional store only if task 7
+  measures the Postgres limiter's check above p95 5 ms at 500 checks a second.
+- The trip counter (`apps/web/lib/rateLimit/tripCounter.ts`) is not covered by this limiter as
+  written: besides a window count it carries the previous window's suppressed refusals to the next
+  window's first refusal, for 24 h. The same single statement would cover it with two more columns
+  (the carried count and when it lapses): on the first refusal of a new window the update restarts
+  the count and returns the carry the old row held, which `ON CONFLICT DO UPDATE` reads under the
+  row's lock. Not built or measured here.
