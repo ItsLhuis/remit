@@ -141,6 +141,30 @@ Shared ground for every task (read the proposal's Scope and Decisions first):
     `pnpm exec vitest run tests/docs` passes.
   - Verify: `pnpm exec vitest run tests/docs`
 
+- [ ] 9. Reduce the suite to a pg-boss guard (A36)
+  - Do: remove arms A and B from `apps/web/tests/job-queue/`: `support/bullmqArm.ts`, the arm
+    selection (`QUEUE_SPIKE_ARMS`), the BullMQ-only scenarios (relay crash points, the C11-2 record)
+    and every A or B expectation, `KNOWN_GAPS` entry and `test.fails` (GAP-115 leaves the suite with
+    them). The outbox relay stays only while a pg-boss measurement uses it (proof 2's relay path).
+    The Redis guard's control test refuses a raw `ioredis` client instead of an arm A instance.
+    `pnpm test:integration` keeps only the fast pg-boss correctness proofs: proof 1, proof 3 at
+    integration size, proof 4 part 1 and graceful shutdown. Schedules, schedule registration, one
+    run per occurrence, crash redelivery, the Redis-free reruns, fairness at full size, relay lag
+    and limiter latency run only from the explicit command, renamed from `test:queue-spike` to
+    `test:job-queue` with `apps/web/vitest.job-queue.config.ts`, collecting a suffix neither
+    `pnpm test` nor `pnpm test:integration` collects. The limiter latency judges the hot key against
+    the 5 ms threshold as a `test.fails` under GAP-126 (A35); the 100-key reading stays recorded.
+    `pg-boss`, `pg` and `@types/pg` stay pinned `devDependencies`; `bullmq` and `ioredis` stay
+    production dependencies. One paragraph in `docs/architecture/ARCHITECTURE.md` names the guard
+    suite, its two commands and the versions it guards, as it does for
+    `apps/web/tests/better-auth/`.
+  - Done when: no file under `apps/web/tests/job-queue/` imports `bullmq`; the integration run of
+    the folder and the explicit command both pass; the time the folder adds to
+    `pnpm test:integration` is recorded under a `### Suite reduction (A36)` verdict.
+  - Verify:
+    `pnpm --filter @remit/web exec vitest run --config vitest.integration.config.ts tests/job-queue`
+    and `pnpm --filter @remit/web test:job-queue`
+
 ## Verdicts
 
 ### Proof 1: transactional enqueue
@@ -681,10 +705,10 @@ Host and versions, as the command prints them:
 
 Proof 3 runs arm C once, enqueued in the transaction; its column is C-direct's.
 
-| Instance-wide threshold                                                      | Result   |
-| ---------------------------------------------------------------------------- | -------- |
-| Proof 5: a Postgres limiter check p95 at most 5 ms at 500 a second, 100 keys | passed   |
-| Proof 5: one hot key at 500 a second                                         | recorded |
+| Instance-wide threshold                                                      | Result |
+| ---------------------------------------------------------------------------- | ------ |
+| Proof 5: a Postgres limiter check p95 at most 5 ms at 500 a second, 100 keys | passed |
+| Proof 5: one hot key at 500 a second (A35: a miss accepted by the owner)     | failed |
 
 Every arm passes proof 2, and arm C passes every proof 3 time threshold at full size. A and B miss
 the group cap and entity 2's completion, as proof 3 found at integration size; both stay committed
@@ -837,7 +861,8 @@ Listed for the owner at close (A31), none of them a verdict:
 **Redis: it leaves the default instance.** The Postgres limiter passed proof 5: exactly 10 of 1,000
 admitted across two processes, directly and through Better Auth's `customStorage`, and a check at
 500 a second over 100 keys at p95 3.5 ms. One hot key at 500 a second measured p95 6.1 to 6.2 ms
-(recorded, no threshold; the 100-key reading of the threshold is the one taken here).
+(A35: the threshold named no key count, so this is a miss of the 5 ms threshold, accepted by the
+owner as GAP-126; the 100-key reading is recorded, not the one taken).
 
 What Redis is still for, closing GAP-30: nothing on the default instance. The queue and its
 schedules, the scheduled-job stats and the cross-process rate limits (Better Auth's included) run on

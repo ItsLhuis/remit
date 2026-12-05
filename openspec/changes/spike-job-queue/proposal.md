@@ -221,6 +221,28 @@ Amendments:
   translated to five fields, counts as reproduced when its occurrences match.
 - A31 Replaces the queue decision rule of question 5 (decision 5 above).
 
+Taken by the owner at close, after the verdicts:
+
+- A32 The queue is pg-boss on Postgres and Redis leaves the default instance. Arm B (BullMQ on its
+  Postgres backend) is recorded as the fallback only. The `job-queues` Next entry says so.
+- A33 Drain throughput becomes an acceptance criterion of `job-queues` (GAP-117): measure
+  `batchSize` with `burstWhenBatchFull` and handlers at R13 M11's 378 ms; it passes when a
+  group-capped bulk run is bounded by the cap and the handler time rather than the polling interval.
+  Evidence: the 101 s direct burst of 2,000 jobs and the 5.4 jobs a second capped drain.
+- A34 One gap each, owned by `job-queues` (GAP-118 to GAP-125): the production timing settings, an
+  exhausted handler driven by the dead letter queue, failed jobs kept 7 days, per-state counts
+  without the monitor cache, name-based UUID job ids, `retentionSeconds` for waiting and delayed
+  jobs, the rate-limit trip counter upsert, and removing Redis from Compose, the environment schema,
+  the installer and the docs.
+- A35 The rate-limit threshold named no key count, so the hot key's p95 of 6.1 to 6.2 ms is recorded
+  as a miss of the 5 ms threshold, accepted by the owner (GAP-126, `accepted`), not as a reading
+  over 100 keys.
+- A36 Arms A and B and their spike code leave the suite (task 9). `pg-boss` and `pg` stay pinned
+  `devDependencies`, and `bullmq` and `ioredis` stay production dependencies until `job-queues`.
+  `pnpm test:integration` keeps only the fast pg-boss correctness proofs; schedules, crash
+  redelivery, the Redis-free reruns and fairness at full size run only from the explicit command,
+  renamed to fit a guard suite.
+
 ## Open questions
 
 ## Gate 1
