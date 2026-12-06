@@ -4,6 +4,8 @@ import { and, eq, isNull } from "drizzle-orm"
 
 import { t } from "@/lib/i18n/server"
 
+import { writeAuditEntryBestEffort } from "@/lib/audit"
+
 import { mintPublicToken } from "@/lib/publicToken"
 
 import { database } from "@/database"
@@ -13,7 +15,7 @@ import {
   handleInvoiceActionError,
   requireInvoicePublicLink,
   revalidateInvoicePaths,
-  writeInvoiceAudit,
+  toInvoiceAuditEntry,
   ExpectedInvoiceError
 } from "./mutationContext"
 import { invoiceIdSchema } from "./schemas"
@@ -54,10 +56,13 @@ export async function rotateInvoicePublicLink(input: unknown): Promise<InvoicePu
     // Records that the link changed and what it changed from, never either token: the audit trail is
     // readable by anyone with database access, and the old and new values are both bearer
     // credentials for `/i/[token]` (`security.md`).
-    await writeInvoiceAudit(context, "invoice.public_link.rotated", rotated.id, {
-      projectId: rotated.projectId,
-      clientId: rotated.clientId,
-      previousState: existing.publicToken ? "live" : "none"
+    await writeAuditEntryBestEffort("invoice.public_link.rotated", {
+      ...toInvoiceAuditEntry(context, rotated.id),
+      metadata: {
+        projectId: rotated.projectId,
+        clientId: rotated.clientId,
+        previousState: existing.publicToken ? "live" : "none"
+      }
     })
 
     revalidateInvoicePaths(rotated)
@@ -103,9 +108,12 @@ export async function revokeInvoicePublicLink(input: unknown): Promise<InvoicePu
 
     if (!revoked) throw new ExpectedInvoiceError(t("invoices.errors.notFound"))
 
-    await writeInvoiceAudit(context, "invoice.public_link.revoked", revoked.id, {
-      projectId: revoked.projectId,
-      clientId: revoked.clientId
+    await writeAuditEntryBestEffort("invoice.public_link.revoked", {
+      ...toInvoiceAuditEntry(context, revoked.id),
+      metadata: {
+        projectId: revoked.projectId,
+        clientId: revoked.clientId
+      }
     })
 
     revalidateInvoicePaths(revoked)

@@ -8,6 +8,7 @@ import { makeInvoice, makePayment, makeSettings, makeUser } from "@/tests/factor
 import { database } from "@/tests/integration/database"
 
 const mocks = vi.hoisted(() => ({
+  auditInsertFailure: vi.fn(),
   emit: vi.fn(),
   enqueueJob: vi.fn(),
   getCurrentRole: vi.fn(),
@@ -37,6 +38,21 @@ vi.mock("@/lib/auth/session", () => ({
   getCurrentRole: mocks.getCurrentRole
 }))
 
+// The real writer, with a hook that can make one insert fail, so a test can show a write and its
+// entry commit together or not at all.
+vi.mock("@/lib/audit", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/audit")>()
+
+  return {
+    ...actual,
+    writeAuditEntry: async (...args: Parameters<typeof actual.writeAuditEntry>) => {
+      mocks.auditInsertFailure()
+
+      await actual.writeAuditEntry(...args)
+    }
+  }
+})
+
 vi.mock("@/lib/events", () => ({
   emit: mocks.emit
 }))
@@ -55,6 +71,7 @@ vi.mock("@/lib/logger", () => ({
 }))
 
 const ownerId = "00000000-0000-4000-8000-000000000e01"
+const ownerSessionId = "session-creditNotes-owner"
 const ownerEmail = "owner-credit-notes@example.com"
 
 function makeLineItemInput(overrides?: Record<string, unknown>) {
@@ -118,7 +135,10 @@ describe("credit note mutations", () => {
         "x-forwarded-for": "203.0.113.50, 198.51.100.2"
       })
     )
-    mocks.getSession.mockResolvedValue({ user: { id: ownerId, email: ownerEmail } })
+    mocks.getSession.mockResolvedValue({
+      session: { id: ownerSessionId },
+      user: { id: ownerId, email: ownerEmail }
+    })
     mocks.getCurrentRole.mockResolvedValue("owner")
   })
 
@@ -463,6 +483,53 @@ describe("credit note mutations", () => {
     ])
     expect(entries[0]?.ipAddress).toBe("203.0.113.50")
     expect(entries[0]?.userAgent).toBe("Vitest")
+  })
+
+  test("records the signed-in user and their session on the issue and the delete", async () => {
+    const { createCreditNote, softDeleteCreditNote } = await import("../mutations")
+
+    const invoice = await makeInvoice({ status: "sent", totalCents: 30000, currency: "EUR" })
+
+    const result = await createCreditNote({ invoiceId: invoice.id, ...makeCreditNoteInput() })
+
+    if ("error" in result) throw new Error(result.error)
+
+    await softDeleteCreditNote({ id: result.data.id })
+
+    const entries = await database.select().from(auditLogs).orderBy(asc(auditLogs.seq))
+    const principal = {
+      actorType: "user",
+      actorId: ownerId,
+      sessionId: ownerSessionId,
+      actorRoles: ["owner"],
+      targetEntityType: "credit_note",
+      targetEntityId: result.data.id
+    }
+
+    expect(entries).toEqual([
+      expect.objectContaining({ event: "credit_note.created", ...principal }),
+      expect.objectContaining({ event: "credit_note.deleted", ...principal })
+    ])
+  })
+
+  test("issues no credit note and leaves the invoice open when its audit entry cannot be written", async () => {
+    const { createCreditNote } = await import("../mutations")
+
+    const invoice = await makeInvoice({ status: "sent", totalCents: 10000, currency: "EUR" })
+
+    mocks.auditInsertFailure.mockImplementationOnce(() => {
+      throw new Error("audit insert refused")
+    })
+
+    const result = await createCreditNote({ invoiceId: invoice.id, ...makeCreditNoteInput() })
+
+    const stored = await database.select().from(creditNotes)
+    const [settingsRow] = await database.select().from(settings)
+
+    expect(result).toEqual({ error: expect.any(String) })
+    expect(stored).toHaveLength(0)
+    expect((await readInvoice(invoice.id)).status).toBe("sent")
+    expect(settingsRow?.nextCreditNoteNumber).toBe(1)
   })
 
   test("announces the issue and the deletion on the event bus", async () => {

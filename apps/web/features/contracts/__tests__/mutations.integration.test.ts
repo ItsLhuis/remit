@@ -9,6 +9,7 @@ import { makeTextBlock } from "@/tests/factories/blocks"
 import { database } from "@/tests/integration/database"
 
 const mocks = vi.hoisted(() => ({
+  auditInsertFailure: vi.fn(),
   emit: vi.fn(),
   enqueueJob: vi.fn(),
   getCurrentRole: vi.fn(),
@@ -38,6 +39,21 @@ vi.mock("@/lib/auth/session", () => ({
   getCurrentRole: mocks.getCurrentRole
 }))
 
+// The real writer, with a hook that can make one insert fail, so a test can show a write and its
+// entry commit together or not at all.
+vi.mock("@/lib/audit", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/audit")>()
+
+  return {
+    ...actual,
+    writeAuditEntry: async (...args: Parameters<typeof actual.writeAuditEntry>) => {
+      mocks.auditInsertFailure()
+
+      await actual.writeAuditEntry(...args)
+    }
+  }
+})
+
 vi.mock("@/lib/events", () => ({
   emit: mocks.emit
 }))
@@ -56,6 +72,7 @@ vi.mock("@/lib/logger", () => ({
 }))
 
 const ownerId = "00000000-0000-4000-8000-000000000c01"
+const ownerSessionId = "session-contracts-owner"
 const ownerEmail = "owner-contracts@example.com"
 
 function makeContractInput(overrides?: Record<string, unknown>) {
@@ -84,7 +101,10 @@ describe("contract mutations", () => {
         "x-forwarded-for": "203.0.113.50, 198.51.100.2"
       })
     )
-    mocks.getSession.mockResolvedValue({ user: { id: ownerId, email: ownerEmail } })
+    mocks.getSession.mockResolvedValue({
+      session: { id: ownerSessionId },
+      user: { id: ownerId, email: ownerEmail }
+    })
     mocks.getCurrentRole.mockResolvedValue("owner")
   })
 
@@ -275,6 +295,75 @@ describe("contract mutations", () => {
     expect(stored?.status).toBe("terminated")
     expect(stored?.terminationReason).toBe("Client ended the engagement early")
     expect(stored?.terminatedAt).toBeInstanceOf(Date)
+  })
+
+  test("audits a termination as the signed-in user without the reason they typed", async () => {
+    const { terminateContract } = await import("../mutations")
+
+    const contract = await makeContract({ status: "sent", issuedAt: new Date() })
+
+    await terminateContract({
+      id: contract.id,
+      terminationReason: "Client ended the engagement early"
+    })
+
+    const [entry] = await database
+      .select()
+      .from(auditLogs)
+      .where(eq(auditLogs.event, "contract.terminated"))
+
+    expect(entry).toMatchObject({
+      actorType: "user",
+      actorId: ownerId,
+      sessionId: ownerSessionId,
+      actorRoles: ["owner"],
+      targetEntityType: "contract",
+      targetEntityId: contract.id
+    })
+    expect(entry?.metadata).toEqual({ previousStatus: "sent", terminatedAt: expect.any(String) })
+  })
+
+  test("records the signed-in user and their session on a create", async () => {
+    const { createContract } = await import("../mutations")
+
+    const client = await makeClient()
+
+    const result = await createContract(makeContractInput({ clientId: client.id }))
+
+    if ("error" in result) throw new Error(result.error)
+
+    const [entry] = await database
+      .select()
+      .from(auditLogs)
+      .where(eq(auditLogs.event, "contract.created"))
+
+    expect(entry).toMatchObject({
+      actorType: "user",
+      actorId: ownerId,
+      sessionId: ownerSessionId,
+      actorRoles: ["owner"],
+      targetEntityType: "contract",
+      targetEntityId: result.data.contract.id
+    })
+  })
+
+  test("creates no contract and claims no number when its audit entry cannot be written", async () => {
+    const { createContract } = await import("../mutations")
+
+    const client = await makeClient()
+
+    mocks.auditInsertFailure.mockImplementationOnce(() => {
+      throw new Error("audit insert refused")
+    })
+
+    const result = await createContract(makeContractInput({ clientId: client.id }))
+
+    const stored = await database.select().from(contracts)
+    const [settingsRow] = await database.select().from(settings)
+
+    expect(result).toEqual({ error: expect.any(String) })
+    expect(stored).toHaveLength(0)
+    expect(settingsRow?.nextContractNumber).toBe(1)
   })
 
   test("refuses to terminate a draft contract", async () => {

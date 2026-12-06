@@ -5,9 +5,8 @@ import { headers } from "next/headers"
 import { t } from "@/lib/i18n/server"
 
 import { auth } from "@/lib/auth"
+import { toSessionAuditEntry, type SessionAuditEntry } from "@/lib/auth/auditContext"
 import { getCurrentRole, type Role } from "@/lib/auth/session"
-
-import { writeAudit } from "@/lib/audit"
 
 import { logger } from "@/lib/logger"
 
@@ -18,6 +17,7 @@ import { getIpAddress } from "@/lib/utils"
 // functions — the error class and the synchronous helpers below could not live there.
 export type RecurringInvoiceWriteContext = {
   userId: string
+  sessionId: string
   role: Role
   ipAddress: string | null
   userAgent: string | null
@@ -25,15 +25,6 @@ export type RecurringInvoiceWriteContext = {
 
 export type RecurringInvoiceWriteGate =
   { context: RecurringInvoiceWriteContext } | { error: string }
-
-export type RecurringInvoiceAuditEvent =
-  | "recurring_invoice.created"
-  | "recurring_invoice.updated"
-  | "recurring_invoice.paused"
-  | "recurring_invoice.resumed"
-  | "recurring_invoice.cancelled"
-  | "recurring_invoice.deleted"
-  | "recurring_invoice.restored"
 
 export type RecurringInvoiceActionErrorContext = {
   action: string
@@ -64,21 +55,11 @@ export function requireRecurringInvoiceDelete(): Promise<RecurringInvoiceWriteGa
   return requireRecurringInvoiceRole(["owner"])
 }
 
-export async function writeRecurringInvoiceAudit(
+export function toRecurringInvoiceAuditEntry(
   context: RecurringInvoiceWriteContext,
-  event: RecurringInvoiceAuditEvent,
-  recurringInvoiceId: string,
-  metadata: Record<string, unknown>
-): Promise<void> {
-  await writeAudit(event, {
-    actorUserId: context.userId,
-    actorRole: context.role,
-    targetEntityType: "recurring_invoice",
-    targetEntityId: recurringInvoiceId,
-    metadata,
-    ipAddress: context.ipAddress,
-    userAgent: context.userAgent
-  })
+  recurringInvoiceId: string
+): SessionAuditEntry {
+  return toSessionAuditEntry(context, { type: "recurring_invoice", id: recurringInvoiceId })
 }
 
 export function handleRecurringInvoiceActionError(
@@ -132,6 +113,7 @@ async function getRecurringInvoiceActionContext(): Promise<RecurringInvoiceWrite
   return {
     context: {
       userId: session.user.id,
+      sessionId: session.session.id,
       role,
       ipAddress: getIpAddress(requestHeaders),
       userAgent: requestHeaders.get("user-agent")

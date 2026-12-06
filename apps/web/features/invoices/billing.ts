@@ -6,6 +6,8 @@ import { and, eq, inArray, isNotNull, isNull } from "drizzle-orm"
 
 import { t } from "@/lib/i18n/server"
 
+import { writeAuditEntry } from "@/lib/audit"
+
 import { mintPublicToken } from "@/lib/publicToken"
 
 import { database } from "@/database"
@@ -36,7 +38,7 @@ import {
   loadInvoiceResult,
   requireInvoiceWrite,
   revalidateInvoicePaths,
-  writeInvoiceAudit,
+  toInvoiceAuditEntry,
   ExpectedInvoiceError
 } from "./mutationContext"
 import { convertBillableWorkSchema, type ConvertBillableWorkValues } from "./schemas"
@@ -90,21 +92,19 @@ export async function convertBillableWork(input: unknown): Promise<InvoiceMutati
 
       await stampBilled(transaction, invoiceId, confirmed)
 
+      await writeAuditEntry(transaction, target === null ? "invoice.created" : "invoice.updated", {
+        ...toInvoiceAuditEntry(context, invoiceId),
+        metadata: {
+          clientId: confirmed.clientId,
+          projectId: confirmed.projectId,
+          timeEntryCount: confirmed.timeEntryIds.length,
+          expenseCount: confirmed.expenseIds.length,
+          lineItemCount: confirmed.lines.length
+        }
+      })
+
       return { invoiceId, isNew: target === null, plan: confirmed }
     })
-
-    await writeInvoiceAudit(
-      context,
-      outcome.isNew ? "invoice.created" : "invoice.updated",
-      outcome.invoiceId,
-      {
-        clientId: outcome.plan.clientId,
-        projectId: outcome.plan.projectId,
-        timeEntryCount: outcome.plan.timeEntryIds.length,
-        expenseCount: outcome.plan.expenseIds.length,
-        lineItemCount: outcome.plan.lines.length
-      }
-    )
 
     if (outcome.isNew) {
       await emitInvoiceCreated({

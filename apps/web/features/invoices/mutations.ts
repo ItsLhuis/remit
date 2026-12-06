@@ -6,6 +6,8 @@ import { parseAmountToCents } from "@remit/core"
 
 import { t } from "@/lib/i18n/server"
 
+import { writeAuditEntry, writeAuditEntryBestEffort } from "@/lib/audit"
+
 import { enqueueJob } from "@/lib/jobs"
 import { mintPublicToken } from "@/lib/publicToken"
 
@@ -28,7 +30,7 @@ import {
   requireInvoiceSend,
   requireInvoiceWrite,
   revalidateInvoicePaths,
-  writeInvoiceAudit,
+  toInvoiceAuditEntry,
   ExpectedInvoiceError
 } from "./mutationContext"
 import { readInvoiceCreditedCents } from "./queryFragments"
@@ -131,15 +133,19 @@ export async function createInvoice(input: unknown): Promise<InvoiceMutationResu
         toInvoiceDiscount(parsed.data)
       )
 
+      await writeAuditEntry(transaction, "invoice.created", {
+        ...toInvoiceAuditEntry(context, created.id),
+        metadata: {
+          projectId: project.id,
+          clientId: project.clientId,
+          totalCents: totals.totalCents,
+          lineItemCount: parsed.data.lineItems.length
+        }
+      })
+
       return created.id
     })
 
-    await writeInvoiceAudit(context, "invoice.created", invoiceId, {
-      projectId: project.id,
-      clientId: project.clientId,
-      totalCents: totals.totalCents,
-      lineItemCount: parsed.data.lineItems.length
-    })
     await emitInvoiceCreated({
       invoiceId,
       projectId: project.id,
@@ -186,6 +192,7 @@ export async function updateInvoice(input: unknown): Promise<InvoiceMutationResu
       toLineItemInputs(parsed.data, taxPercentages),
       toInvoiceDiscount(parsed.data)
     )
+    const changedFields = getChangedInvoiceFields(existing, parsed.data)
 
     await database.transaction(async (transaction) => {
       // The status is re-checked in the WHERE rather than trusted from the read above: a concurrent
@@ -226,16 +233,18 @@ export async function updateInvoice(input: unknown): Promise<InvoiceMutationResu
         toInvoiceLineItemRows(parsed.data, taxPercentages),
         toInvoiceDiscount(parsed.data)
       )
+
+      await writeAuditEntry(transaction, "invoice.updated", {
+        ...toInvoiceAuditEntry(context, existing.id),
+        metadata: {
+          projectId: existing.projectId,
+          clientId: existing.clientId,
+          changedFields,
+          totalCents: totals.totalCents
+        }
+      })
     })
 
-    const changedFields = getChangedInvoiceFields(existing, parsed.data)
-
-    await writeInvoiceAudit(context, "invoice.updated", existing.id, {
-      projectId: existing.projectId,
-      clientId: existing.clientId,
-      changedFields,
-      totalCents: totals.totalCents
-    })
     await emitInvoiceUpdated({
       invoiceId: existing.id,
       userId: context.userId,
@@ -314,12 +323,15 @@ export async function sendInvoice(input: unknown): Promise<SendInvoiceResult> {
 
     // Never records `publicToken`: the audit trail is readable by anyone with database access, and
     // the token is a bearer credential for the public route (`security.md`).
-    await writeInvoiceAudit(context, "invoice.sent", sent.id, {
-      projectId: sent.projectId,
-      clientId: sent.clientId,
-      issueDate: issueDate.toISOString(),
-      dueDate: dueDate.toISOString(),
-      lineItemCount
+    await writeAuditEntryBestEffort("invoice.sent", {
+      ...toInvoiceAuditEntry(context, sent.id),
+      metadata: {
+        projectId: sent.projectId,
+        clientId: sent.clientId,
+        issueDate: issueDate.toISOString(),
+        dueDate: dueDate.toISOString(),
+        lineItemCount
+      }
     })
     await emitInvoiceSent({ invoiceId: sent.id, userId: context.userId })
     const emailed = await queueInvoiceClientCopy(sent.id)
@@ -364,16 +376,21 @@ export async function markInvoicePaid(input: unknown): Promise<MarkInvoicePaidRe
     // balance as a payment and moves `amount_paid_cents`, `status` and `paid_at` in the same
     // transaction as that row, so this action cannot leave an aggregate that disagrees with the
     // payments behind it. It stays silent on `invoice.paid` and reports the outcome instead, which
-    // is why the emission below is still this action's to make.
-    const settlement = await recordInvoiceSettlement(existing.id, context)
+    // is why the emission below is still this action's to make. Its entry is written by the
+    // callback, which runs in that same transaction.
+    const settlement = await recordInvoiceSettlement(existing.id, context, (executor, payment) =>
+      writeAuditEntry(executor, "invoice.paid", {
+        ...toInvoiceAuditEntry(context, existing.id),
+        metadata: {
+          projectId: existing.projectId,
+          clientId: existing.clientId,
+          paymentId: payment.paymentId
+        }
+      })
+    )
 
     if ("error" in settlement) throw new ExpectedInvoiceError(settlement.error)
 
-    await writeInvoiceAudit(context, "invoice.paid", existing.id, {
-      projectId: existing.projectId,
-      clientId: existing.clientId,
-      paymentId: settlement.data.paymentId
-    })
     await emitInvoicePaid({ invoiceId: existing.id, userId: context.userId })
 
     revalidateInvoicePaths(existing)
@@ -464,20 +481,19 @@ export async function adjustInvoiceLateFee(input: unknown): Promise<AdjustInvoic
         })
         .where(eq(invoices.id, existing.id))
 
-      return {
-        id: existing.id,
-        projectId: existing.projectId,
-        clientId: existing.clientId,
-        previousCents
-      }
+      await writeAuditEntry(transaction, "invoice.late_fee.adjusted", {
+        ...toInvoiceAuditEntry(context, existing.id),
+        metadata: {
+          projectId: existing.projectId,
+          clientId: existing.clientId,
+          previousCents,
+          feeCents
+        }
+      })
+
+      return { id: existing.id, projectId: existing.projectId, clientId: existing.clientId }
     })
 
-    await writeInvoiceAudit(context, "invoice.late_fee.adjusted", adjusted.id, {
-      projectId: adjusted.projectId,
-      clientId: adjusted.clientId,
-      previousCents: adjusted.previousCents,
-      feeCents
-    })
     await enqueueJob("invoice.pdf.render", { invoiceId: adjusted.id })
 
     revalidateInvoicePaths(adjusted)

@@ -93,7 +93,7 @@ passes `pnpm lint` and `pnpm typecheck`. Each task that changes behaviour adds i
     `pnpm exec vitest run apps/web/features/api apps/web/features/mcp apps/web/features/settings/mcp apps/web/features/contracts apps/web/features/proposals apps/web/features/team 'apps/web/app/(public)'`
     and `IT features/proposals features/contracts`
 
-- [ ] 6. Convert the signed-in mutations of the document features
+- [x] 6. Convert the signed-in mutations of the document features
   - Do: move `features/{invoices,creditNotes,proposals,contracts,payments,recurringInvoices}`
     `mutationContext.ts` and their mutations to a `user` actor (`session_id`, `actor_roles`),
     passing the transaction wherever the business write already runs in one (Q1).

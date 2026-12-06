@@ -21,6 +21,7 @@ export type PaymentFormData = PaymentFormInputValues & { id: string }
 // that triggered the invoice-side action.
 export type PaymentActor = {
   userId: string
+  sessionId: string
   role: "owner" | "accountant" | "assistant"
   ipAddress: string | null
   userAgent: string | null

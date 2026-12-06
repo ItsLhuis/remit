@@ -56,6 +56,7 @@ vi.mock("@/lib/logger", () => ({
 }))
 
 const ownerId = "00000000-0000-4000-8000-000000000c02"
+const ownerSessionId = "session-contracts-owner"
 const ownerEmail = "owner-conversion@example.com"
 
 // `chk_proposals_response` requires both response columns once a proposal reads as accepted, so an
@@ -86,7 +87,10 @@ describe("contract conversion", () => {
     await makeSettings({ contractPrefix: "CTR-", nextContractNumber: 1, numberPaddingWidth: 4 })
 
     mocks.headers.mockResolvedValue(new Headers({ "user-agent": "Vitest" }))
-    mocks.getSession.mockResolvedValue({ user: { id: ownerId, email: ownerEmail } })
+    mocks.getSession.mockResolvedValue({
+      session: { id: ownerSessionId },
+      user: { id: ownerId, email: ownerEmail }
+    })
     mocks.getCurrentRole.mockResolvedValue("owner")
   })
 

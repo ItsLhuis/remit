@@ -4,6 +4,8 @@ import { and, eq, inArray, isNotNull, isNull } from "drizzle-orm"
 
 import { t } from "@/lib/i18n/server"
 
+import { writeAuditEntry } from "@/lib/audit"
+
 import { enqueueJob } from "@/lib/jobs"
 
 import { database } from "@/database"
@@ -21,7 +23,7 @@ import {
   requireCreditNoteDelete,
   requireCreditNoteWrite,
   revalidateCreditNotePaths,
-  writeCreditNoteAudit,
+  toCreditNoteAuditEntry,
   ExpectedCreditNoteError,
   type CreditNoteTransaction
 } from "./mutationContext"
@@ -93,17 +95,21 @@ export async function createCreditNote(input: unknown): Promise<CreditNoteMutati
       // issued-but-unsettled (features/payments/services/paymentSettlement.ts).
       await resettleInvoiceWrite(transaction, invoice.id)
 
+      await writeAuditEntry(transaction, "credit_note.created", {
+        ...toCreditNoteAuditEntry(context, created.id),
+        metadata: {
+          invoiceId: invoice.id,
+          projectId: invoice.projectId,
+          clientId: invoice.clientId,
+          currency: invoice.currency,
+          totalCents: totals.totalCents,
+          lineItemCount: parsed.data.lineItems.length
+        }
+      })
+
       return created.id
     })
 
-    await writeCreditNoteAudit(context, "credit_note.created", creditNoteId, {
-      invoiceId: invoice.id,
-      projectId: invoice.projectId,
-      clientId: invoice.clientId,
-      currency: invoice.currency,
-      totalCents: totals.totalCents,
-      lineItemCount: parsed.data.lineItems.length
-    })
     await emitCreditNoteIssued({
       creditNoteId,
       invoiceId: invoice.id,
@@ -168,17 +174,22 @@ export async function restoreCreditNote(input: unknown): Promise<CreditNoteMutat
         .where(and(eq(creditNotes.id, existing.id), isNotNull(creditNotes.deletedAt)))
         .returning({ id: creditNotes.id, invoiceId: creditNotes.invoiceId })
 
-      if (row) await resettleInvoiceWrite(transaction, row.invoiceId)
+      if (!row) return null
+
+      await resettleInvoiceWrite(transaction, row.invoiceId)
+
+      await writeAuditEntry(transaction, "credit_note.restored", {
+        ...toCreditNoteAuditEntry(context, row.id),
+        metadata: {
+          invoiceId: row.invoiceId,
+          number: existing.number
+        }
+      })
 
       return row
     })
 
     if (!restored) throw new ExpectedCreditNoteError(t("creditNotes.errors.notFound"))
-
-    await writeCreditNoteAudit(context, "credit_note.restored", restored.id, {
-      invoiceId: restored.invoiceId,
-      number: existing.number
-    })
 
     revalidateCreditNotePaths({
       id: existing.invoiceId,
@@ -223,7 +234,21 @@ export async function softDeleteCreditNote(input: unknown): Promise<CreditNoteMu
           totalCents: creditNotes.totalCents
         })
 
-      if (row) await resettleInvoiceWrite(transaction, row.invoiceId)
+      if (!row) return null
+
+      await resettleInvoiceWrite(transaction, row.invoiceId)
+
+      // The number is recorded but not released: `next_credit_note_number` never moves backwards,
+      // so a deleted note's number is retired rather than handed to the next one.
+      await writeAuditEntry(transaction, "credit_note.deleted", {
+        ...toCreditNoteAuditEntry(context, row.id),
+        metadata: {
+          invoiceId: row.invoiceId,
+          number: row.number,
+          totalCents: Number(row.totalCents),
+          softDeleted: true
+        }
+      })
 
       return row
     })
@@ -235,14 +260,6 @@ export async function softDeleteCreditNote(input: unknown): Promise<CreditNoteMu
       columns: { id: true, projectId: true, clientId: true }
     })
 
-    // The number is recorded but not released: `next_credit_note_number` never moves backwards, so a
-    // deleted note's number is retired rather than handed to the next one.
-    await writeCreditNoteAudit(context, "credit_note.deleted", deleted.id, {
-      invoiceId: deleted.invoiceId,
-      number: deleted.number,
-      totalCents: Number(deleted.totalCents),
-      softDeleted: true
-    })
     await emitCreditNoteDeleted({
       creditNoteId: deleted.id,
       invoiceId: deleted.invoiceId,

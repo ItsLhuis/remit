@@ -4,6 +4,8 @@ import { and, eq, isNull } from "drizzle-orm"
 
 import { t } from "@/lib/i18n/server"
 
+import { writeAuditEntryBestEffort } from "@/lib/audit"
+
 import { mintPublicToken } from "@/lib/publicToken"
 
 import { database } from "@/database"
@@ -13,7 +15,7 @@ import {
   handleContractActionError,
   requireContractPublicLink,
   revalidateContractPaths,
-  writeContractAudit,
+  toContractAuditEntry,
   ExpectedContractError
 } from "./mutationContext"
 import { contractIdSchema } from "./schemas"
@@ -54,10 +56,13 @@ export async function rotateContractPublicLink(input: unknown): Promise<Contract
     // Records that the link changed and what it changed from, never either token: the audit trail is
     // readable by anyone with database access, and the old and new values are both bearer
     // credentials for `/c/[token]` (`security.md`).
-    await writeContractAudit(context, "contract.public_link.rotated", rotated.id, {
-      projectId: rotated.projectId,
-      clientId: rotated.clientId,
-      previousState: existing.publicToken ? "live" : "none"
+    await writeAuditEntryBestEffort("contract.public_link.rotated", {
+      ...toContractAuditEntry(context, rotated.id),
+      metadata: {
+        projectId: rotated.projectId,
+        clientId: rotated.clientId,
+        previousState: existing.publicToken ? "live" : "none"
+      }
     })
 
     revalidateContractPaths(rotated)
@@ -103,9 +108,12 @@ export async function revokeContractPublicLink(input: unknown): Promise<Contract
 
     if (!revoked) throw new ExpectedContractError(t("contracts.errors.notFound"))
 
-    await writeContractAudit(context, "contract.public_link.revoked", revoked.id, {
-      projectId: revoked.projectId,
-      clientId: revoked.clientId
+    await writeAuditEntryBestEffort("contract.public_link.revoked", {
+      ...toContractAuditEntry(context, revoked.id),
+      metadata: {
+        projectId: revoked.projectId,
+        clientId: revoked.clientId
+      }
     })
 
     revalidateContractPaths(revoked)

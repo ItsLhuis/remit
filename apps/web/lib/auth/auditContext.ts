@@ -22,6 +22,41 @@ export type AuditSession = {
   sessionId: string | null
 }
 
+// The signed-in caller of a server action as its role gate resolved it: the session row's id and the
+// role the gate checked, which is the role the action was allowed under.
+export type SessionAuditContext = {
+  userId: string
+  sessionId: string
+  role: string
+  ipAddress: string | null
+  userAgent: string | null
+}
+
+export type SessionAuditEntry = {
+  actor: AuditActor
+  target: AuditTarget
+  ipAddress: string | null
+  userAgent: string | null
+}
+
+export function toSessionAuditEntry(
+  context: SessionAuditContext,
+  target: AuditTarget
+): SessionAuditEntry {
+  return {
+    actor: {
+      type: "user",
+      userId: context.userId,
+      sessionId: context.sessionId,
+      roles: [context.role],
+      authMethod: null
+    },
+    target,
+    ipAddress: context.ipAddress,
+    userAgent: context.userAgent
+  }
+}
+
 // The request metadata of an audit entry written from inside Better Auth's pipeline. The route
 // reads the same two values from its own request; here they come from the endpoint context, which
 // is what `auth.api.*` callers have.

@@ -56,6 +56,7 @@ vi.mock("@/lib/logger", () => ({
 }))
 
 const ownerId = "00000000-0000-4000-8000-000000000d01"
+const ownerSessionId = "session-invoices-owner"
 const ownerEmail = "owner-billing-scale@example.com"
 
 async function listInvoiceLines(invoiceId: string) {
@@ -85,7 +86,10 @@ describe("billing at scale", () => {
         "x-forwarded-for": "203.0.113.50"
       })
     )
-    mocks.getSession.mockResolvedValue({ user: { id: ownerId, email: ownerEmail } })
+    mocks.getSession.mockResolvedValue({
+      session: { id: ownerSessionId },
+      user: { id: ownerId, email: ownerEmail }
+    })
     mocks.getCurrentRole.mockResolvedValue("owner")
   })
 

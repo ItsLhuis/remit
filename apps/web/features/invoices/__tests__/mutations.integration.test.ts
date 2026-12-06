@@ -8,6 +8,7 @@ import { makeLineItem, makeProject, makeProposal, makeSettings, makeUser } from 
 import { database } from "@/tests/integration/database"
 
 const mocks = vi.hoisted(() => ({
+  auditInsertFailure: vi.fn(),
   emit: vi.fn(),
   enqueueJob: vi.fn(),
   getCurrentRole: vi.fn(),
@@ -37,6 +38,21 @@ vi.mock("@/lib/auth/session", () => ({
   getCurrentRole: mocks.getCurrentRole
 }))
 
+// The real writer, with a hook that can make one insert fail, so a test can show a write and its
+// entry commit together or not at all.
+vi.mock("@/lib/audit", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/audit")>()
+
+  return {
+    ...actual,
+    writeAuditEntry: async (...args: Parameters<typeof actual.writeAuditEntry>) => {
+      mocks.auditInsertFailure()
+
+      await actual.writeAuditEntry(...args)
+    }
+  }
+})
+
 vi.mock("@/lib/events", () => ({
   emit: mocks.emit
 }))
@@ -55,6 +71,7 @@ vi.mock("@/lib/logger", () => ({
 }))
 
 const ownerId = "00000000-0000-4000-8000-000000000c01"
+const ownerSessionId = "session-invoices-owner"
 const ownerEmail = "owner-invoices@example.com"
 
 function makeLineItemInput(overrides?: Record<string, unknown>) {
@@ -137,7 +154,10 @@ describe("invoice mutations", () => {
         "x-forwarded-for": "203.0.113.50, 198.51.100.2"
       })
     )
-    mocks.getSession.mockResolvedValue({ user: { id: ownerId, email: ownerEmail } })
+    mocks.getSession.mockResolvedValue({
+      session: { id: ownerSessionId },
+      user: { id: ownerId, email: ownerEmail }
+    })
     mocks.getCurrentRole.mockResolvedValue("owner")
   })
 
@@ -465,6 +485,49 @@ describe("invoice mutations", () => {
     expect(entries).toHaveLength(1)
   })
 
+  test("records the signed-in user and their session on every entry of a create and a send", async () => {
+    const project = await makeProject()
+    const invoiceId = await createSentInvoice(project.id)
+
+    const entries = await database.select().from(auditLogs).orderBy(asc(auditLogs.seq))
+
+    expect(entries).toEqual([
+      expect.objectContaining({ event: "invoice.created", targetEntityId: invoiceId }),
+      expect.objectContaining({ event: "invoice.sent", targetEntityId: invoiceId })
+    ])
+    expect(entries).toEqual(
+      entries.map(() =>
+        expect.objectContaining({
+          actorType: "user",
+          actorId: ownerId,
+          sessionId: ownerSessionId,
+          actorRoles: ["owner"],
+          authMethod: null,
+          targetEntityType: "invoice"
+        })
+      )
+    )
+  })
+
+  test("creates no invoice and claims no number when its audit entry cannot be written", async () => {
+    const { createInvoice } = await import("../mutations")
+
+    const project = await makeProject()
+
+    mocks.auditInsertFailure.mockImplementationOnce(() => {
+      throw new Error("audit insert refused")
+    })
+
+    const result = await createInvoice({ projectId: project.id, ...makeInvoiceInput() })
+
+    const stored = await database.select().from(invoices)
+    const [settingsRow] = await database.select().from(settings)
+
+    expect(result).toEqual({ error: expect.any(String) })
+    expect(stored).toHaveLength(0)
+    expect(settingsRow?.nextInvoiceNumber).toBe(1)
+  })
+
   test("refuses every write to an assistant that is send-only privileged", async () => {
     const { sendInvoice } = await import("../mutations")
     const { softDeleteInvoice } = await import("../trashMutations")
@@ -492,7 +555,10 @@ describe("invoice conversion from an accepted proposal", () => {
     })
 
     mocks.headers.mockResolvedValue(new Headers({ "user-agent": "Vitest" }))
-    mocks.getSession.mockResolvedValue({ user: { id: ownerId, email: ownerEmail } })
+    mocks.getSession.mockResolvedValue({
+      session: { id: ownerSessionId },
+      user: { id: ownerId, email: ownerEmail }
+    })
     mocks.getCurrentRole.mockResolvedValue("owner")
   })
 

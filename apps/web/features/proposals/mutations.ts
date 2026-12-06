@@ -4,6 +4,8 @@ import { and, eq, inArray, isNull, sql } from "drizzle-orm"
 
 import { t } from "@/lib/i18n/server"
 
+import { writeAuditEntry, writeAuditEntryBestEffort } from "@/lib/audit"
+
 import { enqueueJob } from "@/lib/jobs"
 import { mintPublicToken } from "@/lib/publicToken"
 
@@ -19,7 +21,7 @@ import {
   requireProposalWrite,
   revalidateProposalPaths,
   type ProposalScope,
-  writeProposalAudit,
+  toProposalAuditEntry,
   ExpectedProposalError
 } from "./mutationContext"
 import { getProposalForEdit } from "./queries"
@@ -121,15 +123,19 @@ export async function createProposal(input: unknown): Promise<ProposalMutationRe
 
       await writeProposalLineItems(transaction, created.id, parsed.data, taxPercentages)
 
+      await writeAuditEntry(transaction, "proposal.created", {
+        ...toProposalAuditEntry(context, created.id),
+        metadata: {
+          projectId: scope.projectId,
+          clientId: scope.clientId,
+          totalCents: totals.totalCents,
+          lineItemCount: parsed.data.lineItems.length
+        }
+      })
+
       return created.id
     })
 
-    await writeProposalAudit(context, "proposal.created", proposalId, {
-      projectId: scope.projectId,
-      clientId: scope.clientId,
-      totalCents: totals.totalCents,
-      lineItemCount: parsed.data.lineItems.length
-    })
     await emitProposalCreated({
       proposalId,
       projectId: scope.projectId,
@@ -178,6 +184,7 @@ export async function updateProposal(input: unknown): Promise<ProposalMutationRe
       toLineItemInputs(parsed.data, taxPercentages),
       toDiscount(parsed.data)
     )
+    const changedFields = getChangedProposalFields(existing, parsed.data, scope)
 
     await database.transaction(async (transaction) => {
       const [updated] = await transaction
@@ -212,16 +219,18 @@ export async function updateProposal(input: unknown): Promise<ProposalMutationRe
       await transaction.delete(lineItems).where(eq(lineItems.proposalId, parsed.data.id))
 
       await writeProposalLineItems(transaction, parsed.data.id, parsed.data, taxPercentages)
+
+      await writeAuditEntry(transaction, "proposal.updated", {
+        ...toProposalAuditEntry(context, existing.id),
+        metadata: {
+          projectId: scope.projectId,
+          clientId: scope.clientId,
+          changedFields,
+          totalCents: totals.totalCents
+        }
+      })
     })
 
-    const changedFields = getChangedProposalFields(existing, parsed.data, scope)
-
-    await writeProposalAudit(context, "proposal.updated", existing.id, {
-      projectId: scope.projectId,
-      clientId: scope.clientId,
-      changedFields,
-      totalCents: totals.totalCents
-    })
     await emitProposalUpdated({
       proposalId: existing.id,
       projectId: scope.projectId,
@@ -309,11 +318,14 @@ export async function sendProposal(input: unknown): Promise<SendProposalResult> 
 
     // Never records `publicToken`: the audit trail is readable by anyone with database access, and
     // the token is a bearer credential for the public route (`security.md`).
-    await writeProposalAudit(context, "proposal.sent", sent.id, {
-      projectId: sent.projectId,
-      clientId: sent.clientId,
-      issuedAt: issuedAt.toISOString(),
-      lineItemCount
+    await writeAuditEntryBestEffort("proposal.sent", {
+      ...toProposalAuditEntry(context, sent.id),
+      metadata: {
+        projectId: sent.projectId,
+        clientId: sent.clientId,
+        issuedAt: issuedAt.toISOString(),
+        lineItemCount
+      }
     })
     await emitProposalSent({
       proposalId: sent.id,

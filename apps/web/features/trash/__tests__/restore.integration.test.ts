@@ -50,6 +50,7 @@ vi.mock("@/lib/logger", () => ({
 }))
 
 const ownerId = "00000000-0000-4000-8000-000000000801"
+const ownerSessionId = "session-trash-owner"
 const ownerEmail = "owner-trash@example.com"
 
 const deletedAt = new Date("2026-05-01T10:00:00.000Z")
@@ -61,7 +62,10 @@ describe("restoring deleted records", () => {
     await makeUser({ id: ownerId, email: ownerEmail })
 
     mocks.headers.mockResolvedValue(new Headers({ "user-agent": "Vitest" }))
-    mocks.getSession.mockResolvedValue({ user: { id: ownerId, email: ownerEmail } })
+    mocks.getSession.mockResolvedValue({
+      session: { id: ownerSessionId },
+      user: { id: ownerId, email: ownerEmail }
+    })
     mocks.getCurrentRole.mockResolvedValue("owner")
   })
 

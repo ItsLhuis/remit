@@ -6,6 +6,8 @@ import { and, eq, isNull } from "drizzle-orm"
 
 import { t } from "@/lib/i18n/server"
 
+import { writeAuditEntry } from "@/lib/audit"
+
 import { mintPublicToken } from "@/lib/publicToken"
 
 import { database } from "@/database"
@@ -19,7 +21,7 @@ import {
   loadInvoiceResult,
   requireInvoiceWrite,
   revalidateInvoicePaths,
-  writeInvoiceAudit,
+  toInvoiceAuditEntry,
   ExpectedInvoiceError
 } from "./mutationContext"
 import { getProposalInvoiceSnapshot } from "./queries"
@@ -102,16 +104,20 @@ export async function createInvoiceFromProposal(input: unknown): Promise<Invoice
         snapshotDiscount
       )
 
+      await writeAuditEntry(transaction, "invoice.created", {
+        ...toInvoiceAuditEntry(context, created.id),
+        metadata: {
+          proposalId: snapshot.id,
+          projectId: snapshot.projectId,
+          clientId: snapshot.clientId,
+          totalCents: totals.totalCents,
+          lineItemCount: snapshot.lineItems.length
+        }
+      })
+
       return created.id
     })
 
-    await writeInvoiceAudit(context, "invoice.created", invoiceId, {
-      proposalId: snapshot.id,
-      projectId: snapshot.projectId,
-      clientId: snapshot.clientId,
-      totalCents: totals.totalCents,
-      lineItemCount: snapshot.lineItems.length
-    })
     await emitInvoiceCreated({
       invoiceId,
       projectId: snapshot.projectId,

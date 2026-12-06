@@ -1,5 +1,7 @@
 import { and, eq, isNotNull, isNull, ne, sql } from "drizzle-orm"
 
+import { type AuditExecutor } from "@/lib/audit"
+
 import { database } from "@/database"
 import { creditNotes, invoices, payments } from "@/database/schema"
 
@@ -67,6 +69,13 @@ export type RecordStripePaymentWriteInput = {
   stripePaymentIntentId: string
 }
 
+// Writes an applied payment's audit entry inside the transaction that applied it, so the payment and
+// its record commit together or not at all.
+export type AppliedPaymentAudit = (
+  executor: AuditExecutor,
+  payment: AppliedPayment
+) => Promise<void>
+
 export type UpdatePaymentWriteInput = {
   id: string
   method: ManualPaymentMethod
@@ -100,9 +109,10 @@ type PaymentInsertValues = {
 }
 
 export async function recordPaymentWrite(
-  input: RecordPaymentWriteInput
+  input: RecordPaymentWriteInput,
+  audit: AppliedPaymentAudit
 ): Promise<PaymentWriteResult> {
-  return database.transaction(async (transaction) => {
+  return inAuditedTransaction(audit, async (transaction) => {
     const invoice = await lockInvoice(transaction, input.invoiceId)
 
     if (!invoice) return { status: "rejected", reason: "invoice_not_found" }
@@ -156,9 +166,10 @@ export async function recordStripePaymentWrite(
 }
 
 export async function updatePaymentWrite(
-  input: UpdatePaymentWriteInput
+  input: UpdatePaymentWriteInput,
+  audit: AppliedPaymentAudit
 ): Promise<PaymentWriteResult> {
-  return database.transaction(async (transaction) => {
+  return inAuditedTransaction(audit, async (transaction) => {
     const owner = await findPaymentInvoiceId(transaction, input.id)
 
     if (!owner) return { status: "rejected", reason: "payment_not_found" }
@@ -218,8 +229,11 @@ export async function updatePaymentWrite(
   })
 }
 
-export async function restorePaymentWrite(paymentId: string): Promise<PaymentWriteResult> {
-  return database.transaction(async (transaction) => {
+export async function restorePaymentWrite(
+  paymentId: string,
+  audit: AppliedPaymentAudit
+): Promise<PaymentWriteResult> {
+  return inAuditedTransaction(audit, async (transaction) => {
     const owner = await transaction.query.payments.findFirst({
       where: and(eq(payments.id, paymentId), isNotNull(payments.deletedAt)),
       columns: { invoiceId: true, amountCents: true }
@@ -278,8 +292,11 @@ export async function restorePaymentWrite(paymentId: string): Promise<PaymentWri
   })
 }
 
-export async function softDeletePaymentWrite(paymentId: string): Promise<PaymentWriteResult> {
-  return database.transaction(async (transaction) => {
+export async function softDeletePaymentWrite(
+  paymentId: string,
+  audit: AppliedPaymentAudit
+): Promise<PaymentWriteResult> {
+  return inAuditedTransaction(audit, async (transaction) => {
     const owner = await findPaymentInvoiceId(transaction, paymentId)
 
     if (!owner) return { status: "rejected", reason: "payment_not_found" }
@@ -321,12 +338,11 @@ export async function softDeletePaymentWrite(paymentId: string): Promise<Payment
 // same aggregate as every other payment. The balance is the one outstanding definition, credit notes
 // netted, so marking a credited invoice paid books the remainder the client owed and not the part
 // already credited.
-export async function settleInvoiceWrite(input: {
-  invoiceId: string
-  method: ManualPaymentMethod
-  paidAt: Date
-}): Promise<PaymentWriteResult> {
-  return database.transaction(async (transaction) => {
+export async function settleInvoiceWrite(
+  input: { invoiceId: string; method: ManualPaymentMethod; paidAt: Date },
+  audit: AppliedPaymentAudit
+): Promise<PaymentWriteResult> {
+  return inAuditedTransaction(audit, async (transaction) => {
     const invoice = await lockInvoice(transaction, input.invoiceId)
 
     if (!invoice) return { status: "rejected", reason: "invoice_not_found" }
@@ -374,6 +390,19 @@ export async function resettleInvoiceWrite(
     amountPaidCents,
     settlement,
     settledAt: new Date()
+  })
+}
+
+async function inAuditedTransaction(
+  audit: AppliedPaymentAudit,
+  write: (transaction: PaymentTransaction) => Promise<PaymentWriteResult>
+): Promise<PaymentWriteResult> {
+  return database.transaction(async (transaction) => {
+    const result = await write(transaction)
+
+    if (result.status === "applied") await audit(transaction, result.payment)
+
+    return result
   })
 }
 

@@ -144,6 +144,38 @@ neither the invitation id, which is the bearer credential of its link, nor the i
 <!-- prettier-ignore -->
 Enforced by: `apps/web/features/team/__tests__/mutations.integration.test.ts` `apps/web/features/team/services/__tests__/invitationAuditId.test.ts`
 
+### Requirement: A document action names the signed-in user and the session it ran under
+
+The system SHALL write the entries of the signed-in invoice, credit note, proposal, contract,
+payment and recurring invoice actions as a `user` actor with the session's row id and the role the
+action was allowed under. Where the action's write already runs in a transaction, the entry SHALL be
+written in that transaction; elsewhere it SHALL be written best-effort after the write.
+`contract.terminated` SHALL NOT carry the termination reason, which stays on the contract.
+
+#### Scenario: The owner creates and sends an invoice
+
+- WHEN the owner creates an invoice and sends it
+- THEN both entries name the owner as a `user` actor with the session row id and the role `owner`
+
+#### Scenario: The entry of a create cannot be written
+
+- WHEN the entry of an invoice, credit note, proposal or contract create, or of a recorded payment,
+  fails to insert
+- THEN the document or payment is not stored, no number is claimed, and the action returns an error
+
+#### Scenario: The owner marks an invoice paid
+
+- WHEN the owner marks an invoice paid and the `invoice.paid` entry fails to insert
+- THEN the payment that settles it is not booked either
+
+#### Scenario: The owner terminates a contract
+
+- WHEN the owner terminates a contract with a reason
+- THEN the entry carries the previous status and the termination time, and not the reason
+
+<!-- prettier-ignore -->
+Enforced by: `apps/web/features/invoices/__tests__/mutations.integration.test.ts` `apps/web/features/creditNotes/__tests__/mutations.integration.test.ts` `apps/web/features/proposals/__tests__/mutations.integration.test.ts` `apps/web/features/contracts/__tests__/mutations.integration.test.ts` `apps/web/features/payments/__tests__/mutations.integration.test.ts` `apps/web/features/recurringInvoices/__tests__/mutations.integration.test.ts`
+
 ### Requirement: Audit metadata carries ids and closed values only
 
 The system SHALL type the metadata of every audit event in one catalog, and SHALL refuse, before any
@@ -205,6 +237,14 @@ The public writers are `recordProposalResponse` and `writeOtpRequestedAudit`
 writes the tool calls that `getMcpSettingsPageData` (`apps/web/features/settings/mcp/queries.ts`)
 lists, and `toInvitationAuditId` (`apps/web/features/team/services/invitationAuditId.ts`) names a
 team invitation.
+
+The document features' role gates (`mutationContext.ts` in `features/invoices`, `creditNotes`,
+`proposals`, `contracts`, `payments` and `recurringInvoices`) read the session row id with the
+session, and `toSessionAuditEntry` (`apps/web/lib/auth/auditContext.ts`) turns that context into the
+`user` actor and the request metadata. The payment writes in
+`apps/web/features/payments/paymentWrites.ts` take an `AppliedPaymentAudit` callback that runs
+inside the transaction once a payment is applied, which is how `markInvoicePaid` writes
+`invoice.paid` in the transaction that books the payment.
 
 `writeAuditEntry` (`apps/web/lib/audit/writeAuditEntry.ts`) inserts through the transaction or
 database it is given. `writeAuditEntryBestEffort` writes through the database and, on a failure,

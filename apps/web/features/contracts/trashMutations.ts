@@ -4,6 +4,8 @@ import { and, eq, isNotNull, isNull } from "drizzle-orm"
 
 import { t } from "@/lib/i18n/server"
 
+import { writeAuditEntryBestEffort } from "@/lib/audit"
+
 import { database } from "@/database"
 import { clients, contracts, projects } from "@/database/schema"
 
@@ -15,7 +17,7 @@ import {
   handleContractActionError,
   requireContractDelete,
   revalidateContractPaths,
-  writeContractAudit
+  toContractAuditEntry
 } from "./mutationContext"
 import { contractIdSchema } from "./schemas"
 
@@ -46,11 +48,14 @@ export async function softDeleteContract(input: unknown): Promise<DeleteContract
 
     if (!deleted) throw new ExpectedContractError(t("contracts.errors.notFound"))
 
-    await writeContractAudit(context, "contract.deleted", deleted.id, {
-      projectId: deleted.projectId,
-      clientId: deleted.clientId,
-      status: deleted.status,
-      softDeleted: true
+    await writeAuditEntryBestEffort("contract.deleted", {
+      ...toContractAuditEntry(context, deleted.id),
+      metadata: {
+        projectId: deleted.projectId,
+        clientId: deleted.clientId,
+        status: deleted.status,
+        softDeleted: true
+      }
     })
     await emitContractDeleted({ contractId: deleted.id, userId: context.userId })
 
@@ -117,10 +122,13 @@ export async function restoreContract(input: unknown): Promise<DeleteContractRes
 
     if (!restored) throw new ExpectedContractError(t("contracts.errors.notFound"))
 
-    await writeContractAudit(context, "contract.restored", restored.id, {
-      projectId: restored.projectId,
-      clientId: restored.clientId,
-      status: restored.status
+    await writeAuditEntryBestEffort("contract.restored", {
+      ...toContractAuditEntry(context, restored.id),
+      metadata: {
+        projectId: restored.projectId,
+        clientId: restored.clientId,
+        status: restored.status
+      }
     })
 
     revalidateContractPaths(restored)

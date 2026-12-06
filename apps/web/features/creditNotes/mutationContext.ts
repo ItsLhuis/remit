@@ -7,9 +7,8 @@ import { sql } from "drizzle-orm"
 import { t } from "@/lib/i18n/server"
 
 import { auth } from "@/lib/auth"
+import { toSessionAuditEntry, type SessionAuditEntry } from "@/lib/auth/auditContext"
 import { getCurrentRole, type Role } from "@/lib/auth/session"
-
-import { writeAudit } from "@/lib/audit"
 
 import { logger } from "@/lib/logger"
 
@@ -26,15 +25,13 @@ import { generateCreditNoteNumber } from "./services"
 // there.
 export type CreditNoteWriteContext = {
   userId: string
+  sessionId: string
   role: Role
   ipAddress: string | null
   userAgent: string | null
 }
 
 export type CreditNoteWriteGate = { context: CreditNoteWriteContext } | { error: string }
-
-export type CreditNoteAuditEvent =
-  "credit_note.created" | "credit_note.deleted" | "credit_note.restored"
 
 export type CreditNoteActionErrorContext = {
   action: string
@@ -92,21 +89,11 @@ export async function claimCreditNoteNumber(transaction: CreditNoteTransaction):
   })
 }
 
-export async function writeCreditNoteAudit(
+export function toCreditNoteAuditEntry(
   context: CreditNoteWriteContext,
-  event: CreditNoteAuditEvent,
-  creditNoteId: string,
-  metadata: Record<string, unknown>
-): Promise<void> {
-  await writeAudit(event, {
-    actorUserId: context.userId,
-    actorRole: context.role,
-    targetEntityType: "credit_note",
-    targetEntityId: creditNoteId,
-    metadata,
-    ipAddress: context.ipAddress,
-    userAgent: context.userAgent
-  })
+  creditNoteId: string
+): SessionAuditEntry {
+  return toSessionAuditEntry(context, { type: "credit_note", id: creditNoteId })
 }
 
 export function handleCreditNoteActionError(
@@ -166,6 +153,7 @@ async function getCreditNoteActionContext(): Promise<CreditNoteWriteGate> {
   return {
     context: {
       userId: session.user.id,
+      sessionId: session.session.id,
       role,
       ipAddress: getIpAddress(requestHeaders),
       userAgent: requestHeaders.get("user-agent")

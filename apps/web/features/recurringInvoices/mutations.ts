@@ -4,6 +4,8 @@ import { and, eq, inArray, isNotNull, isNull } from "drizzle-orm"
 
 import { t } from "@/lib/i18n/server"
 
+import { writeAuditEntryBestEffort } from "@/lib/audit"
+
 import { database } from "@/database"
 import { clients, projects, recurringInvoices, taxRates } from "@/database/schema"
 
@@ -16,9 +18,8 @@ import {
   requireRecurringInvoiceDelete,
   requireRecurringInvoiceWrite,
   revalidateRecurringInvoicePaths,
-  writeRecurringInvoiceAudit,
+  toRecurringInvoiceAuditEntry,
   ExpectedRecurringInvoiceError,
-  type RecurringInvoiceAuditEvent,
   type RecurringInvoiceWriteContext
 } from "./mutationContext"
 import {
@@ -60,13 +61,16 @@ export async function createRecurringInvoice(
 
     if (!created) throw new Error("Recurring invoice insert returned no row")
 
-    await writeRecurringInvoiceAudit(context, "recurring_invoice.created", created.id, {
-      clientId: parsed.data.clientId,
-      projectId: parsed.data.projectId,
-      cadence: parsed.data.cadence,
-      autoSend: parsed.data.autoSend,
-      isRetainer: parsed.data.includedHours !== null,
-      lineItemCount: parsed.data.lineItems.length
+    await writeAuditEntryBestEffort("recurring_invoice.created", {
+      ...toRecurringInvoiceAuditEntry(context, created.id),
+      metadata: {
+        clientId: parsed.data.clientId,
+        projectId: parsed.data.projectId,
+        cadence: parsed.data.cadence,
+        autoSend: parsed.data.autoSend,
+        isRetainer: parsed.data.includedHours !== null,
+        lineItemCount: parsed.data.lineItems.length
+      }
     })
 
     revalidateRecurringInvoicePaths({ id: created.id, clientId: parsed.data.clientId })
@@ -119,13 +123,16 @@ export async function updateRecurringInvoice(
 
     if (!updated) throw new ExpectedRecurringInvoiceError(t("recurringInvoices.errors.notFound"))
 
-    await writeRecurringInvoiceAudit(context, "recurring_invoice.updated", updated.id, {
-      clientId: parsed.data.clientId,
-      projectId: parsed.data.projectId,
-      cadence: parsed.data.cadence,
-      autoSend: parsed.data.autoSend,
-      isRetainer: parsed.data.includedHours !== null,
-      lineItemCount: parsed.data.lineItems.length
+    await writeAuditEntryBestEffort("recurring_invoice.updated", {
+      ...toRecurringInvoiceAuditEntry(context, updated.id),
+      metadata: {
+        clientId: parsed.data.clientId,
+        projectId: parsed.data.projectId,
+        cadence: parsed.data.cadence,
+        autoSend: parsed.data.autoSend,
+        isRetainer: parsed.data.includedHours !== null,
+        lineItemCount: parsed.data.lineItems.length
+      }
     })
 
     revalidateRecurringInvoicePaths({ id: updated.id, clientId: parsed.data.clientId })
@@ -234,8 +241,11 @@ export async function restoreRecurringInvoice(
 
     if (!restored) throw new ExpectedRecurringInvoiceError(t("recurringInvoices.errors.notFound"))
 
-    await writeRecurringInvoiceAudit(context, "recurring_invoice.restored", restored.id, {
-      clientId: restored.clientId
+    await writeAuditEntryBestEffort("recurring_invoice.restored", {
+      ...toRecurringInvoiceAuditEntry(context, restored.id),
+      metadata: {
+        clientId: restored.clientId
+      }
     })
 
     revalidateRecurringInvoicePaths(restored)
@@ -273,9 +283,12 @@ export async function softDeleteRecurringInvoice(
 
     if (!deleted) throw new ExpectedRecurringInvoiceError(t("recurringInvoices.errors.notFound"))
 
-    await writeRecurringInvoiceAudit(context, "recurring_invoice.deleted", deleted.id, {
-      clientId: deleted.clientId,
-      softDeleted: true
+    await writeAuditEntryBestEffort("recurring_invoice.deleted", {
+      ...toRecurringInvoiceAuditEntry(context, deleted.id),
+      metadata: {
+        clientId: deleted.clientId,
+        softDeleted: true
+      }
     })
 
     revalidateRecurringInvoicePaths(deleted)
@@ -291,11 +304,14 @@ export async function softDeleteRecurringInvoice(
   }
 }
 
+type ScheduleStatusEvent =
+  "recurring_invoice.paused" | "recurring_invoice.resumed" | "recurring_invoice.cancelled"
+
 type ScheduleStatusChange = {
   input: unknown
   context: RecurringInvoiceWriteContext
   nextStatus: RecurringInvoiceStatus
-  event: RecurringInvoiceAuditEvent
+  event: ScheduleStatusEvent
   action: string
 }
 
@@ -339,10 +355,13 @@ async function changeScheduleStatus({
       throw new ExpectedRecurringInvoiceError(t("recurringInvoices.errors.invalidTransition"))
     }
 
-    await writeRecurringInvoiceAudit(context, event, changed.id, {
-      clientId: changed.clientId,
-      from: existing.status,
-      to: transition.nextStatus
+    await writeAuditEntryBestEffort(event, {
+      ...toRecurringInvoiceAuditEntry(context, changed.id),
+      metadata: {
+        clientId: changed.clientId,
+        from: existing.status,
+        to: transition.nextStatus
+      }
     })
 
     revalidateRecurringInvoicePaths(changed)

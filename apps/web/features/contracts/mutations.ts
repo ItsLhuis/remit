@@ -6,6 +6,8 @@ import { and, eq, inArray, isNull, sql } from "drizzle-orm"
 
 import { t } from "@/lib/i18n/server"
 
+import { writeAuditEntry, writeAuditEntryBestEffort } from "@/lib/audit"
+
 import { enqueueJob } from "@/lib/jobs"
 import { mintPublicToken } from "@/lib/publicToken"
 
@@ -31,7 +33,7 @@ import {
   requireContractWrite,
   revalidateContractPaths,
   type ContractParentIds,
-  writeContractAudit,
+  toContractAuditEntry,
   ExpectedContractError
 } from "./mutationContext"
 import { getContractForEdit } from "./queries"
@@ -107,14 +109,18 @@ export async function createContract(input: unknown): Promise<ContractMutationRe
 
       if (!created) throw new Error("Contract insert returned no row")
 
+      await writeAuditEntry(transaction, "contract.created", {
+        ...toContractAuditEntry(context, created.id),
+        metadata: {
+          projectId: parents.projectId,
+          clientId: parents.clientId,
+          blockCount: parsed.data.blocks.length
+        }
+      })
+
       return created.id
     })
 
-    await writeContractAudit(context, "contract.created", contractId, {
-      projectId: parents.projectId,
-      clientId: parents.clientId,
-      blockCount: parsed.data.blocks.length
-    })
     await emitContractCreated({
       contractId,
       projectId: parents.projectId,
@@ -186,15 +192,19 @@ export async function createContractFromProposal(input: unknown): Promise<Contra
 
       if (!created) throw new Error("Contract insert returned no row")
 
+      await writeAuditEntry(transaction, "contract.created", {
+        ...toContractAuditEntry(context, created.id),
+        metadata: {
+          proposalId: proposal.id,
+          projectId: proposal.projectId,
+          clientId: proposal.clientId,
+          blockCount: blocks.length
+        }
+      })
+
       return created.id
     })
 
-    await writeContractAudit(context, "contract.created", contractId, {
-      proposalId: proposal.id,
-      projectId: proposal.projectId,
-      clientId: proposal.clientId,
-      blockCount: blocks.length
-    })
     await emitContractCreated({
       contractId,
       projectId: proposal.projectId,
@@ -269,10 +279,13 @@ export async function updateContract(input: unknown): Promise<ContractMutationRe
 
     const changedFields = getChangedContractFields(existing, { ...parsed.data, ...parents })
 
-    await writeContractAudit(context, "contract.updated", existing.id, {
-      projectId: parents.projectId,
-      clientId: parents.clientId,
-      changedFields
+    await writeAuditEntryBestEffort("contract.updated", {
+      ...toContractAuditEntry(context, existing.id),
+      metadata: {
+        projectId: parents.projectId,
+        clientId: parents.clientId,
+        changedFields
+      }
     })
     await emitContractUpdated({
       contractId: existing.id,
@@ -347,11 +360,14 @@ export async function sendContract(input: unknown): Promise<SendContractResult> 
 
     // Never records `publicToken`: the audit trail is readable by anyone with database access, and
     // the token is a bearer credential for the public signing route (`security.md`).
-    await writeContractAudit(context, "contract.sent", sent.id, {
-      projectId: sent.projectId,
-      clientId: sent.clientId,
-      issuedAt: issuedAt.toISOString(),
-      blockCount: snapshot.data.length
+    await writeAuditEntryBestEffort("contract.sent", {
+      ...toContractAuditEntry(context, sent.id),
+      metadata: {
+        projectId: sent.projectId,
+        clientId: sent.clientId,
+        issuedAt: issuedAt.toISOString(),
+        blockCount: snapshot.data.length
+      }
     })
     await emitContractSent({ contractId: sent.id, userId: context.userId })
     // `email: true` chains the client's copy behind the render, so the mail always has a PDF to
@@ -422,11 +438,14 @@ export async function terminateContract(input: unknown): Promise<TerminateContra
 
     if (!terminated) throw new ExpectedContractError(t("contracts.errors.invalidTransition"))
 
-    // The reason is business content, not a secret, so it is recorded in full.
-    await writeContractAudit(context, "contract.terminated", terminated.id, {
-      previousStatus: existing.status,
-      terminatedAt: terminatedAt.toISOString(),
-      terminationReason: parsed.data.terminationReason
+    // Never the reason: it is text a person typed, which an insert-only row could not forget. It
+    // stays on `contracts.termination_reason`.
+    await writeAuditEntryBestEffort("contract.terminated", {
+      ...toContractAuditEntry(context, terminated.id),
+      metadata: {
+        previousStatus: existing.status,
+        terminatedAt: terminatedAt.toISOString()
+      }
     })
     await emitContractTerminated({ contractId: terminated.id, userId: context.userId })
 

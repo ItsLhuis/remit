@@ -5,9 +5,8 @@ import { headers } from "next/headers"
 import { t } from "@/lib/i18n/server"
 
 import { auth } from "@/lib/auth"
+import { toSessionAuditEntry, type SessionAuditEntry } from "@/lib/auth/auditContext"
 import { getCurrentRole, type Role } from "@/lib/auth/session"
-
-import { writeAudit } from "@/lib/audit"
 
 import { logger } from "@/lib/logger"
 
@@ -18,21 +17,13 @@ import { getIpAddress } from "@/lib/utils"
 // error class and the write-context types below could not live there.
 export type ProposalWriteContext = {
   userId: string
+  sessionId: string
   role: Role
   ipAddress: string | null
   userAgent: string | null
 }
 
 export type ProposalWriteGate = { context: ProposalWriteContext } | { error: string }
-
-export type ProposalAuditEvent =
-  | "proposal.created"
-  | "proposal.updated"
-  | "proposal.sent"
-  | "proposal.deleted"
-  | "proposal.restored"
-  | "proposal.public_link.rotated"
-  | "proposal.public_link.revoked"
 
 export type ProposalActionErrorContext = {
   action: string
@@ -85,21 +76,11 @@ export function revalidateProposalPaths(scope: ProposalScope, proposalId: string
   if (scope.clientId) revalidatePath(`/clients/${scope.clientId}`)
 }
 
-export async function writeProposalAudit(
+export function toProposalAuditEntry(
   context: ProposalWriteContext,
-  event: ProposalAuditEvent,
-  proposalId: string,
-  metadata: Record<string, unknown>
-): Promise<void> {
-  await writeAudit(event, {
-    actorUserId: context.userId,
-    actorRole: context.role,
-    targetEntityType: "proposal",
-    targetEntityId: proposalId,
-    metadata,
-    ipAddress: context.ipAddress,
-    userAgent: context.userAgent
-  })
+  proposalId: string
+): SessionAuditEntry {
+  return toSessionAuditEntry(context, { type: "proposal", id: proposalId })
 }
 
 export function handleProposalActionError(
@@ -136,6 +117,7 @@ async function getProposalActionContext(): Promise<ProposalWriteGate> {
   return {
     context: {
       userId: session.user.id,
+      sessionId: session.session.id,
       role,
       ipAddress: getIpAddress(requestHeaders),
       userAgent: requestHeaders.get("user-agent")

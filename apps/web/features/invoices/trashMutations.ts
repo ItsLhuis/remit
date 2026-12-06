@@ -4,6 +4,8 @@ import { and, eq, isNotNull, isNull } from "drizzle-orm"
 
 import { t } from "@/lib/i18n/server"
 
+import { writeAuditEntryBestEffort } from "@/lib/audit"
+
 import { database } from "@/database"
 import { clients, invoices, projects } from "@/database/schema"
 
@@ -15,7 +17,7 @@ import {
   handleInvoiceActionError,
   requireInvoiceDelete,
   revalidateInvoicePaths,
-  writeInvoiceAudit
+  toInvoiceAuditEntry
 } from "./mutationContext"
 import { invoiceIdSchema } from "./schemas"
 import { type DeleteInvoiceResult } from "./types"
@@ -45,11 +47,14 @@ export async function softDeleteInvoice(input: unknown): Promise<DeleteInvoiceRe
 
     if (!deleted) throw new ExpectedInvoiceError(t("invoices.errors.notFound"))
 
-    await writeInvoiceAudit(context, "invoice.deleted", deleted.id, {
-      projectId: deleted.projectId,
-      clientId: deleted.clientId,
-      status: deleted.status,
-      softDeleted: true
+    await writeAuditEntryBestEffort("invoice.deleted", {
+      ...toInvoiceAuditEntry(context, deleted.id),
+      metadata: {
+        projectId: deleted.projectId,
+        clientId: deleted.clientId,
+        status: deleted.status,
+        softDeleted: true
+      }
     })
     await emitInvoiceDeleted({ invoiceId: deleted.id, userId: context.userId })
 
@@ -116,10 +121,13 @@ export async function restoreInvoice(input: unknown): Promise<DeleteInvoiceResul
 
     if (!restored) throw new ExpectedInvoiceError(t("invoices.errors.notFound"))
 
-    await writeInvoiceAudit(context, "invoice.restored", restored.id, {
-      projectId: restored.projectId,
-      clientId: restored.clientId,
-      status: restored.status
+    await writeAuditEntryBestEffort("invoice.restored", {
+      ...toInvoiceAuditEntry(context, restored.id),
+      metadata: {
+        projectId: restored.projectId,
+        clientId: restored.clientId,
+        status: restored.status
+      }
     })
 
     revalidateInvoicePaths(restored)

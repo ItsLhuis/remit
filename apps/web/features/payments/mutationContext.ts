@@ -5,9 +5,8 @@ import { headers } from "next/headers"
 import { t } from "@/lib/i18n/server"
 
 import { auth } from "@/lib/auth"
+import { toSessionAuditEntry, type SessionAuditEntry } from "@/lib/auth/auditContext"
 import { getCurrentRole, type Role } from "@/lib/auth/session"
-
-import { writeAudit } from "@/lib/audit"
 
 import { logger } from "@/lib/logger"
 
@@ -20,9 +19,6 @@ import { type PaymentActor } from "./types"
 // kept beside mutations.ts rather than inside it because a `"use server"` module may export nothing
 // but async functions — the synchronous helpers and the types below could not live there.
 export type PaymentWriteGate = { context: PaymentActor } | { error: string }
-
-export type PaymentAuditEvent =
-  "payment.recorded" | "payment.updated" | "payment.deleted" | "payment.restored"
 
 export type PaymentInvoiceRef = {
   id: string
@@ -41,21 +37,8 @@ export function requirePaymentDelete(): Promise<PaymentWriteGate> {
   return requirePaymentRole(["owner"])
 }
 
-export async function writePaymentAudit(
-  actor: PaymentActor,
-  event: PaymentAuditEvent,
-  paymentId: string,
-  metadata: Record<string, unknown>
-): Promise<void> {
-  await writeAudit(event, {
-    actorUserId: actor.userId,
-    actorRole: actor.role,
-    targetEntityType: "payment",
-    targetEntityId: paymentId,
-    metadata,
-    ipAddress: actor.ipAddress,
-    userAgent: actor.userAgent
-  })
+export function toPaymentAuditEntry(actor: PaymentActor, paymentId: string): SessionAuditEntry {
+  return toSessionAuditEntry(actor, { type: "payment", id: paymentId })
 }
 
 // One translated message per reason, so the same rejection reads the same way whether it came from
@@ -141,6 +124,7 @@ async function getPaymentActionContext(): Promise<PaymentWriteGate> {
   return {
     context: {
       userId: session.user.id,
+      sessionId: session.session.id,
       role,
       ipAddress: getIpAddress(requestHeaders),
       userAgent: requestHeaders.get("user-agent")

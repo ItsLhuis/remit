@@ -4,6 +4,8 @@ import { and, eq, isNotNull, isNull } from "drizzle-orm"
 
 import { t } from "@/lib/i18n/server"
 
+import { writeAuditEntryBestEffort } from "@/lib/audit"
+
 import { database } from "@/database"
 import { clients, projects, proposals } from "@/database/schema"
 
@@ -15,7 +17,7 @@ import {
   handleProposalActionError,
   requireProposalDelete,
   revalidateProposalPaths,
-  writeProposalAudit
+  toProposalAuditEntry
 } from "./mutationContext"
 import { proposalIdSchema } from "./schemas"
 
@@ -46,11 +48,14 @@ export async function softDeleteProposal(input: unknown): Promise<DeleteProposal
 
     if (!deleted) throw new ExpectedProposalError(t("proposals.errors.notFound"))
 
-    await writeProposalAudit(context, "proposal.deleted", deleted.id, {
-      projectId: deleted.projectId,
-      clientId: deleted.clientId,
-      status: deleted.status,
-      softDeleted: true
+    await writeAuditEntryBestEffort("proposal.deleted", {
+      ...toProposalAuditEntry(context, deleted.id),
+      metadata: {
+        projectId: deleted.projectId,
+        clientId: deleted.clientId,
+        status: deleted.status,
+        softDeleted: true
+      }
     })
     await emitProposalDeleted({
       proposalId: deleted.id,
@@ -122,10 +127,13 @@ export async function restoreProposal(input: unknown): Promise<DeleteProposalRes
 
     if (!restored) throw new ExpectedProposalError(t("proposals.errors.notFound"))
 
-    await writeProposalAudit(context, "proposal.restored", restored.id, {
-      projectId: restored.projectId,
-      clientId: restored.clientId,
-      status: restored.status
+    await writeAuditEntryBestEffort("proposal.restored", {
+      ...toProposalAuditEntry(context, restored.id),
+      metadata: {
+        projectId: restored.projectId,
+        clientId: restored.clientId,
+        status: restored.status
+      }
     })
 
     revalidateProposalPaths(restored, restored.id)

@@ -4,6 +4,8 @@ import { and, eq, isNull } from "drizzle-orm"
 
 import { t } from "@/lib/i18n/server"
 
+import { writeAuditEntryBestEffort } from "@/lib/audit"
+
 import { mintPublicToken } from "@/lib/publicToken"
 
 import { database } from "@/database"
@@ -13,7 +15,7 @@ import {
   handleProposalActionError,
   requireProposalPublicLink,
   revalidateProposalPaths,
-  writeProposalAudit,
+  toProposalAuditEntry,
   ExpectedProposalError
 } from "./mutationContext"
 import { proposalIdSchema } from "./schemas"
@@ -54,10 +56,13 @@ export async function rotateProposalPublicLink(input: unknown): Promise<Proposal
     // Records that the link changed and what it changed from, never either token: the audit trail is
     // readable by anyone with database access, and the old and new values are both bearer
     // credentials for `/p/[token]` (`security.md`).
-    await writeProposalAudit(context, "proposal.public_link.rotated", rotated.id, {
-      projectId: rotated.projectId,
-      clientId: rotated.clientId,
-      previousState: existing.publicToken ? "live" : "none"
+    await writeAuditEntryBestEffort("proposal.public_link.rotated", {
+      ...toProposalAuditEntry(context, rotated.id),
+      metadata: {
+        projectId: rotated.projectId,
+        clientId: rotated.clientId,
+        previousState: existing.publicToken ? "live" : "none"
+      }
     })
 
     revalidateProposalPaths(rotated, rotated.id)
@@ -103,9 +108,12 @@ export async function revokeProposalPublicLink(input: unknown): Promise<Proposal
 
     if (!revoked) throw new ExpectedProposalError(t("proposals.errors.notFound"))
 
-    await writeProposalAudit(context, "proposal.public_link.revoked", revoked.id, {
-      projectId: revoked.projectId,
-      clientId: revoked.clientId
+    await writeAuditEntryBestEffort("proposal.public_link.revoked", {
+      ...toProposalAuditEntry(context, revoked.id),
+      metadata: {
+        projectId: revoked.projectId,
+        clientId: revoked.clientId
+      }
     })
 
     revalidateProposalPaths(revoked, revoked.id)

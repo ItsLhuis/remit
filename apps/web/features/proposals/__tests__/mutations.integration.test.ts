@@ -8,6 +8,7 @@ import { makeClient, makeProject, makeProposal, makeSettings, makeUser } from "@
 import { database } from "@/tests/integration/database"
 
 const mocks = vi.hoisted(() => ({
+  auditInsertFailure: vi.fn(),
   emit: vi.fn(),
   enqueueJob: vi.fn(),
   getCurrentRole: vi.fn(),
@@ -37,6 +38,21 @@ vi.mock("@/lib/auth/session", () => ({
   getCurrentRole: mocks.getCurrentRole
 }))
 
+// The real writer, with a hook that can make one insert fail, so a test can show a write and its
+// entry commit together or not at all.
+vi.mock("@/lib/audit", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/audit")>()
+
+  return {
+    ...actual,
+    writeAuditEntry: async (...args: Parameters<typeof actual.writeAuditEntry>) => {
+      mocks.auditInsertFailure()
+
+      await actual.writeAuditEntry(...args)
+    }
+  }
+})
+
 vi.mock("@/lib/events", () => ({
   emit: mocks.emit
 }))
@@ -55,6 +71,7 @@ vi.mock("@/lib/logger", () => ({
 }))
 
 const ownerId = "00000000-0000-4000-8000-000000000b01"
+const ownerSessionId = "session-proposals-owner"
 const ownerEmail = "owner-proposals@example.com"
 
 function makeLineItemInput(overrides?: Record<string, unknown>) {
@@ -108,7 +125,10 @@ describe("proposal mutations", () => {
         "x-forwarded-for": "203.0.113.50, 198.51.100.2"
       })
     )
-    mocks.getSession.mockResolvedValue({ user: { id: ownerId, email: ownerEmail } })
+    mocks.getSession.mockResolvedValue({
+      session: { id: ownerSessionId },
+      user: { id: ownerId, email: ownerEmail }
+    })
     mocks.getCurrentRole.mockResolvedValue("owner")
   })
 
@@ -505,6 +525,53 @@ describe("proposal mutations", () => {
     const entries = await database.select().from(auditLogs)
 
     expect(entries.some((entry) => entry.event === "proposal.deleted")).toBe(true)
+  })
+
+  test("records the signed-in user and their session on a create and a delete", async () => {
+    const { createProposal } = await import("../mutations")
+    const { softDeleteProposal } = await import("../trashMutations")
+
+    const project = await makeProject()
+
+    const result = await createProposal(makeProposalInput({ projectId: project.id }))
+
+    if ("error" in result) throw new Error(result.error)
+
+    await softDeleteProposal({ id: result.data.proposal.id })
+
+    const entries = await database.select().from(auditLogs).orderBy(asc(auditLogs.seq))
+    const principal = {
+      actorType: "user",
+      actorId: ownerId,
+      sessionId: ownerSessionId,
+      actorRoles: ["owner"],
+      targetEntityType: "proposal",
+      targetEntityId: result.data.proposal.id
+    }
+
+    expect(entries).toEqual([
+      expect.objectContaining({ event: "proposal.created", ...principal }),
+      expect.objectContaining({ event: "proposal.deleted", ...principal })
+    ])
+  })
+
+  test("creates no proposal and claims no number when its audit entry cannot be written", async () => {
+    const { createProposal } = await import("../mutations")
+
+    const project = await makeProject()
+
+    mocks.auditInsertFailure.mockImplementationOnce(() => {
+      throw new Error("audit insert refused")
+    })
+
+    const result = await createProposal(makeProposalInput({ projectId: project.id }))
+
+    const stored = await database.select().from(proposals)
+    const [settingsRow] = await database.select().from(settings)
+
+    expect(result).toEqual({ error: expect.any(String) })
+    expect(stored).toHaveLength(0)
+    expect(settingsRow?.nextProposalNumber).toBe(1)
   })
 
   test("refuses every write for a role without proposal permissions", async () => {

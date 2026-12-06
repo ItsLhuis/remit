@@ -8,6 +8,7 @@ import { makeInvoice, makePayment, makeSettings, makeUser } from "@/tests/factor
 import { database } from "@/tests/integration/database"
 
 const mocks = vi.hoisted(() => ({
+  auditInsertFailure: vi.fn(),
   emit: vi.fn(),
   getCurrentRole: vi.fn(),
   getSession: vi.fn(),
@@ -36,6 +37,21 @@ vi.mock("@/lib/auth/session", () => ({
   getCurrentRole: mocks.getCurrentRole
 }))
 
+// The real writer, with a hook that can make one insert fail, so a test can show a write and its
+// entry commit together or not at all.
+vi.mock("@/lib/audit", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/audit")>()
+
+  return {
+    ...actual,
+    writeAuditEntry: async (...args: Parameters<typeof actual.writeAuditEntry>) => {
+      mocks.auditInsertFailure()
+
+      await actual.writeAuditEntry(...args)
+    }
+  }
+})
+
 vi.mock("@/lib/events", () => ({
   emit: mocks.emit
 }))
@@ -50,6 +66,7 @@ vi.mock("@/lib/logger", () => ({
 }))
 
 const ownerId = "00000000-0000-4000-8000-000000000d01"
+const ownerSessionId = "session-payments-owner"
 const ownerEmail = "owner-payments@example.com"
 
 function makePaymentInput(overrides?: Record<string, unknown>) {
@@ -96,7 +113,10 @@ describe("payment mutations", () => {
         "x-forwarded-for": "203.0.113.50, 198.51.100.2"
       })
     )
-    mocks.getSession.mockResolvedValue({ user: { id: ownerId, email: ownerEmail } })
+    mocks.getSession.mockResolvedValue({
+      session: { id: ownerSessionId },
+      user: { id: ownerId, email: ownerEmail }
+    })
     mocks.getCurrentRole.mockResolvedValue("owner")
   })
 
@@ -348,6 +368,31 @@ describe("payment mutations", () => {
     expect(entries).toHaveLength(1)
     expect(entries[0]?.ipAddress).toBe("203.0.113.50")
     expect(entries[0]?.metadata).toMatchObject({ invoiceId: invoice.id, amountCents: 10000 })
+    expect(entries[0]).toMatchObject({
+      actorType: "user",
+      actorId: ownerId,
+      sessionId: ownerSessionId,
+      actorRoles: ["owner"],
+      targetEntityType: "payment"
+    })
+  })
+
+  test("records no payment and leaves the invoice unpaid when its audit entry cannot be written", async () => {
+    const { recordPayment } = await import("../mutations")
+
+    const invoice = await makeSentInvoice(30000)
+
+    mocks.auditInsertFailure.mockImplementationOnce(() => {
+      throw new Error("audit insert refused")
+    })
+
+    const result = await recordPayment({ invoiceId: invoice.id, ...makePaymentInput() })
+
+    const stored = await readInvoice(invoice.id)
+
+    expect(result).toEqual({ error: expect.any(String) })
+    expect(await listRecordedPayments(invoice.id)).toHaveLength(0)
+    expect(Number(stored.amountPaidCents)).toBe(0)
   })
 })
 
@@ -359,7 +404,10 @@ describe("mark as paid through the payments aggregate", () => {
     await makeSettings({})
 
     mocks.headers.mockResolvedValue(new Headers({ "user-agent": "Vitest" }))
-    mocks.getSession.mockResolvedValue({ user: { id: ownerId, email: ownerEmail } })
+    mocks.getSession.mockResolvedValue({
+      session: { id: ownerSessionId },
+      user: { id: ownerId, email: ownerEmail }
+    })
     mocks.getCurrentRole.mockResolvedValue("owner")
   })
 
@@ -407,5 +455,52 @@ describe("mark as paid through the payments aggregate", () => {
 
     expect(mocks.emit.mock.calls.filter(([event]) => event === "invoice.paid")).toHaveLength(1)
     expect(mocks.emit.mock.calls.filter(([event]) => event === "payment.received")).toHaveLength(1)
+  })
+
+  test("audits the payment and the paid invoice as the signed-in user", async () => {
+    const { markInvoicePaid } = await import("@/features/invoices/mutations")
+
+    const invoice = await makeSentInvoice(30000)
+
+    await markInvoicePaid({ id: invoice.id })
+
+    const entries = await database.select().from(auditLogs).orderBy(asc(auditLogs.seq))
+    const principal = { actorType: "user", actorId: ownerId, sessionId: ownerSessionId }
+
+    expect(entries).toEqual([
+      expect.objectContaining({
+        event: "payment.recorded",
+        targetEntityType: "payment",
+        ...principal
+      }),
+      expect.objectContaining({
+        event: "invoice.paid",
+        targetEntityType: "invoice",
+        targetEntityId: invoice.id,
+        ...principal
+      })
+    ])
+  })
+
+  test("books no payment when the paid invoice's audit entry cannot be written", async () => {
+    const { markInvoicePaid } = await import("@/features/invoices/mutations")
+
+    const invoice = await makeSentInvoice(30000)
+
+    mocks.auditInsertFailure
+      .mockImplementationOnce(() => undefined)
+      .mockImplementationOnce(() => {
+        throw new Error("audit insert refused")
+      })
+
+    const result = await markInvoicePaid({ id: invoice.id })
+
+    const stored = await readInvoice(invoice.id)
+    const entries = await database.select().from(auditLogs)
+
+    expect(result).toEqual({ error: expect.any(String) })
+    expect(await listRecordedPayments(invoice.id)).toHaveLength(0)
+    expect(stored.status).toBe("sent")
+    expect(entries).toHaveLength(0)
   })
 })

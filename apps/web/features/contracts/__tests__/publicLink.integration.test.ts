@@ -64,6 +64,7 @@ vi.mock("@/lib/publicToken", async (importOriginal) => {
 })
 
 const ownerId = "00000000-0000-4000-8000-0000000004c1"
+const ownerSessionId = "session-contracts-owner"
 
 async function makeSentContract(overrides?: Record<string, unknown>) {
   const client = await makeClient({ name: "Northwind Ltd", email: "ops@northwind.test" })
@@ -99,7 +100,7 @@ describe("contract public link lifecycle", () => {
     mocks.headers.mockResolvedValue(
       new Headers({ "user-agent": "Vitest", "x-forwarded-for": "203.0.113.50" })
     )
-    mocks.getSession.mockResolvedValue({ user: { id: ownerId } })
+    mocks.getSession.mockResolvedValue({ session: { id: ownerSessionId }, user: { id: ownerId } })
     mocks.getCurrentRole.mockResolvedValue("owner")
   })
 
