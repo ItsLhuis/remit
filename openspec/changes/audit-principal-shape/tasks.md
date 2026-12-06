@@ -184,11 +184,13 @@ passes `pnpm lint` and `pnpm typecheck`. Each task that changes behaviour adds i
 
 - [ ] 11. The sealer and its seal tables
   - Do:
-    - Add the `audit_seals` (with `epoch`, `horizon`) and `audit_sealed_rows` schemas with
-      `pnpm database:generate`, and their insert-only guards in a hand-written migration.
+    - Add the `audit_seals` (with `epoch`, `horizon` and the contiguous `watermark`, A45) and
+      `audit_sealed_rows` (`seq` as its primary key, A44) schemas with `pnpm database:generate`, and
+      their insert-only guards in a hand-written migration.
     - `features/auditChain/systemWrites.ts` holds the sealing pass (design "Sealer"): seal 0 with
       the genesis nonce, the epoch horizon check within the current epoch (A40), a stop with an
-      error when the horizon moves backwards, and the unsealed-count and lag metrics.
+      error when the horizon moves backwards, reads only above the current epoch's watermark (A45),
+      and the unsealed-count and lag metrics.
     - `audit.seal.sweep` is in `JobMap`, `JOB_NAME_KEYS` and `schedules.ts` (`*/5 * * * * *`,
       `removeOnComplete: true`, `removeOnFail: true`, `attempts: 1`). `features/auditChain/jobs.ts`
       registers it, and `apps/worker/core/loadWorkerFeatureModules.ts` loads it.
@@ -198,9 +200,13 @@ passes `pnpm lint` and `pnpm typecheck`. Each task that changes behaviour adds i
     - Rows below the horizon are sealed in `seq` order.
     - A row of a still-open transaction with a lower `seq` lands in a later seal (the out-of-order
       commit case).
-    - Two concurrent passes never seal a row twice.
+    - Two concurrent passes never seal a row twice, and `audit_sealed_rows` refuses a second record
+      for the same `seq` by its primary key (A44).
     - A horizon below the current epoch's last seal stops the job.
     - The seal tables refuse UPDATE, DELETE and TRUNCATE.
+    - On a table with at least 100,000 sealed rows, `EXPLAIN` of a pass with nothing new shows an
+      index range above the watermark and no sequential scan of `audit_logs`, and a late row with a
+      `seq` below sealed ones is still found (A45).
   - Verify: `pnpm database:test:migrate`, `IT features/auditChain` and
     `pnpm exec vitest run apps/web/lib/jobs apps/worker`
 
@@ -279,14 +285,19 @@ passes `pnpm lint` and `pnpm typecheck`. Each task that changes behaviour adds i
     - `docker-compose.yml` per design "Container placement".
     - The installer (`scripts/host/install.sh`) generates the key file outside the data directory,
       owned by the image's `nextjs` uid.
+    - An existing instance upgrading to this release gets its key file before the new Compose file
+      is used (A43): the host upgrade path (`scripts/host/upgrade.sh`) creates it when missing,
+      before `docker compose up -d`, and `docs/operations/UPGRADE.md` says so. State in the runbook
+      what `docker compose up` does when the secret file is missing, and test it.
     - Signing commands in `docs/operations/{BACKUP,RESTORE,INSTALL,UPGRADE}.md`,
       `apps/web/scripts/README.md` and `.github/workflows/install.yml` run as
       `docker compose exec -w /app worker pnpm remit:<cmd>`.
     - A signing command in a container with no key refuses and names that command.
     - Record the development known limit in the `audit-trail` spec.
   - Done when: `tests/docs/packaging.test.ts` asserts that only `worker` has the secret and the
-    `REMIT_AUDIT_SIGNING_KEY_FILE` entry, that `app` mounts `data/audit` read-only, and that every
-    runbook line running a signing command targets `worker`.
+    `REMIT_AUDIT_SIGNING_KEY_FILE` entry, that `app` mounts `data/audit` read-only, that every
+    runbook line running a signing command targets `worker`, and that the upgrade path creates the
+    key (A43). A test shows what `docker compose up` does when the secret file is missing.
   - Verify: `pnpm exec vitest run tests/docs` and `docker compose config --quiet`
 
 - [ ] 17. Rules and architecture

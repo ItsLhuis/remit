@@ -73,8 +73,17 @@ Each pass:
 2. Reads the horizon, `pg_snapshot_xmin(pg_current_snapshot())`.
 3. Compares it with the current epoch's last seal (A40). A lower horizon stops the job, logs an
    error and sets the stalled-epoch metric.
-4. Selects up to 5,000 unsealed rows below the horizon in `seq` order, hashes them, inserts the seal
-   records and loops. The handler runs at most 4 seconds per tick, so ticks do not pile up.
+4. Reads the current epoch's last seal's watermark (A45).
+5. Selects up to 5,000 unsealed rows above the watermark and below the horizon in `seq` order,
+   hashes them, inserts the seal records and loops. The handler runs at most 4 seconds per tick, so
+   ticks do not pile up.
+
+Each seal stores a contiguous watermark: every row with `seq` at or below it is sealed. A pass reads
+only rows above it, by an index range on `seq`, so it never scans the whole of `audit_logs` (A45). A
+late row whose `seq` is below some sealed rows but above the watermark is still found.
+
+`audit_sealed_rows` has `seq` as its primary key, so a row can never be sealed twice, whatever the
+advisory lock does (A44).
 
 Checkpoints follow Q3: 15 minutes or 5,000 sealed rows since the last checkpoint. Taking one inserts
 an `evidence_checkpoints` row and appends an anchor line.
@@ -92,6 +101,12 @@ Proposal section 12. The `docker-compose.yml` changes:
 The installer writes the key file readable only by the image's `nextjs` uid.
 `tests/docs/packaging.test.ts` asserts that only `worker` holds the secret and that `app` mounts the
 anchor directory read-only.
+
+An existing instance upgrading to this release gets its key file before the new Compose file is used
+(A43). The host upgrade path (`scripts/host/upgrade.sh`) creates it when it is missing, before
+`docker compose up -d`, and `docs/operations/UPGRADE.md` says so. Task 16 states what
+`docker compose up` does when the secret file is missing and tests it. The packaging test asserts
+that the upgrade path creates the key.
 
 ### Restore ordering
 
@@ -135,6 +150,20 @@ appends to it (A39).
 n/a. No screen reads the new columns. The MCP settings list keeps its current rows, read by actor
 instead of by `metadata.apiTokenId`.
 
+## Gate 2 amendments
+
+- A43 An existing instance upgrading to this release gets its signing key file created before the
+  new Compose file is used, through the installer's upgrade path and `docs/operations/UPGRADE.md`.
+  Task 16 states what `docker compose up` does when the secret file is missing and tests it, and the
+  packaging test asserts that the upgrade path creates the key.
+- A44 `audit_sealed_rows` has `seq` as its primary key, so a row can never be sealed twice whatever
+  the lock does. Task 11's concurrent-pass test also asserts that constraint.
+- A45 A sealing pass never scans the whole of `audit_logs`. Each seal stores a contiguous watermark
+  (every row with `seq` at or below it is sealed) and the pass reads only rows above it. Task 11
+  adds an integration test on a table with at least 100,000 sealed rows showing, by `EXPLAIN`, that
+  a pass with nothing new uses an index range above the watermark and no sequential scan of
+  `audit_logs`, and that a late row with a `seq` below sealed ones is still found.
+
 ## Gate 2
 
-pending
+approved
