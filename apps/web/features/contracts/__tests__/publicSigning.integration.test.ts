@@ -19,6 +19,7 @@ import { database } from "@/tests/integration/database"
 import { signPublicContract } from "../publicSigning"
 
 const mocks = vi.hoisted(() => ({
+  auditInsertFailure: vi.fn(),
   emit: vi.fn(),
   enqueueJob: vi.fn(),
   loggerError: vi.fn(),
@@ -28,6 +29,21 @@ const mocks = vi.hoisted(() => ({
 vi.mock("next/cache", () => ({
   revalidatePath: mocks.revalidatePath
 }))
+
+// The real writer, with a hook that can make one insert fail, so a test can show the signature and
+// its entry commit together or not at all.
+vi.mock("@/lib/audit", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/audit")>()
+
+  return {
+    ...actual,
+    writeAuditEntry: async (...args: Parameters<typeof actual.writeAuditEntry>) => {
+      mocks.auditInsertFailure()
+
+      await actual.writeAuditEntry(...args)
+    }
+  }
+})
 
 vi.mock("@/lib/events", () => ({
   emit: mocks.emit
@@ -186,7 +202,7 @@ describe("signPublicContract", () => {
     expect(mocks.revalidatePath).toHaveBeenCalledWith(`/projects/${project.id}`)
   })
 
-  test("writes an audit entry with no actor and the request metadata", async () => {
+  test("audits the signature as the contract's link, with the request metadata and no email", async () => {
     const { contract } = await makeSentContract()
 
     await signPublicContract(signerValues, { token: publicTokenOf(contract), ...signerContext })
@@ -195,16 +211,43 @@ describe("signPublicContract", () => {
       .select()
       .from(auditLogs)
       .where(eq(auditLogs.targetEntityId, contract.id))
+    const [signature] = await readSignatures(contract.id)
 
     expect(entry).toEqual(
       expect.objectContaining({
         event: "contract.signed",
+        actorType: "public_link",
+        actorId: contract.id,
+        authMethod: "link",
         actorUserId: null,
         targetEntityType: "contract",
+        metadata: expect.objectContaining({ signatureId: signature?.id }),
         ipAddress: "203.0.113.7",
         userAgent: "Mozilla/5.0 (signing browser)"
       })
     )
+    expect(JSON.stringify(entry)).not.toContain(signerValues.signerEmail)
+    expect(JSON.stringify(entry)).not.toContain(signerValues.signerName)
+  })
+
+  test("leaves the contract unsigned when its audit entry cannot be written", async () => {
+    const { contract } = await makeSentContract()
+
+    mocks.auditInsertFailure.mockImplementationOnce(() => {
+      throw new Error("audit insert refused")
+    })
+
+    const result = await signPublicContract(signerValues, {
+      token: publicTokenOf(contract),
+      ...signerContext
+    })
+
+    const [row] = await database.select().from(contracts).where(eq(contracts.id, contract.id))
+
+    expect(result).toEqual({ error: expect.any(String) })
+    expect(row?.status).toBe("sent")
+    expect(await readSignatures(contract.id)).toHaveLength(0)
+    expect(mocks.enqueueJob).not.toHaveBeenCalled()
   })
 
   test("never records the public token in the audit trail", async () => {

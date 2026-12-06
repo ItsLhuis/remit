@@ -99,6 +99,13 @@
       "when": 1796551323459,
       "tag": "0013_boring_sabretooth",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1796577034926,
+      "tag": "0014_workable_eddie_brock",
+      "breakpoints": true
     }
   ]
 }

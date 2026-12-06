@@ -67,7 +67,82 @@ token.
 - THEN the entry names the token as an `api_token` actor on behalf of the user who created it
 
 <!-- prettier-ignore -->
-Enforced by: `apps/web/lib/audit/__tests__/rateLimitTrip.integration.test.ts` `apps/web/features/mcp/__tests__/mcpServer.integration.test.ts`
+Enforced by: `apps/web/lib/audit/__tests__/rateLimitTrip.integration.test.ts` `apps/web/features/mcp/__tests__/mcpServer.integration.test.ts` `apps/web/features/api/__tests__/routes.integration.test.ts`
+
+### Requirement: A public link is named by the document that holds it
+
+The system SHALL write the entries of the public token routes as a `public_link` actor whose id is
+the invoice, proposal or contract that holds the token, with `link_otp` once a one-time code has
+been verified and `link` otherwise, and SHALL record neither the token nor an email. A proposal
+response and a contract signature SHALL write their entry in the transaction that records them, and
+the address a proposal's spent code was mailed to SHALL be kept on the proposal, not in the entry.
+
+#### Scenario: A client accepts a proposal with a code
+
+- WHEN a client verifies a code and accepts or declines a proposal
+- THEN the entry names the proposal as a `public_link` actor with `link_otp` and the spent code's
+  id, carries no email, and the proposal holds the address the code was mailed to
+
+#### Scenario: A client asks for a code
+
+- WHEN a code is requested, for an address on record or not
+- THEN the entry names the proposal as a `public_link` actor with `link`, and carries neither
+  address
+
+#### Scenario: A client signs a contract
+
+- WHEN a client signs a contract through its link
+- THEN the entry names the contract as a `public_link` actor with `link` and the signature id, and
+  the signer's name and email stay on the signature
+
+#### Scenario: A client starts a card payment
+
+- WHEN a client starts a checkout from an invoice link
+- THEN the entry names the invoice as a `public_link` actor with `link`
+
+#### Scenario: The entry of a response cannot be written
+
+- WHEN the entry of a proposal response or a contract signature fails to insert
+- THEN the response or the signature is not recorded either, and the client is told it failed
+
+<!-- prettier-ignore -->
+Enforced by: `apps/web/features/proposals/__tests__/publicResponseAudit.integration.test.ts` `apps/web/features/proposals/__tests__/publicResponse.integration.test.ts` `apps/web/features/contracts/__tests__/publicSigning.integration.test.ts` `apps/web/features/payments/__tests__/stripeCheckout.integration.test.ts`
+
+### Requirement: An assistant's tool call names the token that made it
+
+The system SHALL write `mcp.tool.called` as the `api_token` actor acting for the user who created
+the token, with no token id in the metadata, and the MCP settings page SHALL list each call under
+the token named by its actor, or, for an entry written before the token was its actor, under the
+token its metadata names.
+
+#### Scenario: An assistant calls a tool
+
+- WHEN an assistant calls a tool with a token
+- THEN the entry names the token as the actor, its creator as the on-behalf-of user and the
+  creator's role, and the owner sees the call under that token's name and prefix
+
+#### Scenario: A call recorded before the token was the actor
+
+- WHEN an entry names its token only in `metadata.apiTokenId`
+- THEN the owner still sees the call under that token
+
+<!-- prettier-ignore -->
+Enforced by: `apps/web/features/mcp/__tests__/mcpExposure.integration.test.ts` `apps/web/features/settings/mcp/__tests__/queries.integration.test.ts`
+
+### Requirement: A team invitation is named by the digest of its id
+
+The system SHALL write `team.member.invited` and `team.invitation.canceled` as the signed-in owner,
+targeting `team_invitation` with the lowercase hex SHA-256 of the invitation id, and SHALL record
+neither the invitation id, which is the bearer credential of its link, nor the invited email.
+
+#### Scenario: The owner invites someone
+
+- WHEN the owner invites an address and later cancels the invitation
+- THEN both entries carry the same digest as their target, the owner as a `user` actor with the
+  session row id, and neither the invitation id nor the address
+
+<!-- prettier-ignore -->
+Enforced by: `apps/web/features/team/__tests__/mutations.integration.test.ts` `apps/web/features/team/services/__tests__/invitationAuditId.test.ts`
 
 ### Requirement: Audit metadata carries ids and closed values only
 
@@ -122,6 +197,14 @@ metadata type.
 
 `writeRateLimitTripAudit` (`apps/web/lib/audit/index.ts`) is the one writer of a rate-limit trip; it
 windows the entries with `countRateLimitTrip` (`apps/web/lib/rateLimit/tripCounter.ts`).
+
+The public writers are `recordProposalResponse` and `writeOtpRequestedAudit`
+(`apps/web/features/proposals/publicResponse.ts`), `recordContractSignature`
+(`apps/web/features/contracts/publicSigning.ts`) and `startInvoiceCheckout`
+(`apps/web/features/payments/stripeCheckout.ts`). `runMcpTool` (`apps/web/features/mcp/runTool.ts`)
+writes the tool calls that `getMcpSettingsPageData` (`apps/web/features/settings/mcp/queries.ts`)
+lists, and `toInvitationAuditId` (`apps/web/features/team/services/invitationAuditId.ts`) names a
+team invitation.
 
 `writeAuditEntry` (`apps/web/lib/audit/writeAuditEntry.ts`) inserts through the transaction or
 database it is given. `writeAuditEntryBestEffort` writes through the database and, on a failure,

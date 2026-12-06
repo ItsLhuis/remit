@@ -8,7 +8,8 @@ import { type ColumnKey, type TableDeclaration } from "./types"
 // features/dataExport/systemWrites.ts, scripts/reset-password.ts and
 // scripts/core/audit/operationalAudit.ts, and the raw SQL of scripts/core/keyRotation/audit.ts. A
 // writer that passes a new value adds it here. A `team_member` target carries the member's user id;
-// `instance`, `report` and `team_invitation` name no row.
+// `instance`, `report` and `team_invitation` name no row, the last carrying the digest of an
+// invitation id (`toInvitationAuditId` in features/team/services/invitationAuditId.ts).
 const targetSubject = {
   polymorphic: {
     typeColumn: "targetEntityType",

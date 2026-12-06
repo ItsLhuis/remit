@@ -42,6 +42,12 @@ export const proposalsDataClasses = {
       lockedAt: { sensitivity: "normal", freeText: false },
       respondedAt: { sensitivity: "normal", freeText: false },
       respondedIp: { sensitivity: "personal", freeText: false },
+      // The client's or a contact's address, which no foreign key leads to.
+      respondedByEmail: {
+        subject: { kinds: ["party"], byValue: ["respondedByEmail"] },
+        sensitivity: "personal",
+        freeText: false
+      },
       rejectionReason: { sensitivity: "personal", freeText: true },
       deletedAt: { sensitivity: "normal", freeText: false },
       createdAt: { sensitivity: "normal", freeText: false },

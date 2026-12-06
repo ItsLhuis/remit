@@ -30,3 +30,9 @@ test("leaves out arguments the assistant did not give", () => {
 
   expect(recorded).toEqual({ page: 3 })
 })
+
+test("leaves out a value no tool takes", () => {
+  const recorded = toAuditArguments({ page: 2, filter: { name: "Acme" }, when: new Date(0) })
+
+  expect(recorded).toEqual({ page: 2 })
+})

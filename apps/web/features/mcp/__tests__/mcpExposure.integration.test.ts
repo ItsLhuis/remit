@@ -135,7 +135,7 @@ describe("MCP exposure", () => {
 })
 
 describe("MCP audit trail", () => {
-  test("records each call's tool and arguments, with a search recorded only as having been made", async () => {
+  test("records each call as its token acting for its creator, with a search recorded only as having been made", async () => {
     const { client } = await seedInstance()
     const { user, token } = await makeCaller("owner", ALL_SCOPES)
 
@@ -149,14 +149,18 @@ describe("MCP audit trail", () => {
       .select()
       .from(auditLogs)
       .where(eq(auditLogs.event, "mcp.tool.called"))
-      .orderBy(auditLogs.createdAt)
+      .orderBy(auditLogs.seq)
 
     expect(entries).toHaveLength(3)
     expect(entries[0]).toMatchObject({
-      actorUserId: user.id,
-      actorRole: "owner",
+      actorType: "api_token",
+      actorId: token.id,
+      onBehalfOfType: "user",
+      onBehalfOfId: user.id,
+      authMethod: "api_token",
+      actorRoles: ["owner"],
+      actorUserId: null,
       metadata: {
-        apiTokenId: token.id,
         tool: "list_clients",
         arguments: { searched: true, page: 1, perPage: 25 },
         outcome: "returned",
@@ -169,6 +173,9 @@ describe("MCP audit trail", () => {
       metadata: { tool: "get_client", outcome: "returned" }
     })
     expect(entries[2]?.metadata).toMatchObject({ outcome: "not_found", resultCount: 0 })
+    expect(entries.map((entry) => entry.metadata)).not.toContainEqual(
+      expect.objectContaining({ apiTokenId: expect.anything() })
+    )
     expect(JSON.stringify(entries)).not.toContain("Acme")
     expect(JSON.stringify(entries)).not.toContain(client.email)
 

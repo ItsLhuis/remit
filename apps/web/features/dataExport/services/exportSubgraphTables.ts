@@ -217,6 +217,7 @@ export const EXPORT_SUBGRAPH_TABLES: readonly ExportTableManifest[] = [
       "lockedAt",
       "respondedAt",
       "respondedIp",
+      "respondedByEmail",
       "rejectionReason",
       "deletedAt",
       "createdAt",

@@ -1,12 +1,12 @@
 import { compareSync } from "bcryptjs"
 
-import { and, eq } from "drizzle-orm"
+import { eq } from "drizzle-orm"
 
 import { beforeEach, describe, expect, test, vi } from "vitest"
 
 import { mintPublicToken } from "@/lib/publicToken"
 
-import { auditLogs, emailLogs, proposalOtps, proposals } from "@/database/schema"
+import { emailLogs, proposalOtps, proposals } from "@/database/schema"
 
 import {
   makeClient,
@@ -327,6 +327,7 @@ describe("verifyProposalOtp", () => {
     expect(row?.lockedAt).not.toBeNull()
     expect(row?.respondedAt).not.toBeNull()
     expect(row?.respondedIp).toBe("203.0.113.7")
+    expect(row?.respondedByEmail).toBe(clientEmail)
     expect(row?.rejectionReason).toBeNull()
   })
 
@@ -354,6 +355,7 @@ describe("verifyProposalOtp", () => {
 
     expect(result).toEqual({ data: { status: "accepted" } })
     expect(row?.status).toBe("accepted")
+    expect(row?.respondedByEmail).toBe("signatory@example.com")
   })
 
   test("refuses a code issued to one identity when another submits it", async () => {
@@ -550,29 +552,6 @@ describe("verifyProposalOtp", () => {
     )
 
     expect(result).toEqual({ error: expect.any(String) })
-  })
-
-  test("audits the acceptance without an actor and without the token", async () => {
-    const { proposal } = await makeSentProposal()
-
-    await makeProposalOtp({ proposalId: proposal.id, email: clientEmail, code: "123456" })
-
-    await verifyProposalOtp(
-      { action: "accept", email: clientEmail, code: "123456", rejectionReason: "" },
-      requestContext(publicTokenOf(proposal))
-    )
-
-    const [entry] = await database
-      .select()
-      .from(auditLogs)
-      .where(
-        and(eq(auditLogs.event, "proposal.accepted"), eq(auditLogs.targetEntityId, proposal.id))
-      )
-
-    expect(entry?.actorUserId).toBeNull()
-    expect(entry?.ipAddress).toBe("203.0.113.7")
-    expect(entry?.userAgent).toBe("Mozilla/5.0")
-    expect(JSON.stringify(entry?.metadata)).not.toContain(publicTokenOf(proposal))
   })
 
   test("emits the acceptance and revalidates the internal proposal surfaces", async () => {

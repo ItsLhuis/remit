@@ -4,7 +4,7 @@ import { type z } from "zod"
 
 import { t } from "@/lib/i18n/server"
 
-import { writeAudit } from "@/lib/audit"
+import { writeAuditEntryBestEffort } from "@/lib/audit"
 
 import { logger } from "@/lib/logger"
 
@@ -44,13 +44,15 @@ export async function runMcpTool(
 
   // One entry per call, answering "what did the assistant do" and never "what did it read": the
   // arguments go through `toAuditArguments`, and the rows the call returned are counted, not kept.
-  await writeAudit(MCP_TOOL_CALLED_EVENT, {
-    actorUserId: session.userId,
-    actorRole: session.role,
-    targetEntityType: call.target?.entityType ?? null,
-    targetEntityId: call.target?.entityId ?? null,
+  await writeAuditEntryBestEffort(MCP_TOOL_CALLED_EVENT, {
+    actor: {
+      type: "api_token",
+      tokenId: session.tokenId,
+      createdByUserId: session.userId,
+      roles: [session.role]
+    },
+    target: call.target ? { type: call.target.entityType, id: call.target.entityId } : null,
     metadata: {
-      apiTokenId: session.tokenId,
       tool: call.tool,
       arguments: toAuditArguments(call.arguments),
       outcome: settled.outcome,

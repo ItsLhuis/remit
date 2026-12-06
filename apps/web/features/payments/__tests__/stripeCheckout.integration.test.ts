@@ -268,7 +268,7 @@ describe("public invoice checkout", () => {
     expect(params.cancel_url).toContain(`/i/${publicTokenOf(invoice)}`)
   })
 
-  test("audits a started checkout without recording any key material", async () => {
+  test("audits a started checkout as the invoice's link without recording any key material", async () => {
     const { startPublicInvoiceCheckout } = await import("@/features/invoices/server")
 
     const invoice = await makeInvoice({ status: "sent", totalCents: 30000, currency: "EUR" })
@@ -286,7 +286,14 @@ describe("public invoice checkout", () => {
     const serialised = JSON.stringify(entries)
 
     expect(entries).toHaveLength(1)
-    expect(entries[0]).toMatchObject({ targetEntityType: "invoice", targetEntityId: invoice.id })
+    expect(entries[0]).toMatchObject({
+      actorType: "public_link",
+      actorId: invoice.id,
+      authMethod: "link",
+      actorUserId: null,
+      targetEntityType: "invoice",
+      targetEntityId: invoice.id
+    })
     expect(serialised).not.toContain(SECRET_KEY)
     expect(serialised).not.toContain(WEBHOOK_SECRET)
     expect(serialised).not.toContain(publicTokenOf(invoice))

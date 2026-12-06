@@ -4,7 +4,7 @@ import { and, eq, isNull } from "drizzle-orm"
 
 import { t } from "@/lib/i18n/server"
 
-import { writeAudit } from "@/lib/audit"
+import { writeAuditEntry } from "@/lib/audit"
 
 import { logger } from "@/lib/logger"
 
@@ -40,8 +40,7 @@ type RecordContractSignatureInput = {
   target: ContractSigningTarget
   signerName: string
   signerEmail: string
-  ipAddress: string
-  userAgent: string
+  context: PublicContractSignContext
   signedAt: Date
 }
 
@@ -75,8 +74,7 @@ export async function signPublicContract(
       target,
       signerName: parsed.data.signerName,
       signerEmail: parsed.data.signerEmail,
-      ipAddress: context.ipAddress ?? UNKNOWN_REQUEST_METADATA,
-      userAgent: context.userAgent ?? UNKNOWN_REQUEST_METADATA,
+      context,
       signedAt
     })
   } catch (error) {
@@ -90,23 +88,6 @@ export async function signPublicContract(
     return { error: t("contracts.public.errors.signFailed") }
   }
 
-  // `actorUserId` is null because nobody is signed in, and `context.token` is never recorded: the
-  // audit table is readable by anyone with database access and the token is a bearer credential for
-  // this route (`security.md`).
-  await writeAudit("contract.signed", {
-    actorUserId: null,
-    targetEntityType: "contract",
-    targetEntityId: target.id,
-    metadata: {
-      projectId: target.projectId,
-      clientId: target.clientId,
-      signatureId,
-      signerEmail: parsed.data.signerEmail,
-      signedAt: signedAt.toISOString()
-    },
-    ipAddress: context.ipAddress,
-    userAgent: context.userAgent
-  })
   await emitContractSigned({ contractId: target.id, signatureId })
   // The executed document is rendered out of band by the PDF worker, which is why the signature id
   // travels with the job: the worker needs it to attach the stored PDF to this exact signature.
@@ -123,13 +104,13 @@ export async function signPublicContract(
 
 // One transaction so a contract can be signed exactly once. The status write is guarded on the
 // contract still being `sent`, so two requests racing leave one winner and roll the loser back
-// whole — including its signature row, which is what keeps the insert-only trail free of orphans.
+// whole — including its signature row and its audit entry, which is what keeps the insert-only
+// trails free of orphans.
 async function recordContractSignature({
   target,
   signerName,
   signerEmail,
-  ipAddress,
-  userAgent,
+  context,
   signedAt
 }: RecordContractSignatureInput): Promise<string> {
   return database.transaction(async (transaction) => {
@@ -152,13 +133,29 @@ async function recordContractSignature({
         signerName,
         signerEmail,
         consentText: target.consentText,
-        ipAddress,
-        userAgent,
+        ipAddress: context.ipAddress ?? UNKNOWN_REQUEST_METADATA,
+        userAgent: context.userAgent ?? UNKNOWN_REQUEST_METADATA,
         signedAt
       })
       .returning({ id: contractSignatures.id })
 
     if (!signature) throw new Error("Contract signature insert returned no row")
+
+    // The link is named by the contract that holds it and never by `context.token`: the audit table
+    // is readable by anyone with database access, and the token is a bearer credential for this
+    // route (`security.md`). The signer's name and email stay on `contract_signatures`.
+    await writeAuditEntry(transaction, "contract.signed", {
+      actor: { type: "public_link", holderId: target.id, authMethod: "link" },
+      target: { type: "contract", id: target.id },
+      metadata: {
+        projectId: target.projectId,
+        clientId: target.clientId,
+        signatureId: signature.id,
+        signedAt: signedAt.toISOString()
+      },
+      ipAddress: context.ipAddress,
+      userAgent: context.userAgent
+    })
 
     return signature.id
   })

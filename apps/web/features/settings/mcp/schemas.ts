@@ -10,7 +10,6 @@ export const setMcpEnabledSchema = z.object({
 // untyped `jsonb` column. A row that does not match is left off the page rather than trusted: its
 // messages are never shown, so none of them needs translating.
 export const mcpToolCallMetadataSchema = z.object({
-  apiTokenId: z.string(),
   tool: z.string(),
   outcome: z.enum(["returned", "not_found", "failed"]),
   resultCount: z.number().int().nonnegative()

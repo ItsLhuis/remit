@@ -1,0 +1,1 @@
+ALTER TABLE "proposals" ADD COLUMN "responded_by_email" text;

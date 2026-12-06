@@ -2,7 +2,7 @@ import Stripe from "stripe"
 
 import { t } from "@/lib/i18n/server"
 
-import { writeAudit } from "@/lib/audit"
+import { writeAuditEntryBestEffort } from "@/lib/audit"
 
 import { logger } from "@/lib/logger"
 
@@ -88,9 +88,11 @@ export async function startInvoiceCheckout({
 
   if (!session) return { error: t("invoices.public.payment.startFailed") }
 
-  await writeAudit("payment.stripe.checkout_started", {
-    targetEntityType: "invoice",
-    targetEntityId: invoice.id,
+  // The link is named by the invoice that holds it, never by `token`, a bearer credential for the
+  // invoice's public page.
+  await writeAuditEntryBestEffort("payment.stripe.checkout_started", {
+    actor: { type: "public_link", holderId: invoice.id, authMethod: "link" },
+    target: { type: "invoice", id: invoice.id },
     metadata: {
       checkoutSessionId: session.id,
       amountCents: decision.amountCents,

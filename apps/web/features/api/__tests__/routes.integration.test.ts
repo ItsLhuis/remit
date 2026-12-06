@@ -6,7 +6,7 @@ import { beforeAll, beforeEach, describe, expect, test, vi } from "vitest"
 
 import { issueApiToken } from "@/lib/apiToken"
 
-import { apiTokens, members } from "@/database/schema"
+import { apiTokens, auditLogs, members } from "@/database/schema"
 
 import {
   makeApiToken,
@@ -238,6 +238,34 @@ describe("public API token enforcement", () => {
 
     expect(response.status).toBe(429)
     expect((await response.json()).error.code).toBe("rate_limited")
+  })
+
+  test("audits a refusal on the token's limit as the token acting for its creator", async () => {
+    const { user, token } = await makeCaller("accountant", ["clients:read"])
+
+    mocks.consume
+      .mockResolvedValueOnce({ allowed: true, remaining: 10, resetAt: new Date() })
+      .mockResolvedValueOnce({ allowed: false, remaining: 0, resetAt: new Date() })
+
+    await getClients("/api/v1/clients", token.token)
+
+    const entries = await database
+      .select()
+      .from(auditLogs)
+      .where(eq(auditLogs.event, "auth.rate_limit.tripped"))
+
+    expect(entries).toEqual([
+      expect.objectContaining({
+        actorType: "api_token",
+        actorId: token.id,
+        onBehalfOfType: "user",
+        onBehalfOfId: user.id,
+        authMethod: "api_token",
+        actorRoles: ["accountant"],
+        metadata: { route: "/api/v1/clients", suppressedSincePreviousEntry: 0 }
+      })
+    ])
+    expect(JSON.stringify(entries)).not.toContain(token.token)
   })
 
   test("publishes the token's own limit, what remains and when it resets", async () => {

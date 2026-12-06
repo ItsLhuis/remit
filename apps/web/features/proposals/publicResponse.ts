@@ -8,7 +8,7 @@ import { and, desc, eq, isNull } from "drizzle-orm"
 
 import { t } from "@/lib/i18n/server"
 
-import { writeAudit } from "@/lib/audit"
+import { writeAuditEntry, writeAuditEntryBestEffort, type AuditEventMap } from "@/lib/audit"
 
 import { logger } from "@/lib/logger"
 
@@ -56,9 +56,6 @@ export type ProposalResponseResult = { data: { status: ProposalStatus } } | { er
 
 type ProposalOtpRow = typeof proposalOtps.$inferSelect
 
-type ProposalResponseAuditEvent =
-  "proposal.otp.requested" | "proposal.accepted" | "proposal.rejected"
-
 const BCRYPT_COST = 10
 
 // `chk_proposals_response` requires a non-null `responded_ip` on every accepted or rejected
@@ -90,7 +87,8 @@ export async function requestProposalOtp(
   const respondent = matchProposalRespondent(parsed.data.email, target.respondents)
 
   if (!respondent) {
-    await writeProposalResponseAudit("proposal.otp.requested", target, context, {
+    await writeOtpRequestedAudit(target, context, {
+      projectId: target.projectId,
       action: parsed.data.action,
       delivered: false,
       reason: "recipient_mismatch"
@@ -130,7 +128,8 @@ export async function requestProposalOtp(
     return delivery
   }
 
-  await writeProposalResponseAudit("proposal.otp.requested", target, context, {
+  await writeOtpRequestedAudit(target, context, {
+    projectId: target.projectId,
     action: parsed.data.action,
     delivered: true
   })
@@ -173,12 +172,12 @@ export async function verifyProposalOtp(
   try {
     await recordProposalResponse({
       target,
-      otpId: otp.id,
+      otp,
       action: parsed.data.action,
       nextStatus: transition.nextStatus,
       rejectionReason: parsed.data.rejectionReason,
       respondedAt,
-      respondedIp: context.ipAddress ?? UNKNOWN_IP
+      context
     })
   } catch (error) {
     if (error instanceof ExpectedResponseError) return { error: error.message }
@@ -190,18 +189,6 @@ export async function verifyProposalOtp(
 
     return { error: t("proposals.public.errors.responseFailed") }
   }
-
-  await writeProposalResponseAudit(
-    parsed.data.action === "accept" ? "proposal.accepted" : "proposal.rejected",
-    target,
-    context,
-    {
-      action: parsed.data.action,
-      respondentEmail: otp.email,
-      otpId: otp.id,
-      respondedAt: respondedAt.toISOString()
-    }
-  )
 
   if (parsed.data.action === "accept") {
     await emitProposalAccepted({ proposalId: target.id, projectId: target.projectId })
@@ -216,25 +203,26 @@ export async function verifyProposalOtp(
 
 type RecordProposalResponseInput = {
   target: ProposalResponseTarget
-  otpId: string
+  otp: ProposalOtpRow
   action: ProposalAction
   nextStatus: ProposalStatus
   rejectionReason: string
   respondedAt: Date
-  respondedIp: string
+  context: PublicRequestContext
 }
 
 // One transaction so a code can be spent exactly once. Both writes are guarded on the state they
 // expect — the OTP on still being unconsumed, the proposal on still being `sent` — so two requests
-// racing with the same valid code leave one winner and roll the loser back whole.
+// racing with the same valid code leave one winner and roll the loser back whole. The audit entry
+// is written in the same transaction, so a response is never recorded without it.
 async function recordProposalResponse({
   target,
-  otpId,
+  otp,
   action,
   nextStatus,
   rejectionReason,
   respondedAt,
-  respondedIp
+  context
 }: RecordProposalResponseInput): Promise<void> {
   await database.transaction(async (transaction) => {
     const [used] = await transaction
@@ -242,7 +230,7 @@ async function recordProposalResponse({
       .set({ usedAt: respondedAt })
       .where(
         and(
-          eq(proposalOtps.id, otpId),
+          eq(proposalOtps.id, otp.id),
           isNull(proposalOtps.usedAt),
           isNull(proposalOtps.invalidatedAt)
         )
@@ -256,7 +244,8 @@ async function recordProposalResponse({
       .set({
         status: nextStatus,
         respondedAt,
-        respondedIp,
+        respondedIp: context.ipAddress ?? UNKNOWN_IP,
+        respondedByEmail: otp.email,
         rejectionReason: action === "reject" ? rejectionReason : null,
         // Acceptance is the moment the document stops being an offer and becomes the record of a
         // deal. `lockedAt` is what the rest of the app reads to refuse further edits or sends; a
@@ -269,6 +258,23 @@ async function recordProposalResponse({
       .returning({ id: proposals.id })
 
     if (!responded) throw new ExpectedResponseError(t("proposals.public.errors.alreadyResponded"))
+
+    await writeAuditEntry(
+      transaction,
+      action === "accept" ? "proposal.accepted" : "proposal.rejected",
+      {
+        actor: { type: "public_link", holderId: target.id, authMethod: "link_otp" },
+        target: { type: "proposal", id: target.id },
+        metadata: {
+          projectId: target.projectId,
+          action,
+          otpId: otp.id,
+          respondedAt: respondedAt.toISOString()
+        },
+        ipAddress: context.ipAddress,
+        userAgent: context.userAgent
+      }
+    )
   })
 }
 
@@ -414,20 +420,18 @@ async function invalidateProposalOtp(otpId: string, invalidatedAt: Date): Promis
   await database.update(proposalOtps).set({ invalidatedAt }).where(eq(proposalOtps.id, otpId))
 }
 
-async function writeProposalResponseAudit(
-  event: ProposalResponseAuditEvent,
+// The link is named by the proposal that holds it and never by `context.token`: the audit table is
+// readable by anyone with database access, and the token is a bearer credential for this route
+// (`security.md`). No code has been verified yet, so the link alone is what the caller presented.
+async function writeOtpRequestedAudit(
   target: ProposalResponseTarget,
   context: PublicRequestContext,
-  metadata: Record<string, unknown>
+  metadata: AuditEventMap["proposal.otp.requested"]
 ): Promise<void> {
-  // `actorUserId` is null because nobody is signed in, and `context.token` is never recorded: the
-  // audit table is readable by anyone with database access and the token is a bearer credential
-  // for this route (`security.md`).
-  await writeAudit(event, {
-    actorUserId: null,
-    targetEntityType: "proposal",
-    targetEntityId: target.id,
-    metadata: { projectId: target.projectId, ...metadata },
+  await writeAuditEntryBestEffort("proposal.otp.requested", {
+    actor: { type: "public_link", holderId: target.id, authMethod: "link" },
+    target: { type: "proposal", id: target.id },
+    metadata,
     ipAddress: context.ipAddress,
     userAgent: context.userAgent
   })

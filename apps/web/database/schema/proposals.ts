@@ -65,6 +65,10 @@ export const proposals = pgTable(
     lockedAt: timestamp("locked_at", { withTimezone: true, mode: "date" }),
     respondedAt: timestamp("responded_at", { withTimezone: true, mode: "date" }),
     respondedIp: text("responded_ip"),
+    // The address the spent code was mailed to, written with the response by
+    // `recordProposalResponse` in `features/proposals/publicResponse.ts`. It lives here, not in the
+    // audit entry, because an insert-only row could never forget it.
+    respondedByEmail: text("responded_by_email"),
     rejectionReason: text("rejection_reason"),
     ...softDelete,
     ...timestamps

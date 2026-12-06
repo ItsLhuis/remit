@@ -74,7 +74,7 @@ passes `pnpm lint` and `pnpm typecheck`. Each task that changes behaviour adds i
     `pnpm exec vitest run apps/web/lib/auth 'apps/web/app/api/auth' apps/web/__tests__/proxy.test.ts apps/web/lib/audit`
     and `IT lib/audit lib/auth`
 
-- [ ] 5. Convert token-authenticated, public-link and team writers, and record proposal respondents
+- [x] 5. Convert token-authenticated, public-link and team writers, and record proposal respondents
   - Do:
     - `features/api/handleApiRequest.ts` and `features/mcp/*` write an `api_token` actor on behalf
       of the token's creator, and `apiTokenId` leaves `metadata`.

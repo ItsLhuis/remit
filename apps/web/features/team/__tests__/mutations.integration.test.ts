@@ -5,6 +5,8 @@ import { auditLogs, emailLogs } from "@/database/schema"
 import { makeOrganization, makeSettings, makeUser } from "@/tests/factories"
 import { database } from "@/tests/integration/database"
 
+import { toInvitationAuditId } from "../services/invitationAuditId"
+
 const mocks = vi.hoisted(() => ({
   acceptInvitation: vi.fn(),
   cancelInvitation: vi.fn(),
@@ -78,6 +80,8 @@ const memberId = "00000000-0000-4000-8000-000000000403"
 const ownerMemberId = "00000000-0000-4000-8000-000000000404"
 const invitationId = "00000000-0000-4000-8000-000000000405"
 const organizationId = "00000000-0000-4000-8000-000000000406"
+const ownerSessionId = "owner-session-row"
+const memberSessionId = "member-session-row"
 
 const smtpSettings = {
   emailProvider: "smtp" as const,
@@ -122,6 +126,7 @@ describe("team mutations", () => {
       })
     )
     mocks.getSession.mockResolvedValue({
+      session: { id: ownerSessionId },
       user: { id: ownerId, email: ownerEmail, name: "Ada Owner" }
     })
     mocks.getCurrentRole.mockResolvedValue("owner")
@@ -254,7 +259,7 @@ describe("team mutations", () => {
     expect(emailRow?.status).toBe("failed")
   })
 
-  test("audits an invitation without ever recording the invitation id", async () => {
+  test("audits an invitation by the digest of its id, never the id or the email", async () => {
     const { inviteTeamMember } = await import("../mutations")
 
     await makeSettings({ businessName: "Studio Remit" })
@@ -272,15 +277,19 @@ describe("team mutations", () => {
     expect(auditRow).toEqual(
       expect.objectContaining({
         event: "team.member.invited",
-        actorUserId: ownerId,
-        actorRole: "owner",
+        actorType: "user",
+        actorId: ownerId,
+        sessionId: ownerSessionId,
+        actorRoles: ["owner"],
         targetEntityType: "team_invitation",
-        targetEntityId: null,
+        targetEntityId: toInvitationAuditId(invitationId),
+        metadata: { role: "accountant", emailDelivered: false },
         ipAddress: "203.0.113.40",
         userAgent: "Vitest"
       })
     )
-    expect(JSON.stringify(auditRow?.metadata)).not.toContain(invitationId)
+    expect(JSON.stringify(auditRow)).not.toContain(invitationId)
+    expect(JSON.stringify(auditRow)).not.toContain("new@example.com")
     expect(mocks.emit).toHaveBeenCalledWith("member.invited", {
       email: "new@example.com",
       role: "accountant",
@@ -310,6 +319,9 @@ describe("team mutations", () => {
     expect(auditRow).toEqual(
       expect.objectContaining({
         event: "team.member.role_changed",
+        actorType: "user",
+        actorId: ownerId,
+        sessionId: ownerSessionId,
         targetEntityType: "team_member",
         targetEntityId: memberUserId,
         metadata: { from: "assistant", to: "accountant" }
@@ -397,7 +409,7 @@ describe("team mutations", () => {
     expect(mocks.loggerError).toHaveBeenCalled()
   })
 
-  test("cancels an invitation without recording its id in the audit trail", async () => {
+  test("cancels an invitation, auditing it by the digest of its id and without the email", async () => {
     const { cancelTeamInvitation } = await import("../mutations")
 
     mocks.cancelInvitation.mockResolvedValue({
@@ -414,12 +426,15 @@ describe("team mutations", () => {
     expect(auditRow).toEqual(
       expect.objectContaining({
         event: "team.invitation.canceled",
+        actorType: "user",
+        actorId: ownerId,
         targetEntityType: "team_invitation",
-        targetEntityId: null,
-        metadata: { email: "new@example.com", role: "accountant" }
+        targetEntityId: toInvitationAuditId(invitationId),
+        metadata: { role: "accountant" }
       })
     )
     expect(JSON.stringify(auditRow)).not.toContain(invitationId)
+    expect(JSON.stringify(auditRow)).not.toContain("new@example.com")
   })
 
   test("maps a duplicate invitation to a message the owner can act on", async () => {
@@ -439,6 +454,7 @@ describe("team mutations", () => {
     const { acceptTeamInvitation } = await import("../mutations")
 
     mocks.getSession.mockResolvedValue({
+      session: { id: memberSessionId },
       user: { id: memberUserId, email: "assistant@example.com", name: "Bo Assistant" }
     })
     mocks.acceptInvitation.mockResolvedValue({
@@ -453,8 +469,11 @@ describe("team mutations", () => {
     expect(auditRow).toEqual(
       expect.objectContaining({
         event: "team.invitation.accepted",
-        actorUserId: memberUserId,
-        actorRole: "accountant",
+        actorType: "user",
+        actorId: memberUserId,
+        sessionId: memberSessionId,
+        actorRoles: ["accountant"],
+        targetEntityType: "team_member",
         targetEntityId: memberUserId
       })
     )

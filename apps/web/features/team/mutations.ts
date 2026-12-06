@@ -11,7 +11,7 @@ import { t } from "@/lib/i18n/server"
 import { auth } from "@/lib/auth"
 import { getCurrentRole, type Role } from "@/lib/auth/session"
 
-import { writeAudit } from "@/lib/audit"
+import { writeAuditEntryBestEffort, type AuditActor, type AuditTarget } from "@/lib/audit"
 
 import { emit } from "@/lib/events"
 
@@ -33,6 +33,7 @@ import {
   removeTeamMemberSchema,
   teamInvitationIdSchema
 } from "./schemas"
+import { toInvitationAuditId } from "./services/invitationAuditId"
 import {
   buildInvitationLink,
   decideRemoval,
@@ -46,6 +47,7 @@ type RequestHeaders = Awaited<ReturnType<typeof headers>>
 
 type TeamWriteContext = {
   userId: string
+  sessionId: string
   userName: string
   role: Role
   requestHeaders: RequestHeaders
@@ -55,12 +57,11 @@ type TeamWriteContext = {
 
 type TeamWriteGate = { context: TeamWriteContext } | { error: string }
 
-type TeamAuditEvent =
-  | "team.member.invited"
-  | "team.member.role_changed"
-  | "team.member.removed"
-  | "team.invitation.canceled"
-  | "team.invitation.accepted"
+type TeamAuditRequest = {
+  actor: AuditActor
+  ipAddress: string | null
+  userAgent: string | null
+}
 
 type InviteTeamMemberResult =
   { data: { invitation: TeamInvitationListItem; emailDelivered: boolean } } | { error: string }
@@ -111,7 +112,11 @@ export async function inviteTeamMember(input: unknown): Promise<InviteTeamMember
         })
       : false
 
-    await writeTeamAudit(context, "team.member.invited", null, { email, role, emailDelivered })
+    await writeAuditEntryBestEffort("team.member.invited", {
+      ...toTeamAuditRequest(context),
+      target: toInvitationTarget(invitation.id),
+      metadata: { role, emailDelivered }
+    })
 
     await emit("member.invited", { email, role, userId: context.userId })
 
@@ -160,9 +165,10 @@ export async function changeTeamMemberRole(input: unknown): Promise<ChangeTeamMe
       body: { memberId, role }
     })
 
-    await writeTeamAudit(context, "team.member.role_changed", updated.userId, {
-      from: target.role,
-      to: role
+    await writeAuditEntryBestEffort("team.member.role_changed", {
+      ...toTeamAuditRequest(context),
+      target: { type: "team_member", id: updated.userId },
+      metadata: { from: target.role, to: role }
     })
 
     revalidatePath(teamPath)
@@ -203,9 +209,10 @@ export async function removeTeamMember(input: unknown): Promise<RemoveTeamMember
 
     const sessionsRevoked = await revokeMemberSessions(target.userId)
 
-    await writeTeamAudit(context, "team.member.removed", target.userId, {
-      role: target.role,
-      sessionsRevoked
+    await writeAuditEntryBestEffort("team.member.removed", {
+      ...toTeamAuditRequest(context),
+      target: { type: "team_member", id: target.userId },
+      metadata: { role: target.role, sessionsRevoked }
     })
 
     await emit("member.removed", {
@@ -241,9 +248,10 @@ export async function cancelTeamInvitation(input: unknown): Promise<CancelTeamIn
 
     if (!invitation) return { error: t("settings.team.errors.invitationNotFound") }
 
-    await writeTeamAudit(context, "team.invitation.canceled", null, {
-      email: invitation.email,
-      role: invitation.role
+    await writeAuditEntryBestEffort("team.invitation.canceled", {
+      ...toTeamAuditRequest(context),
+      target: toInvitationTarget(invitation.id),
+      metadata: { role: invitation.role }
     })
 
     await emit("invitation.canceled", {
@@ -282,11 +290,15 @@ export async function acceptTeamInvitation(input: unknown): Promise<AcceptTeamIn
 
     if (!member) return { error: t("settings.team.errors.invitationNotFound") }
 
-    await writeAudit("team.invitation.accepted", {
-      actorUserId: session.user.id,
-      actorRole: toTeamRole(member.role),
-      targetEntityType: "team_member",
-      targetEntityId: session.user.id,
+    await writeAuditEntryBestEffort("team.invitation.accepted", {
+      actor: {
+        type: "user",
+        userId: session.user.id,
+        sessionId: session.session.id,
+        roles: [member.role],
+        authMethod: null
+      },
+      target: { type: "team_member", id: session.user.id },
       metadata: { role: member.role },
       ipAddress: getIpAddress(requestHeaders),
       userAgent: requestHeaders.get("user-agent")
@@ -319,6 +331,7 @@ async function requireTeamWrite(): Promise<TeamWriteGate> {
   return {
     context: {
       userId: session.user.id,
+      sessionId: session.session.id,
       userName: session.user.name,
       role,
       requestHeaders,
@@ -385,24 +398,24 @@ async function getOrganizationName(organizationId: string): Promise<string> {
   return organization?.name ?? "Remit"
 }
 
-async function writeTeamAudit(
-  context: TeamWriteContext,
-  event: TeamAuditEvent,
-  targetUserId: string | null,
-  metadata: Record<string, unknown>
-): Promise<void> {
-  await writeAudit(event, {
-    actorUserId: context.userId,
-    actorRole: context.role,
-    // Never the invitation id: it is the bearer credential for `/invite/[invitationId]`, and
-    // `audit_logs` is readable by anyone with database access. Invitation events therefore identify
-    // themselves by the invited email in `metadata` and carry no target id at all.
-    targetEntityType: targetUserId ? "team_member" : "team_invitation",
-    targetEntityId: targetUserId,
-    metadata,
+function toTeamAuditRequest(context: TeamWriteContext): TeamAuditRequest {
+  return {
+    actor: {
+      type: "user",
+      userId: context.userId,
+      sessionId: context.sessionId,
+      roles: [context.role],
+      authMethod: null
+    },
     ipAddress: context.ipAddress,
     userAgent: context.userAgent
-  })
+  }
+}
+
+// Never the invitation id, the bearer credential of `/invite/[invitationId]`, and never the invited
+// email, which an insert-only row could not forget: the invitation is named by the digest of its id.
+function toInvitationTarget(invitationId: string): AuditTarget {
+  return { type: "team_invitation", id: toInvitationAuditId(invitationId) }
 }
 
 function toDecisionError(decision: Extract<TeamMembershipDecision, { allowed: false }>): string {
