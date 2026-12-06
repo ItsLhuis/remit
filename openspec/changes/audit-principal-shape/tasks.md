@@ -18,7 +18,7 @@ passes `pnpm lint` and `pnpm typecheck`. Each task that changes behaviour adds i
   - Verify: `IT tests/job-queue/secondPrecisionSchedule.integration.test.ts` and
     `pnpm exec vitest run tests/docs`
 
-- [ ] 2. Expand `audit_logs` with the principal and ordering columns
+- [x] 2. Expand `audit_logs` with the principal and ordering columns
   - Do:
     - In `apps/web/database/schema/auditLogs.ts`, add the `audit_actor_type` enum with every value
       from proposal section 1, including the reserved ones.

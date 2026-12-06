@@ -92,6 +92,13 @@
       "when": 1791470791558,
       "tag": "0012_silent_silver_centurion",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1796551323459,
+      "tag": "0013_boring_sabretooth",
+      "breakpoints": true
     }
   ]
 }
