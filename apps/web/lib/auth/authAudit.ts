@@ -3,9 +3,9 @@ import { createAuthMiddleware, getSessionFromCtx, isAPIError } from "better-auth
 
 import { z } from "zod"
 
-import { writeAudit } from "@/lib/audit"
+import { writeAuditEntryBestEffort } from "@/lib/audit"
 
-import { buildAuditContext } from "./auditContext"
+import { readAuditRequest, toUserAuditActor, toUserTarget } from "./auditContext"
 
 const SIGN_IN_PATH = "/sign-in/email"
 const VERIFY_TOTP_PATH = "/two-factor/verify-totp"
@@ -33,15 +33,6 @@ function isSecondFactorPath(path: string | undefined): boolean {
   return path === VERIFY_TOTP_PATH || path === VERIFY_BACKUP_CODE_PATH
 }
 
-function isTwoFactorRedirect(returned: unknown): boolean {
-  return (
-    typeof returned === "object" &&
-    returned !== null &&
-    "twoFactorRedirect" in returned &&
-    returned.twoFactorRedirect === true
-  )
-}
-
 function readChallengeUserId(ctx: unknown): string | null {
   if (typeof ctx !== "object" || ctx === null || !(CHALLENGE_KEY in ctx)) return null
 
@@ -61,30 +52,47 @@ async function findChallengeUserId(ctx: GenericEndpointContext): Promise<string 
   return entry?.value ?? null
 }
 
+// A sign-in has no session until it is complete, so the password stage is written by an anonymous
+// actor with the claimed account as its target. The account is looked up only to name the target:
+// an email with no account leaves none (`openspec/specs/authentication-audit/spec.md`).
 async function auditSignIn(ctx: AfterHookContext): Promise<void> {
-  const returned = ctx.context.returned
-  const body = emailBodySchema.safeParse(ctx.body)
+  const request = readAuditRequest(ctx)
 
-  if (isAPIError(returned)) {
-    await writeAudit("auth.login.failed", {
-      ...buildAuditContext(ctx, null),
-      metadata: { ...(body.success ? { email: body.data.email } : {}), stage: "password" }
+  // Better Auth's two-factor plugin deletes the session a pending sign-in created and clears
+  // `newSession` before this hook runs, so a session here is an established one.
+  const session = ctx.context.newSession
+
+  if (session && !isAPIError(ctx.context.returned)) {
+    const actor = await toUserAuditActor(
+      { userId: session.user.id, sessionId: session.session.id },
+      "password"
+    )
+    const target = toUserTarget(session.user.id)
+
+    await writeAuditEntryBestEffort("auth.login.password_verified", { ...request, actor, target })
+    await writeAuditEntryBestEffort("auth.login.succeeded", { ...request, actor, target })
+
+    return
+  }
+
+  const target = toUserTarget(await findClaimedUserId(ctx))
+
+  if (isAPIError(ctx.context.returned)) {
+    await writeAuditEntryBestEffort("auth.login.failed", {
+      ...request,
+      actor: { type: "anonymous" },
+      target,
+      metadata: { stage: "password" }
     })
 
     return
   }
 
-  const sessionUserId = ctx.context.newSession?.user.id ?? null
-  const pending = isTwoFactorRedirect(returned)
-  const userId =
-    sessionUserId ??
-    (pending && body.success
-      ? ((await ctx.context.internalAdapter.findUserByEmail(body.data.email))?.user.id ?? null)
-      : null)
-
-  await writeAudit("auth.login.password_verified", buildAuditContext(ctx, userId))
-
-  if (!pending) await writeAudit("auth.login.succeeded", buildAuditContext(ctx, userId))
+  await writeAuditEntryBestEffort("auth.login.password_verified", {
+    ...request,
+    actor: { type: "anonymous" },
+    target
+  })
 }
 
 async function auditSecondFactor(ctx: AfterHookContext): Promise<void> {
@@ -95,9 +103,13 @@ async function auditSecondFactor(ctx: AfterHookContext): Promise<void> {
 
   if (!userId) return
 
+  const request = readAuditRequest(ctx)
+
   if (isAPIError(ctx.context.returned)) {
-    await writeAudit("auth.login.failed", {
-      ...buildAuditContext(ctx, userId),
+    await writeAuditEntryBestEffort("auth.login.failed", {
+      ...request,
+      actor: { type: "anonymous" },
+      target: toUserTarget(userId),
       metadata: { stage: "second_factor" }
     })
 
@@ -112,7 +124,18 @@ async function auditSecondFactor(ctx: AfterHookContext): Promise<void> {
     return
   }
 
-  await writeAudit("auth.login.succeeded", buildAuditContext(ctx, userId))
+  const session = ctx.context.newSession
+
+  if (!session) return
+
+  await writeAuditEntryBestEffort("auth.login.succeeded", {
+    ...request,
+    actor: await toUserAuditActor(
+      { userId: session.user.id, sessionId: session.session.id },
+      ctx.path === VERIFY_BACKUP_CODE_PATH ? "password_backup_code" : "password_totp"
+    ),
+    target: toUserTarget(session.user.id)
+  })
 }
 
 async function auditBackupCodesRegenerated(ctx: AfterHookContext): Promise<void> {
@@ -122,7 +145,21 @@ async function auditBackupCodesRegenerated(ctx: AfterHookContext): Promise<void>
 
   if (!session) return
 
-  await writeAudit("auth.backup_codes.regenerated", buildAuditContext(ctx, session.user.id))
+  await writeAuditEntryBestEffort("auth.backup_codes.regenerated", {
+    ...readAuditRequest(ctx),
+    actor: await toUserAuditActor({ userId: session.user.id, sessionId: session.session.id }, null),
+    target: toUserTarget(session.user.id)
+  })
+}
+
+async function findClaimedUserId(ctx: GenericEndpointContext): Promise<string | null> {
+  const body = emailBodySchema.safeParse(ctx.body)
+
+  if (!body.success) return null
+
+  const found = await ctx.context.internalAdapter.findUserByEmail(body.data.email)
+
+  return found?.user.id ?? null
 }
 
 // The sign-in and recovery-code entries are written here and not by the route so that

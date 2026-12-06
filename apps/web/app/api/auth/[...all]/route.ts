@@ -7,8 +7,14 @@ import { eq } from "drizzle-orm"
 import { t } from "@/lib/i18n/server"
 
 import { auth } from "@/lib/auth"
+import { toUserAuditActor, toUserTarget, type AuditSession } from "@/lib/auth/auditContext"
 
-import { writeAudit, writeRateLimitTripAudit } from "@/lib/audit"
+import {
+  writeAuditEntryBestEffort,
+  writeRateLimitTripAudit,
+  type AuditActor,
+  type AuditTarget
+} from "@/lib/audit"
 
 import { logger } from "@/lib/logger"
 
@@ -60,62 +66,63 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value)
 }
 
-function getStringProperty(value: unknown, key: string): string | null {
-  if (!isRecord(value)) return null
+function getProperty(value: unknown, key: string): unknown {
+  return isRecord(value) ? value[key] : undefined
+}
 
-  const property = value[key]
+function getStringProperty(value: unknown, key: string): string | null {
+  const property = getProperty(value, key)
 
   return typeof property === "string" ? property : null
 }
 
-// Both readers clone before consuming. A body stream can be read once, and here the original is
-// still needed afterwards: `POST` reads the request body for audit metadata and then hands the same
-// request to Better Auth, and reads the response body for its user id before returning that
-// response to the client. Dropping either `clone()` leaves the real consumer with a drained stream.
-async function readJson(request: NextRequest): Promise<unknown> {
+// Clones before consuming. A body stream can be read once, and here the original is still needed
+// afterwards: `POST` reads the request body for the claimed email and then hands the same request to
+// Better Auth, and reads Better Auth's answer for its user id before returning that response to the
+// client. Dropping the `clone()` leaves the real consumer with a drained stream.
+async function readJson(message: Request | Response): Promise<unknown> {
   try {
-    return await request.clone().json()
+    return await message.clone().json()
   } catch {
     return null
   }
 }
 
-type SessionUser = {
-  id: string
-}
-
-async function getSessionUser(request: NextRequest): Promise<SessionUser | null> {
+async function getAuditSession(request: NextRequest): Promise<AuditSession | null> {
   const session = await auth.api.getSession({ headers: request.headers })
 
-  return session?.user ? { id: session.user.id } : null
+  return session ? { userId: session.user.id, sessionId: session.session.id } : null
 }
 
-type WriteAuditContext = AuditContext & {
-  actorUserId?: string
-  targetEntityType?: "user"
-  targetEntityId?: string
-}
-
-function withUserAuditContext(context: AuditContext, user: SessionUser | null): WriteAuditContext {
-  if (!user) return context
-
-  return {
-    ...context,
-    actorUserId: user.id,
-    targetEntityType: "user",
-    targetEntityId: user.id
+// What a request that arrived with a session records as its actor and target; a request that
+// arrived without one is anonymous, with the account it reached as the target when it is known.
+async function toRequestPrincipal(
+  session: AuditSession | null,
+  claimedUserId: string | null
+): Promise<{ actor: AuditActor; target: AuditTarget | null }> {
+  if (session) {
+    return { actor: await toUserAuditActor(session, null), target: toUserTarget(session.userId) }
   }
+
+  return { actor: { type: "anonymous" }, target: toUserTarget(claimedUserId) }
+}
+
+// Better Auth answers a reset request the same whether or not the email has an account, so the
+// account is looked up here, only to name the target; an email with no account leaves none.
+async function findUserIdByEmail(body: unknown): Promise<string | null> {
+  const email = getStringProperty(body, "email")
+
+  if (!email) return null
+
+  const context = await auth.$context
+  const found = await context.internalAdapter.findUserByEmail(email)
+
+  return found?.user.id ?? null
 }
 
 // Remit-owned recovery flag; Better Auth remains responsible for password and session state.
 async function clearMustChangePassword(userId: string): Promise<void> {
   await database.update(users).set({ mustChangePassword: false }).where(eq(users.id, userId))
-}
-
-function getEmailMetadata(body: unknown): { email: string } | undefined {
-  const email = getStringProperty(body, "email")
-
-  return email ? { email } : undefined
 }
 
 function isSuccess(response: Response): boolean {
@@ -124,13 +131,13 @@ function isSuccess(response: Response): boolean {
 
 // Swallowed deliberately: the window has already counted this refusal as its first, so a throw here
 // would lose the window's only entry and turn the refusal into a server error.
-async function getRefusedSessionUser(request: NextRequest): Promise<SessionUser | null> {
+async function getRefusedSession(request: NextRequest): Promise<AuditSession | null> {
   try {
-    return await getSessionUser(request)
+    return await getAuditSession(request)
   } catch (error) {
     logger.error(
       { action: "api.auth.refuseTwoFactorDisable", err: error },
-      "Session read failed, auditing the refusal without an actor"
+      "Session read failed, auditing the refusal as anonymous"
     )
 
     return null
@@ -152,10 +159,11 @@ async function refuseTwoFactorDisable(request: NextRequest): Promise<Response> {
   const decision = await countRateLimitTrip("auth:two-factor-disable", AUTH_TRIP_WINDOW_MS)
 
   if (decision.write) {
-    const user = await getRefusedSessionUser(request)
+    const principal = await toRequestPrincipal(await getRefusedSession(request), null)
 
-    await writeAudit("auth.totp.disable_refused", {
-      ...withUserAuditContext(context, user),
+    await writeAuditEntryBestEffort("auth.totp.disable_refused", {
+      ...context,
+      ...principal,
       metadata: { suppressedSincePreviousEntry: decision.suppressedSincePreviousEntry }
     })
   }
@@ -179,9 +187,9 @@ export async function POST(request: NextRequest): Promise<Response> {
     ipAddress: getIpAddress(request.headers),
     userAgent: request.headers.get("user-agent") ?? null
   }
-  const sessionUser =
+  const session =
     auditedRoute === "backupCode" || auditedRoute === "changePassword"
-      ? await getSessionUser(request)
+      ? await getAuditSession(request)
       : null
 
   const response = await handler.POST(request)
@@ -204,27 +212,36 @@ export async function POST(request: NextRequest): Promise<Response> {
 
   if (!isSuccess(response)) return response
 
+  // A recovery code that completes a sign-in arrives with no session; Better Auth's answer names
+  // the account it signed in to.
   if (auditedRoute === "backupCode") {
-    await writeAudit("auth.backup_code.consumed", withUserAuditContext(context, sessionUser))
+    const answeredUserId = getStringProperty(getProperty(await readJson(response), "user"), "id")
+
+    await writeAuditEntryBestEffort("auth.backup_code.consumed", {
+      ...context,
+      ...(await toRequestPrincipal(session, answeredUserId))
+    })
 
     return response
   }
 
   if (auditedRoute === "requestPasswordReset") {
-    const emailMetadata = getEmailMetadata(body)
-
-    await writeAudit("auth.password_reset.email_requested", {
+    await writeAuditEntryBestEffort("auth.password_reset.email_requested", {
       ...context,
-      ...(emailMetadata ? { metadata: emailMetadata } : {})
+      actor: { type: "anonymous" },
+      target: toUserTarget(await findUserIdByEmail(body))
     })
 
     return response
   }
 
   if (auditedRoute === "changePassword") {
-    if (sessionUser) await clearMustChangePassword(sessionUser.id)
+    if (session) await clearMustChangePassword(session.userId)
 
-    await writeAudit("auth.password.changed", withUserAuditContext(context, sessionUser))
+    await writeAuditEntryBestEffort("auth.password.changed", {
+      ...context,
+      ...(await toRequestPrincipal(session, null))
+    })
 
     return response
   }

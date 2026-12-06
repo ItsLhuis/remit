@@ -167,11 +167,15 @@ async function admitApiRequest(request: Request, operation: ApiOperation): Promi
 
   if (!tokenLimit.allowed) {
     await writeRateLimitTripAudit(tokenTrip, {
-      actorUserId: context.userId,
-      actorRole: context.role,
+      actor: {
+        type: "api_token",
+        tokenId: context.tokenId,
+        createdByUserId: context.userId,
+        roles: [context.role]
+      },
       ipAddress,
       userAgent,
-      metadata: { route: operation.path, apiTokenId: context.tokenId }
+      metadata: { route: operation.path }
     })
 
     return {

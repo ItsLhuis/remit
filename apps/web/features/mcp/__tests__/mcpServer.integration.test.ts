@@ -301,7 +301,12 @@ describe("MCP admission", () => {
       .where(eq(auditLogs.event, "auth.rate_limit.tripped"))
 
     expect(response.status).toBe(429)
-    expect(entry?.metadata).toMatchObject({ route: "/api/mcp", apiTokenId: token.id })
+    expect(entry).toMatchObject({
+      actorType: "api_token",
+      actorId: token.id,
+      onBehalfOfType: "user",
+      metadata: { route: "/api/mcp", suppressedSincePreviousEntry: 0 }
+    })
   })
 })
 

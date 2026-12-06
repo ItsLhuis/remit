@@ -128,11 +128,15 @@ export async function handleMcpRequest(request: Request): Promise<Response> {
 
   if (!tokenLimit.allowed) {
     await writeRateLimitTripAudit(tokenTrip, {
-      actorUserId: context.userId,
-      actorRole: context.role,
+      actor: {
+        type: "api_token",
+        tokenId: context.tokenId,
+        createdByUserId: context.userId,
+        roles: [context.role]
+      },
       ipAddress,
       userAgent,
-      metadata: { route: MCP_ENDPOINT_PATH, apiTokenId: context.tokenId }
+      metadata: { route: MCP_ENDPOINT_PATH }
     })
 
     return jsonRpcError(t("errors.tooManyRequests"), 429)

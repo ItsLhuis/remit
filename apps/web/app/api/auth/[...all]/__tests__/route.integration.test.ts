@@ -97,12 +97,16 @@ test("refuses an enrolled user's disable request with the correct password and k
     .where(eq(users.id, userId))
   const factors = await database.select().from(twoFactors).where(eq(twoFactors.userId, userId))
   const entries = await database
-    .select({ actorUserId: auditLogs.actorUserId })
+    .select({
+      actorType: auditLogs.actorType,
+      actorId: auditLogs.actorId,
+      targetEntityId: auditLogs.targetEntityId
+    })
     .from(auditLogs)
     .where(eq(auditLogs.event, "auth.totp.disable_refused"))
 
   expect(response.status).toBe(403)
   expect(account?.twoFactorEnabled).toBe(true)
   expect(factors).toHaveLength(1)
-  expect(entries).toEqual([{ actorUserId: userId }])
+  expect(entries).toEqual([{ actorType: "user", actorId: userId, targetEntityId: userId }])
 })

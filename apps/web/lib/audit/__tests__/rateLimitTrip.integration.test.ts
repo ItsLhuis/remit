@@ -21,7 +21,7 @@ afterAll(async () => {
 
 async function tripEntries() {
   return database
-    .select({ metadata: auditLogs.metadata })
+    .select({ actorType: auditLogs.actorType, metadata: auditLogs.metadata })
     .from(auditLogs)
     .where(eq(auditLogs.event, "auth.rate_limit.tripped"))
 }
@@ -44,9 +44,12 @@ test("a flood from one address writes one entry per window, and the next says ho
 
   const afterNextWindow = await tripEntries()
 
-  expect(afterFlood).toEqual([{ metadata: { route: "/x", suppressedSincePreviousEntry: 0 } }])
+  expect(afterFlood).toEqual([
+    { actorType: "anonymous", metadata: { route: "/x", suppressedSincePreviousEntry: 0 } }
+  ])
   expect(afterNextWindow).toHaveLength(2)
   expect(afterNextWindow).toContainEqual({
+    actorType: "anonymous",
     metadata: { route: "/x", suppressedSincePreviousEntry: 29 }
   })
 })

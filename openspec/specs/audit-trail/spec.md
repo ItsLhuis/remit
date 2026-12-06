@@ -47,6 +47,28 @@ SHALL be named by the row that holds its token, never by the token; a host comma
 Enforced by: `apps/web/lib/audit/__tests__/buildAuditRow.test.ts`
 `apps/web/lib/audit/__tests__/writeAuditEntry.integration.test.ts`
 
+### Requirement: A rate-limit trip names the caller it refused
+
+The system SHALL write `auth.rate_limit.tripped` once per limit window, through the best-effort
+writer, as an `anonymous` actor, except where the refusing limit is keyed on an API token that has
+already authenticated, which SHALL be the `api_token` actor acting for its creator. The entry SHALL
+carry the route or path and the number of refusals the previous window suppressed, and never the
+token.
+
+#### Scenario: A flood from one address
+
+- WHEN one address is refused many times inside one window
+- THEN one entry is written as `anonymous`, and the next window's entry counts the refusals the
+  first one suppressed
+
+#### Scenario: A token exceeds its own limit
+
+- WHEN an authenticated token is refused by the per-token limit
+- THEN the entry names the token as an `api_token` actor on behalf of the user who created it
+
+<!-- prettier-ignore -->
+Enforced by: `apps/web/lib/audit/__tests__/rateLimitTrip.integration.test.ts` `apps/web/features/mcp/__tests__/mcpServer.integration.test.ts`
+
 ### Requirement: Audit metadata carries ids and closed values only
 
 The system SHALL type the metadata of every audit event in one catalog, and SHALL refuse, before any
@@ -97,6 +119,9 @@ metadata with `parseAuditMetadata` (`apps/web/lib/audit/metadata.ts`). It import
 a connection, so a command holding only a postgres.js client inserts the same row.
 `apps/web/lib/audit/events.ts` is the catalog, `AuditEventMap`, which maps each event to its
 metadata type.
+
+`writeRateLimitTripAudit` (`apps/web/lib/audit/index.ts`) is the one writer of a rate-limit trip; it
+windows the entries with `countRateLimitTrip` (`apps/web/lib/rateLimit/tripCounter.ts`).
 
 `writeAuditEntry` (`apps/web/lib/audit/writeAuditEntry.ts`) inserts through the transaction or
 database it is given. `writeAuditEntryBestEffort` writes through the database and, on a failure,

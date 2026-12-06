@@ -26,9 +26,11 @@ type ArtifactsExpired = { expiredCount: number; storageObjects: number }
 
 type RetentionPolicy = { retentionTrashDays: number | null; retentionFinancialDays: number | null }
 
-type RateLimitTrip = ({ route: string } | { path: string }) & {
-  suppressedSincePreviousEntry: number
-}
+// Where a limit refused: the route of a Remit-owned limit, or the request path of one Better Auth
+// applies itself.
+export type RateLimitTripLocation = { route: string } | { path: string }
+
+type RateLimitTrip = RateLimitTripLocation & { suppressedSincePreviousEntry: number }
 
 type DocumentEmailSent = { occasion: string; pdfAttached: boolean }
 

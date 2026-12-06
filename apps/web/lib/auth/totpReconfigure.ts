@@ -6,9 +6,9 @@ import { TWO_FACTOR_ERROR_CODES } from "better-auth/plugins"
 
 import { z } from "zod"
 
-import { writeAudit } from "@/lib/audit"
+import { writeAuditEntryBestEffort } from "@/lib/audit"
 
-import { buildAuditContext } from "./auditContext"
+import { readAuditRequest, toUserAuditActor, toUserTarget, type AuditSession } from "./auditContext"
 import { buildTotpUri, verifyTotpCode } from "./totp"
 
 const ENABLE_PATH = "/two-factor/enable"
@@ -33,9 +33,13 @@ const verifyTotpBodySchema = z.object({
 async function auditTotp(
   event: "auth.totp.reconfigure_started" | "auth.totp.reconfigured",
   ctx: GenericEndpointContext,
-  userId: string
+  session: AuditSession
 ): Promise<void> {
-  await writeAudit(event, buildAuditContext(ctx, userId))
+  await writeAuditEntryBestEffort(event, {
+    ...readAuditRequest(ctx),
+    actor: await toUserAuditActor(session, null),
+    target: toUserTarget(session.userId)
+  })
 }
 
 // First-time enrolment is Better Auth's own handler, which flips `twoFactorEnabled` only when the
@@ -46,10 +50,20 @@ export async function auditTotpEnrolment(
 ): Promise<void> {
   if (!user?.twoFactorEnabled || ctx?.path !== VERIFY_TOTP_PATH) return
 
-  await auditTotp("auth.totp.reconfigured", ctx, user.id)
+  // The session that verified the first code, which Better Auth rotates only after this update.
+  const session = await getSessionFromCtx(ctx)
+
+  await auditTotp("auth.totp.reconfigured", ctx, {
+    userId: user.id,
+    sessionId: session?.session.id ?? null
+  })
 }
 
 type Session = NonNullable<Awaited<ReturnType<typeof getSessionFromCtx>>>
+
+function toAuditSession(session: Session): AuditSession {
+  return { userId: session.user.id, sessionId: session.session.id }
+}
 
 function pendingIdentifier(userId: string): string {
   return `totp-reconfigure-${userId}`
@@ -111,7 +125,7 @@ async function holdPendingSecret(ctx: GenericEndpointContext, session: Session) 
     expiresAt: session.session.expiresAt
   })
 
-  await auditTotp("auth.totp.reconfigure_started", ctx, session.user.id)
+  await auditTotp("auth.totp.reconfigure_started", ctx, toAuditSession(session))
 
   return {
     method: "totp",
@@ -158,7 +172,7 @@ async function swapPendingSecret(
     pendingIdentifier(session.user.id)
   )
 
-  await auditTotp("auth.totp.reconfigured", ctx, session.user.id)
+  await auditTotp("auth.totp.reconfigured", ctx, toAuditSession(session))
 
   return {
     token: session.session.token,

@@ -5,6 +5,10 @@ import { countRateLimitTrip } from "@/lib/rateLimit"
 import { database } from "@/database"
 import { auditLogs } from "@/database/schema"
 
+import { type AuditActor } from "./actor"
+import { type RateLimitTripLocation } from "./events"
+import { writeAuditEntryBestEffort } from "./writeAuditEntry"
+
 export { type AuditActor, type AuditAuthMethod, type AuditSignInMethod } from "./actor"
 export { type AuditEventMap, type AuditEventName } from "./events"
 export {
@@ -72,6 +76,15 @@ export type RateLimitTrip = {
   windowMs: number
 }
 
+export type RateLimitTripEntry = {
+  // Omitted, the refused caller is `anonymous`: a limit refuses before any credential is checked,
+  // except one keyed on a token already authenticated, whose site names it.
+  actor?: AuditActor
+  metadata: RateLimitTripLocation
+  ipAddress?: string | null
+  userAgent?: string | null
+}
+
 // Windowed because a row per refused request would make a flood from one address a flood of rows in
 // a table nothing may prune (`audit_logs` is insert-only). The first refusal of each window writes
 // the entry and the rest are only counted; the next entry for the key carries how many the previous
@@ -79,16 +92,18 @@ export type RateLimitTrip = {
 // through here, so no site can fall back to a row per request.
 export async function writeRateLimitTripAudit(
   trip: RateLimitTrip,
-  options: WriteAuditOptions = {}
+  entry: RateLimitTripEntry
 ): Promise<void> {
   const decision = await countRateLimitTrip(trip.key, trip.windowMs)
 
   if (!decision.write) return
 
-  await writeAudit("auth.rate_limit.tripped", {
-    ...options,
+  await writeAuditEntryBestEffort("auth.rate_limit.tripped", {
+    actor: entry.actor ?? { type: "anonymous" },
+    ipAddress: entry.ipAddress,
+    userAgent: entry.userAgent,
     metadata: {
-      ...options.metadata,
+      ...entry.metadata,
       suppressedSincePreviousEntry: decision.suppressedSincePreviousEntry
     }
   })

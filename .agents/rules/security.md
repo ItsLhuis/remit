@@ -52,6 +52,16 @@ the stage (`password` or `second_factor`) in its metadata. Regenerating recovery
 `auth.backup_codes.regenerated`. `apps/web/lib/auth/authAudit.ts` writes them inside Better Auth, so
 `auth.api.*` callers are covered; the route writes none of them.
 
+The auth pipeline (`apps/web/lib/auth/authAudit.ts`, `apps/web/lib/auth/totpReconfigure.ts`,
+`apps/web/app/api/auth/[...all]/route.ts`) and every rate-limit trip (`writeRateLimitTripAudit` in
+`apps/web/lib/audit/index.ts`) write through `writeAuditEntryBestEffort`, so a failed insert never
+fails the request it records. Before a session exists the actor is `anonymous` and the claimed
+account, when it resolves, is the `user` target; with a session the actor is that `user`, with the
+session's row id (never its token), its role keys and, on a sign-in, the method. No entry carries an
+email: an unknown email leaves no target and nothing about the claimed identity. A trip is
+`anonymous` unless the limit is keyed on an authenticated API token, which is the actor
+(`apps/web/lib/auth/auditContext.ts` builds the actor and target).
+
 Required fields per entry: `actorUserId` (or `null` for pre-auth events), `targetEntityType`,
 `targetEntityId`, `metadata` (JSONB with relevant context), `ipAddress`, `userAgent`. The
 `audit_log` table is insert-only; no UPDATE or DELETE operations ever exist for it. A writer that

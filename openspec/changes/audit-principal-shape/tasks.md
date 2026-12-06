@@ -57,7 +57,7 @@ passes `pnpm lint` and `pnpm typecheck`. Each task that changes behaviour adds i
     - An integration test shows an entry rolled back with its transaction.
   - Verify: `pnpm exec vitest run apps/web/lib/audit` and `IT lib/audit`
 
-- [ ] 4. Convert the auth pipeline and rate-limit writers
+- [x] 4. Convert the auth pipeline and rate-limit writers
   - Do:
     - Move `lib/auth/authAudit.ts`, `lib/auth/auditContext.ts`, `lib/auth/totpReconfigure.ts`, the
       audited branches of `app/api/auth/[...all]/route.ts` and `writeRateLimitTripAudit` (every trip

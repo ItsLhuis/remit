@@ -461,13 +461,39 @@ describe("enrolling a first TOTP factor", () => {
   })
 })
 
-type TotpAuditEntry = { event: string; actorUserId: string | null; ipAddress: string | null }
+type TotpAuditEntry = {
+  event: string
+  actorType: string | null
+  actorId: string | null
+  sessionId: string | null
+  authMethod: string | null
+  targetEntityId: string | null
+  ipAddress: string | null
+}
+
+// The acting user with the session that made the change; a factor change is not a sign-in, so it
+// records no sign-in method.
+function totpEntry(event: string, userId: string, ipAddress: string | null): TotpAuditEntry {
+  return {
+    event,
+    actorType: "user",
+    actorId: userId,
+    sessionId: expect.any(String),
+    authMethod: null,
+    targetEntityId: userId,
+    ipAddress
+  }
+}
 
 async function readTotpAudit(): Promise<TotpAuditEntry[]> {
   return database
     .select({
       event: auditLogs.event,
-      actorUserId: auditLogs.actorUserId,
+      actorType: auditLogs.actorType,
+      actorId: auditLogs.actorId,
+      sessionId: auditLogs.sessionId,
+      authMethod: auditLogs.authMethod,
+      targetEntityId: auditLogs.targetEntityId,
       ipAddress: auditLogs.ipAddress
     })
     .from(auditLogs)
@@ -488,7 +514,7 @@ describe("auditing changes of the TOTP factor", () => {
     await startReconfigure(account)
 
     expect(await readNewTotpAudit(before)).toEqual([
-      { event: "auth.totp.reconfigure_started", actorUserId: userId, ipAddress: null }
+      totpEntry("auth.totp.reconfigure_started", userId, null)
     ])
   })
 
@@ -501,7 +527,7 @@ describe("auditing changes of the TOTP factor", () => {
     await submitCode(account, code)
 
     expect(await readNewTotpAudit(before)).toEqual([
-      { event: "auth.totp.reconfigured", actorUserId: userId, ipAddress: null }
+      totpEntry("auth.totp.reconfigured", userId, null)
     ])
   })
 
@@ -543,9 +569,7 @@ describe("auditing changes of the TOTP factor", () => {
 
     await auth.api.verifyTOTP({ headers, body: { code: generateTotpCode(readSecret(totpURI)) } })
 
-    expect(await readTotpAudit()).toEqual([
-      { event: "auth.totp.reconfigured", actorUserId: userId, ipAddress: null }
-    ])
+    expect(await readTotpAudit()).toEqual([totpEntry("auth.totp.reconfigured", userId, null)])
   })
 
   test("writes no TOTP entry when a second factor completes a sign-in", async () => {
@@ -570,7 +594,7 @@ describe("auditing changes of the TOTP factor", () => {
     })
 
     expect(await readNewTotpAudit(before)).toEqual([
-      { event: "auth.totp.reconfigure_started", actorUserId: userId, ipAddress: address }
+      totpEntry("auth.totp.reconfigure_started", userId, address)
     ])
   })
 })
