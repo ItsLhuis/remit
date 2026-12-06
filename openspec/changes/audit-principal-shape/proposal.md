@@ -102,17 +102,17 @@ the canonical encoding (section 7) exact.
 
 What each GAP-88 event records instead:
 
-| Event                                                      | Removed             | What remains                                                                                                                                                                     |
-| ---------------------------------------------------------- | ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `auth.login.failed`, `auth.password_reset.email_requested` | `email`             | Target `user` id when the email resolves to an account; nothing about an unknown email (Q6)                                                                                      |
-| `auth.password_reset.cli_issued`                           | `email`, `name`     | The target user id already present                                                                                                                                               |
-| `team.member.invited`, `team.invitation.canceled`          | `email`             | Target `team_invitation` with id `sha256(invitation id)`. The id is a bearer credential; its digest is not. The plan confirms that Better Auth's invitation ids are high-entropy |
-| `contract.signed`                                          | `signerEmail`       | `signatureId`; the email stays on `contract_signatures`                                                                                                                          |
-| `contract.terminated`                                      | `terminationReason` | Contract id; the reason stays on `contracts`                                                                                                                                     |
-| `proposal.accepted`, `proposal.rejected`                   | `respondentEmail`   | `otpId` (Q5)                                                                                                                                                                     |
-| `attachment.added`, `attachment.removed`                   | `filename`          | Attachment id, MIME type, size                                                                                                                                                   |
-| `expense.exported`                                         | Free-text filter    | `searched: true`, the rule MCP's `toAuditArguments` already follows                                                                                                              |
-| `instance.restore.aborted`                                 | Unchanged           | Already redacted by `redactRestoreReason`; the plan re-checks it                                                                                                                 |
+| Event                                                      | Removed             | What remains                                                                                                                                                                               |
+| ---------------------------------------------------------- | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `auth.login.failed`, `auth.password_reset.email_requested` | `email`             | Target `user` id when the email resolves to an account; nothing about an unknown email (Q6)                                                                                                |
+| `auth.password_reset.cli_issued`                           | `email`, `name`     | The target user id already present                                                                                                                                                         |
+| `team.member.invited`, `team.invitation.canceled`          | `email`             | Target `team_invitation` with id `sha256(invitation id)`. The id is a bearer credential; its digest is not. Ids are `randomUUID()` (`lib/auth/index.ts`), so the digest cannot be reversed |
+| `contract.signed`                                          | `signerEmail`       | `signatureId`; the email stays on `contract_signatures`                                                                                                                                    |
+| `contract.terminated`                                      | `terminationReason` | Contract id; the reason stays on `contracts`                                                                                                                                               |
+| `proposal.accepted`, `proposal.rejected`                   | `respondentEmail`   | `otpId` (Q5)                                                                                                                                                                               |
+| `attachment.added`, `attachment.removed`                   | `filename`          | Attachment id, MIME type, size                                                                                                                                                             |
+| `expense.exported`                                         | Free-text filter    | `searched: true`, the rule MCP's `toAuditArguments` already follows                                                                                                                        |
+| `instance.restore.aborted`                                 | Unchanged           | Already redacted by `redactRestoreReason`; the plan re-checks it                                                                                                                           |
 
 The data-class registry entry for `audit_logs.metadata` becomes `sensitivity: "normal"`,
 `freeText: false`. `ip_address` and `user_agent` stay personal (Q7).
@@ -123,14 +123,16 @@ The table is rebuilt by **copy and swap in one transaction**. `DISABLE TRIGGER` 
 `session_replication_role` are never used (R12-10). DDL does not fire row or TRUNCATE triggers.
 
 1. Create the new table.
-2. `INSERT ... SELECT` the old rows ordered by `(created_at, id)`, so `seq` follows history. Every
-   copied row takes the migration's own `tx_id`, which makes them sealable once it commits. Legacy
-   actors are mapped once:
+2. `INSERT ... OVERRIDING SYSTEM VALUE SELECT` the old rows, with `seq` set to `row_number()` over
+   `(created_at, id)`, so `seq` follows history; then move the identity past the maximum (A41).
+   Every copied row takes `tx_id = pg_current_xact_id()`, the migration's own, which makes them
+   sealable once it commits. Legacy actors are mapped once:
 
    | Legacy row                      | Mapped actor                      |
    | ------------------------------- | --------------------------------- |
    | `actor_user_id` set             | `user`                            |
    | `cli/<x>` user agent            | `host_cli` with `remit:<x>`       |
+   | `worker/backup` user agent      | `system` with `backup.run.sweep`  |
    | `auth.*` event with no actor    | `anonymous`                       |
    | Event from a public token route | `public_link`, holder = target id |
    | Anything else                   | `system` with `actor_id` `legacy` |
@@ -143,8 +145,13 @@ The table is rebuilt by **copy and swap in one transaction**. `DISABLE TRIGGER` 
 4. Write one `audit.log.reshaped` row with the number of rows copied and the keys removed, so the
    one-time rewrite is itself on the record.
 
-The plan settles how the generated and hand-written migrations are ordered so that neither is
-hand-edited. The hand-written SQL states why in its header.
+drizzle-kit 0.31's `--custom` migration keeps the previous snapshot unchanged, so the rebuild sits
+between two generated migrations, and neither is hand-edited or prompts for a rename:
+
+1. Generated: add the new columns (nullable) and the new tables.
+2. Hand-written: the copy and swap above. Its header states why.
+3. Generated: drop `id`, `actor_user_id` and `actor_role`; make `seq` the primary key; set the NOT
+   NULL constraints.
 
 #### 5. One writer
 
@@ -197,9 +204,14 @@ Failure semantics and passing a transaction are Q1 and Q2.
 - **Restore into a fresh cluster.** The new cluster's xids start below the restored rows' `tx_id`.
   `remit:restore` therefore seals the restored tail as the first seal of a new epoch before it
   writes `instance.restore.completed`.
-- **Database moved by other means.** If the horizon falls below the last seal's, the sealer stops
-  and reports it instead of guessing. `remit:audit adopt` records the new epoch as an audited
-  `host_cli` action, and only after verify passes.
+- **Database moved by other means.** If the horizon falls below the last seal of the current epoch,
+  the sealer stops and reports it instead of guessing. `remit:audit adopt` records the new epoch as
+  an audited `host_cli` action, and only after verify passes.
+- **Epochs (A40).** Each epoch's first seal records the new cluster's horizon. The
+  horizon-below-last-seal check compares within the current epoch only.
+- **Queue hygiene (A42).** On BullMQ, the sweep's jobs are removed on completion and on failure, and
+  get one attempt, because the next tick is the retry. The pg-boss equivalent is a gap owned by
+  `job-queues`.
 
 #### 7. Versioned canonical encoding
 
@@ -217,8 +229,9 @@ Seal hashes:
 
 - `rows_digest` is SHA-256 over the seal's row hashes in `seq` order.
 - `chain_hash` is SHA-256 over a domain tag, the previous `chain_hash` and the seal header.
-- The genesis hash is derived from the instance's identifier. The plan picks an existing one, or
-  adds one.
+- No instance identifier exists today. The genesis hash is SHA-256 over a domain tag and a random
+  32-byte nonce, which seal 0 records. That hash is the chain's identity: a restore keeps it, and a
+  fresh install gets a new one.
 
 Each sealed row stores the `encoding_version` it was sealed under, and the verifier implements every
 version. Adding a column means a new version that lists it; v1 rows keep verifying under v1. A test
@@ -239,8 +252,10 @@ The signature is Ed25519. Checkpoints are stored in an insert-only `evidence_che
 **When.** A checkpoint is taken on an interval (Q3) and always at backup, restore, verify and key
 rotation. An idle instance takes none.
 
-**Key source.** A dedicated `REMIT_AUDIT_SIGNING_KEY` holds a 32-byte seed, base64. It is required
-by the worker and the CLI, and the web process never holds it.
+**Key source (A37).** A dedicated key file named by `REMIT_AUDIT_SIGNING_KEY_FILE` holds a 32-byte
+seed, base64. In Compose it is a file secret mounted only into the `worker` service. The signing
+commands (`remit:backup`, `remit:restore`, `remit:audit`) run there, and the web env schema never
+declares it. Section 12 has the full placement.
 
 - **Generation.** The installer generates the key, and so does `remit:generate-audit-signing-key`,
   alongside `generate-encryption-key`.
@@ -248,7 +263,11 @@ by the worker and the CLI, and the web process never holds it.
   checkpoints, and one leaked secret must not grant both decryption and forgery.
 - **Public keys.** `key_id` is the public key's SHA-256 fingerprint. Public keys are recorded in an
   insert-only `audit_signing_keys` table and in every anchor, so verifying needs no secret.
-- **Rotation.** The old key signs a checkpoint that names the new `key_id`.
+- **Rotation.** `remit:audit rotate-key`: the old key signs a checkpoint that names the new
+  `key_id`.
+- **Lost key (A38).** `remit:audit rotate-key --lost` creates a key with no endorsement, writes an
+  audited `host_cli` row and appends a signed `key_reset` line to the anchor log. Verify reports the
+  unendorsed key change as a warning, not as tampering.
 
 #### 9. Anchors and the restore check
 
@@ -276,6 +295,11 @@ by the worker and the CLI, and the web process never holds it.
 
 The pre-restore replay in `scripts/core/restore/auditTrail.ts` is kept. Its rows are new rows of the
 new epoch.
+
+**The anchor log survives every restore (A39).** Archives hold the database and the storage buckets,
+never `REMIT_DATA_DIR`, so the log is never in an archive. Restore only appends to it. During
+`pg_restore` and the epoch seal, restore holds the sealer's advisory lock, so the running worker
+cannot seal a half-restored table.
 
 #### 10. `remit:audit verify`
 
@@ -321,6 +345,26 @@ Fiscal chains that a country pack requires, such as PT's per-series document has
 primitive. They are inline and per series by law (R14) and stay separate. GAP-10 closes with this
 decision at `finish-change`.
 
+#### 12. Where the signing key lives (A37)
+
+| Process                                                                                      | Container                                                       | Key                                                                                                              |
+| -------------------------------------------------------------------------------------------- | --------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| Web server                                                                                   | `app`                                                           | Never. No secret, no mount, no env entry; its env schema does not declare it (tested)                            |
+| Sealer, scheduled backup                                                                     | `worker`                                                        | `/run/secrets/remit_audit_signing_key` via a Compose file secret                                                 |
+| `remit:backup`, `remit:restore`, `remit:audit verify / adopt / rotate-key`                   | `worker`: `docker compose exec -w /app worker pnpm remit:<cmd>` | The same secret. The worker image extends the runner, so `/app/scripts/dist` and `/app/package.json` are present |
+| `remit:reset-password`, `remit:seed-demo`, `remit:reset-data`, `remit:rotate-encryption-key` | `app`, unchanged                                                | Not needed: they write audit rows and never sign                                                                 |
+
+No signing command runs in the `app` container. Run there, a signing command finds no key and
+refuses, naming the worker command. The key file lives outside `REMIT_DATA_DIR` (default
+`./secrets/audit-signing.key`), because the data directory is mounted into `app`. The `app` service
+mounts `<REMIT_DATA_DIR>/audit` read-only, so a compromised web process cannot rewrite the anchor
+log.
+
+Known limit: in development, `pnpm dev` loads the root `.env` into the web process, so that process
+may receive the key file's path, though never the key. The guarantee holds for the Compose topology.
+An ESLint import boundary keeps the key loader out of `app/`, and out of `features/` except the
+sealer's job module.
+
 ### Out
 
 - The command layer and outbox (`command-layer-outbox`). Mutations that write outside a transaction
@@ -359,9 +403,11 @@ decision at `finish-change`.
     account is the target; a failed sign-in no longer records the email.
   - `data-classification`: the `audit_logs` declaration, plus the new seal, checkpoint and key
     tables.
+  - `proposals` gains `responded_by_email` (Q5).
   - Rules and docs: the audit paragraphs of `.agents/rules/security.md`, the insert-only list in
     `.agents/rules/database.md`, the audit section of `docs/architecture/ARCHITECTURE.md`, the
-    backup, restore and install runbooks, and `apps/web/scripts/README.md`.
+    backup, restore, install and upgrade runbooks (signing commands move to the `worker` container),
+    `apps/web/scripts/README.md`, `docker-compose.yml`, the installer and the install workflow.
 - **Removed:** the `string` escape hatch on audit events.
 - **Unchanged behaviour that must survive:**
   - Every event name, and when it is written.
@@ -371,44 +417,59 @@ decision at `finish-change`.
   - The pre-restore audit replay.
   - The UPDATE/DELETE/TRUNCATE guards on `audit_logs`. They extend to the new tables.
 
-## Open questions
+### Gate 1 decisions
 
-1. **Does `writeAudit` take the caller's transaction so rows are written inline (R13-Q3)?**
-   Recommended: yes. `writeAudit(executor, event, input)` takes a transaction or the database, and
-   every writer that already runs a transaction passes it: purge, data-export expiry,
-   reset-password, reset-data, restore, key rotation's per-table step, seed-demo, and mutations
-   whose writes already sit in one. Making every mutation one transaction is
-   `command-layer-outbox`'s job.
-2. **Does it keep swallowing insert failures on auth flows?** Recommended: failure semantics follow
-   atomicity.
-   - **Inside a passed transaction**, a failed insert throws and rolls the business write back.
-   - **The auth pipeline** (sign-in stages, rate-limit trips, refused 2FA disable, password-reset
-     request) uses an explicit `writeAuditBestEffort` that logs and counts
-     `remit_audit_write_failures_total`. A lost row there is preferred over a denial of service, as
-     today.
-   - **Post-commit callers** that have no transaction yet stay best-effort with the same counter
-     until `command-layer-outbox`. Throwing after a commit would report a failure for a write that
-     stands.
-3. **Checkpoint interval?** Recommended: every 15 minutes or every 5,000 sealed rows, whichever
-   comes first, and only when new seals exist, plus the forced points in section 8. That bounds the
-   window a database-only attacker has to rewrite unanchored seals to 15 minutes, for about 35,000
-   anchor lines (~10 MB) a year at most. The hour R13 suggested leaves four times the window for
-   almost no saving.
-4. **Does `activity_logs` stay out of scope?** Recommended: yes. It is a user-facing timeline that
-   users may delete (`activity.deleted` is itself audited), not evidence.
-5. **Where does proposal acceptance evidence live once `respondentEmail` leaves the audit row?**
-   Recommended: a `responded_by_email` column on `proposals`, classed personal and following the
-   proposal's retention, written in the response transaction. `proposal_otps` is credential-class
-   and short-lived, so `otpId` alone loses who accepted. Alternative: keep only `otpId` and accept
-   that loss until `proposal-revisions`.
-6. **A failed sign-in for an unknown email:** record nothing about the claimed identity, or a keyed
-   HMAC digest of it? Recommended: nothing. A digest is pseudonymous personal data in a row that
-   cannot be erased (C12-3), and the address, the user agent and the trip windows already show
-   password spraying.
-7. **`ip_address` and `user_agent`:** they are not ids, so C12-3 would remove them. Keep them?
-   Recommended: keep. Security monitoring is a legitimate interest; they are disposed of with sealed
-   segments by retention, never per row; the registry keeps them personal.
+Q1 to Q7 were accepted as recommended.
+
+- **Q1 Inline writes (R13-Q3).** The new writer, `writeAuditEntry(executor, event, input)` (named
+  apart from today's `writeAudit` so the two coexist while writers convert; `design.md`), takes a
+  transaction or the database. Every writer that already runs a transaction passes it: purge,
+  data-export expiry, reset-password, reset-data, restore, key rotation's per-table step, seed-demo,
+  and mutations whose writes already sit in one. Making every mutation one transaction is
+  `command-layer-outbox`'s job.
+- **Q2 Failure semantics follow atomicity.**
+  - Inside a passed transaction, a failed insert throws and rolls the business write back.
+  - The auth pipeline (sign-in stages, rate-limit trips, refused 2FA disable, password-reset
+    request) uses an explicit `writeAuditBestEffort` that logs and counts
+    `remit_audit_write_failures_total`.
+  - Post-commit callers with no transaction yet stay best-effort with the same counter until
+    `command-layer-outbox`.
+- **Q3 Checkpoint interval.** Every 15 minutes or every 5,000 sealed rows, whichever comes first,
+  only when new seals exist, plus the forced points in section 8.
+- **Q4.** `activity_logs` stays out of scope.
+- **Q5.** `proposals` gains `responded_by_email` (personal, following the proposal's retention),
+  written in the response transaction.
+- **Q6.** A failed sign-in for an unknown email records nothing about the claimed identity.
+- **Q7.** `ip_address` and `user_agent` stay, classed personal, disposed of with sealed segments by
+  retention, never per row.
+
+### Gate 1 amendments
+
+- **A37 The web server process never receives the signing key.** Compose and `next.config.mjs` both
+  read the root `.env`, so the key is read from a file named by `REMIT_AUDIT_SIGNING_KEY_FILE` and
+  mounted only into the containers that sign. The plan names the container each signing `remit:*`
+  command runs in. Where one runs in the app image, the plan states how the key reaches only that
+  invocation, or records the narrower guarantee as a known limit. A test fails if the web env schema
+  declares the key.
+- **A38 `remit:audit rotate-key --lost`.** It creates a key with no endorsement from the old one,
+  writes an audited `host_cli` row and a signed `key_reset` line in the anchor log. Verify reports
+  the unendorsed key change as a warning, not as tampering.
+- **A39 A restore never replaces or truncates `<REMIT_DATA_DIR>/audit/anchors.jsonl`.** Backup
+  archives leave it out, or restore ignores it. A test restores an archive taken before newer
+  checkpoints and finds the anchor log unchanged apart from the appended `fork` line.
+- **A40 Epochs.** Each epoch's first seal records the new cluster's horizon. The sealer's
+  horizon-below-last-seal check compares within the current epoch only.
+- **A41 Copy.** The copy assigns `seq` explicitly with `OVERRIDING SYSTEM VALUE` and `row_number()`
+  over `(created_at, id)`, then moves the identity past the maximum. It sets `tx_id` to the
+  migration's own `pg_current_xact_id()`. Nothing outside `audit_logs` may store an audit row's
+  uuid; if something does, stop and ask. (Checked at planning: nothing does. The only uses are
+  read-time: the MCP settings list key, three integration tests and an e2e fixture.)
+- **A42 The sweep on both queues.** `precision: 'second'` is confirmed on the pinned pg-boss 12.40.1
+  in the job-queue guard suite. On BullMQ the sweep's jobs are removed on completion and on failure.
+  The sweep's job retention on pg-boss is registered as a gap owned by `job-queues`.
+
+## Open questions
 
 ## Gate 1
 
-pending
+approved
