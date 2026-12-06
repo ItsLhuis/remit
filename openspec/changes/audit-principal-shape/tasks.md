@@ -8,7 +8,7 @@ for `pnpm --filter @remit/web exec vitest run --config vitest.integration.config
 passes `pnpm lint` and `pnpm typecheck`. Each task that changes behaviour adds its requirement to
 `openspec/specs/audit-trail/spec.md` with `write-spec`; task 3 creates that spec.
 
-- [ ] 1. Prove second-precision schedules on pg-boss and register the pg-boss retention gap
+- [x] 1. Prove second-precision schedules on pg-boss and register the pg-boss retention gap
   - Do: in `apps/web/tests/job-queue/`, add a fast correctness proof on the pinned pg-boss 12.40.1:
     `schedule(name, '*/5 * * * * *', null, { precision: 'second' })` produces one job per 5-second
     occurrence, at least 3 in 16 s. Add a `backlog.md` gap owned by `job-queues`: the
