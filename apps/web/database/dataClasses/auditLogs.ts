@@ -3,8 +3,9 @@ import { type auditLogs } from "@/database/schema"
 import { type ColumnKey, type TableDeclaration } from "./types"
 
 // `target_entity_type` is a text column, not an enum, so nothing proves this list complete: it names
-// every value a writer passes, through `writeAudit` in lib/audit/index.ts, the direct inserts of
-// features/trash/purge.ts, features/dataExport/systemWrites.ts, scripts/reset-password.ts and
+// every value a writer passes, through `writeAudit` in lib/audit/index.ts, `buildAuditRow` in
+// lib/audit/row.ts, the direct inserts of features/trash/purge.ts,
+// features/dataExport/systemWrites.ts, scripts/reset-password.ts and
 // scripts/core/audit/operationalAudit.ts, and the raw SQL of scripts/core/keyRotation/audit.ts. A
 // writer that passes a new value adds it here. A `team_member` target carries the member's user id;
 // `instance`, `report` and `team_invitation` name no row.

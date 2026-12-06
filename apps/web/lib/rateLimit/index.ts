@@ -4,6 +4,7 @@ import { createRedisAdapter } from "./redisAdapter"
 import { type RateLimitAdapter } from "./types"
 
 export { toBetterAuthRateLimitStorage } from "./betterAuthStorage"
+export { getRateLimitConnection } from "./connection"
 export { toRateLimitHeaders, type RateLimitPolicy } from "./headers"
 export { createInMemoryAdapter } from "./inMemoryAdapter"
 export { countRateLimitTrip } from "./tripCounter"

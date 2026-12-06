@@ -45,15 +45,16 @@ pushed anywhere. It exposes exactly the following, and
 | `remit_queue_jobs`                                   | gauge   | `state`          | BullMQ, read from Redis       |
 | `remit_scheduled_job_runs_total`                     | counter | `job`, `outcome` | the worker, recorded in Redis |
 | `remit_scheduled_job_last_success_timestamp_seconds` | gauge   | `job`            | the worker, recorded in Redis |
+| `remit_audit_write_failures_total`                   | counter | none             | the app and the worker, Redis |
 | `remit_metrics_collector_up`                         | gauge   | `collector`      | the scrape itself             |
 
 `state` is one of `waiting`, `active`, `delayed`, `prioritized`, `waiting-children` and `failed`
 (`apps/web/lib/jobs/stats.ts`). `job` is one of the six repeatable sweeps in
 `apps/web/lib/jobs/schedules.ts`, and `outcome` is `completed` or `failed`, where a failure counts
 once, after its last retry. A job that has never completed has no
-`remit_scheduled_job_last_success_timestamp_seconds` sample. `collector` is `queue` or
-`scheduled_jobs`. Every label value comes from a closed vocabulary; none is a path, an id or an
-error message.
+`remit_scheduled_job_last_success_timestamp_seconds` sample. `collector` is `queue`,
+`scheduled_jobs` or `audit`. Every label value comes from a closed vocabulary; none is a path, an id
+or an error message.
 
 Nothing else is exposed, on purpose. There is no count of domain rows such as invoices, clients or
 revenue, because a single shared bearer token is not the protection that business data deserves.
@@ -65,9 +66,11 @@ Collection happens at scrape time and costs a request nothing: no request path i
 process gauges are read in the app container. The queue gauge is one `getJobCounts` call against
 Redis. The scheduled-job metrics are written into one Redis hash by the worker's `completed` and
 `failed` events (`apps/web/lib/jobs/stats.ts`), because the worker runs in another container from
-the app that answers the scrape. Each collector has a two-second bound. A collector that fails or
-times out drops its own metrics and reports `0` on `remit_metrics_collector_up`, and the scrape
-still returns `200` with everything else (`apps/web/lib/metrics/collectMetrics.ts`).
+the app that answers the scrape. The audit counter goes up each time a best-effort audit entry fails
+to insert, in whichever process wrote it, and is kept in Redis for the same reason
+(`apps/web/lib/audit/writeFailures.ts`). Each collector has a two-second bound. A collector that
+fails or times out drops its own metrics and reports `0` on `remit_metrics_collector_up`, and the
+scrape still returns `200` with everything else (`apps/web/lib/metrics/collectMetrics.ts`).
 
 The endpoint answers only a request carrying `Authorization: Bearer <token>` that matches
 `REMIT_METRICS_TOKEN`, compared in constant time. No route serves `/api/metrics` itself:
@@ -135,7 +138,8 @@ that.
 | `remit_queue_jobs{state="failed"}` rising                        | A background job exhausted its retries; the worker log says which                                                                           |
 | `time() - remit_scheduled_job_last_success_timestamp_seconds`    | A sweep has not completed; above 26 hours is a missed night for the nightly ones, and above 2 hours for the hourly `storage.deletion.sweep` |
 | `increase(remit_scheduled_job_runs_total{outcome="failed"}[1d])` | A sweep failed after its last retry                                                                                                         |
-| `remit_metrics_collector_up == 0`                                | The app cannot read Redis; queue and job metrics are missing                                                                                |
+| `increase(remit_audit_write_failures_total[1h]) > 0`             | An audit entry was lost; the app or worker log names the event                                                                              |
+| `remit_metrics_collector_up == 0`                                | The app cannot read Redis; queue, job and audit metrics are missing                                                                         |
 
 A sweep's timestamp records the sweep running, not the work it decided to do. `backup.run.sweep`
 completes every night, including the nights its cadence takes no backup, and it records a failed

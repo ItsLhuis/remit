@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   env: { REMIT_METRICS_TOKEN: undefined as string | undefined },
   readQueueJobCounts: vi.fn(),
   readScheduledJobStats: vi.fn(),
+  readAuditWriteFailureCount: vi.fn(),
   writeAudit: vi.fn(async (..._args: unknown[]) => undefined),
   matchesPublicToken: vi.fn(),
   logger: { error: vi.fn(), warn: vi.fn(), info: vi.fn() }
@@ -20,6 +21,7 @@ vi.mock("@/lib/logger", () => ({ logger: mocks.logger }))
 
 vi.mock("@/lib/audit", () => ({
   writeAudit: mocks.writeAudit,
+  readAuditWriteFailureCount: mocks.readAuditWriteFailureCount,
   // Forwards to the mocked `writeAudit`, so these assertions read the entry a refusal produces; the
   // one-entry-per-window counting itself is covered by `lib/rateLimit/__tests__/tripWindow.test.ts`.
   writeRateLimitTripAudit: (_trip: unknown, options: unknown) =>
@@ -53,6 +55,7 @@ const ALLOWED_METRICS = [
   "remit_queue_jobs",
   "remit_scheduled_job_runs_total",
   "remit_scheduled_job_last_success_timestamp_seconds",
+  "remit_audit_write_failures_total",
   "remit_metrics_collector_up"
 ]
 
@@ -63,7 +66,7 @@ const ALLOWED_LABEL_VALUES: Record<string, RegExp> = {
   state: /^(waiting|active|delayed|prioritized|waiting-children|failed)$/,
   job: /^(backup\.run|recurring\.schedule|invoice\.overdue|invoice\.reminder|retention\.purge)\.sweep$/,
   outcome: /^(completed|failed)$/,
-  collector: /^(queue|scheduled_jobs)$/
+  collector: /^(queue|scheduled_jobs|audit)$/
 }
 
 const METRIC_NAME_PATTERN = /^[a-zA-Z_:][a-zA-Z0-9_:]*$/
@@ -160,6 +163,7 @@ beforeEach(() => {
     { job: "backup.run.sweep", completed: 4, failed: 1, lastSuccessAt: 1_789_000_000 },
     { job: "recurring.schedule.sweep", completed: 0, failed: 0, lastSuccessAt: null }
   ])
+  mocks.readAuditWriteFailureCount.mockResolvedValue(2)
 })
 
 afterEach(() => {
@@ -236,6 +240,11 @@ describe("handleMetricsRequest", () => {
       name: "remit_scheduled_job_runs_total",
       labels: { job: "backup.run.sweep", outcome: "failed" },
       value: "1"
+    })
+    expect(parsed.series).toContainEqual({
+      name: "remit_audit_write_failures_total",
+      labels: {},
+      value: "2"
     })
   })
 

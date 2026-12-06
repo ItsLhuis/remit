@@ -36,7 +36,7 @@ passes `pnpm lint` and `pnpm typecheck`. Each task that changes behaviour adds i
     columns, their nullability and that the UPDATE guard still refuses) and
     `pnpm exec vitest run apps/web/database/__tests__/dataClasses.test.ts`
 
-- [ ] 3. Add the actor-typed writer to `lib/audit`
+- [x] 3. Add the actor-typed writer to `lib/audit`
   - Do:
     - `writeAuditEntry(executor, event, input)` inserts through the transaction or database it is
       given and throws on failure.

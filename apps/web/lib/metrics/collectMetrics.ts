@@ -1,3 +1,5 @@
+import { readAuditWriteFailureCount } from "@/lib/audit"
+
 import { logger } from "@/lib/logger"
 
 import { QUEUE_COUNT_STATES, readQueueJobCounts, readScheduledJobStats } from "@/lib/jobs"
@@ -6,7 +8,7 @@ import pkg from "@/package.json"
 
 import { type MetricFamily } from "./exposition"
 
-type CollectorName = "queue" | "scheduled_jobs"
+type CollectorName = "queue" | "scheduled_jobs" | "audit"
 
 type Collector = {
   name: CollectorName
@@ -27,7 +29,8 @@ const COLLECTOR_TIMEOUT_MS = 2_000
 
 const COLLECTORS: Collector[] = [
   { name: "queue", collect: collectQueueMetrics },
-  { name: "scheduled_jobs", collect: collectScheduledJobMetrics }
+  { name: "scheduled_jobs", collect: collectScheduledJobMetrics },
+  { name: "audit", collect: collectAuditMetrics }
 ]
 
 // Everything `/api/metrics` can ever expose is assembled here, and nothing else in the codebase
@@ -146,6 +149,17 @@ async function collectScheduledJobMetrics(): Promise<MetricFamily[]> {
           ? []
           : [{ labels: { job: entry.job }, value: entry.lastSuccessAt }]
       )
+    }
+  ]
+}
+
+async function collectAuditMetrics(): Promise<MetricFamily[]> {
+  return [
+    {
+      name: "remit_audit_write_failures_total",
+      help: "Audit log entries a best-effort writer failed to insert.",
+      type: "counter",
+      samples: [{ value: await readAuditWriteFailureCount() }]
     }
   ]
 }

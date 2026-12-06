@@ -5,6 +5,18 @@ import { countRateLimitTrip } from "@/lib/rateLimit"
 import { database } from "@/database"
 import { auditLogs } from "@/database/schema"
 
+export { type AuditActor, type AuditAuthMethod, type AuditSignInMethod } from "./actor"
+export { type AuditEventMap, type AuditEventName } from "./events"
+export {
+  AuditMetadataError,
+  parseAuditMetadata,
+  type AuditMetadataObject,
+  type AuditMetadataValue
+} from "./metadata"
+export { buildAuditRow, type AuditEntryInput, type AuditRow, type AuditTarget } from "./row"
+export { writeAuditEntry, writeAuditEntryBestEffort, type AuditExecutor } from "./writeAuditEntry"
+export { readAuditWriteFailureCount } from "./writeFailures"
+
 export type AuditEvent =
   | "auth.login.password_verified"
   | "auth.login.succeeded"
