@@ -1,5 +1,7 @@
 import { and, eq, exists, inArray, or, sql, type SQL } from "drizzle-orm"
 
+import { type AuditExecutor } from "@/lib/audit"
+
 import { readUploadReferences, releaseObjects } from "@/lib/storage/objectDeletions"
 
 import { database } from "@/database"
@@ -35,6 +37,13 @@ export type ForgetClientResult =
   | { status: "blocked_by_signature"; signedContracts: number }
   | { status: "not_found" }
 
+// Writes the erasure's audit entry inside the transaction that erased, so the erasure and its record
+// commit together or not at all.
+export type ForgottenClientAudit = (
+  executor: AuditExecutor,
+  erased: { counts: ForgetClientCounts; storageObjects: number }
+) => Promise<void>
+
 type ForgetTransaction = Parameters<Parameters<typeof database.transaction>[0]>[0]
 
 type DeletableTable = Parameters<ForgetTransaction["delete"]>[0]
@@ -57,7 +66,10 @@ type DeletableTable = Parameters<ForgetTransaction["delete"]>[0]
 // already run by the time the client delete nulls `client_id`, and
 // `chk_contracts_project_requires_client` never sees a surviving contract naming a project with no
 // client.
-export async function forgetClientWrite(clientId: string): Promise<ForgetClientResult> {
+export async function forgetClientWrite(
+  clientId: string,
+  audit: ForgottenClientAudit
+): Promise<ForgetClientResult> {
   return database.transaction(
     async (transaction) => {
       const client = await transaction.query.clients.findFirst({
@@ -207,6 +219,8 @@ export async function forgetClientWrite(clientId: string): Promise<ForgetClientR
           storageKey ? [{ bucket: "exports" as const, key: storageKey }] : []
         )
       })
+
+      await audit(transaction, { counts, storageObjects: release.objects })
 
       return {
         status: "forgotten",

@@ -9,9 +9,10 @@ import { and, eq, isNotNull, isNull } from "drizzle-orm"
 import { t } from "@/lib/i18n/server"
 
 import { auth } from "@/lib/auth"
+import { toSessionAuditEntry, type SessionAuditEntry } from "@/lib/auth/auditContext"
 import { getCurrentRole, type Role } from "@/lib/auth/session"
 
-import { writeAudit } from "@/lib/audit"
+import { writeAuditEntryBestEffort } from "@/lib/audit"
 
 import { logger } from "@/lib/logger"
 
@@ -44,20 +45,13 @@ export type DeleteTimeEntryResult = { data: { id: string } } | { error: string }
 
 type TimeEntryWriteContext = {
   userId: string
+  sessionId: string
   role: Role
   ipAddress: string | null
   userAgent: string | null
 }
 
 type TimeEntryWriteGate = { context: TimeEntryWriteContext } | { error: string }
-
-type TimeEntryAuditEvent =
-  | "time_entry.timer_started"
-  | "time_entry.timer_stopped"
-  | "time_entry.created"
-  | "time_entry.updated"
-  | "time_entry.deleted"
-  | "time_entry.restored"
 
 type RateContext = {
   projectId: string
@@ -114,10 +108,13 @@ export async function startTimer(input: unknown): Promise<TimerMutationResult> {
 
     if (!created) throw new Error("Time entry insert returned no row")
 
-    await writeTimeEntryAudit(context, "time_entry.timer_started", created.id, {
-      projectId: rate.projectId,
-      taskId: rate.taskId,
-      rateSource: rate.resolved.source
+    await writeAuditEntryBestEffort("time_entry.timer_started", {
+      ...toTimeEntryAuditEntry(context, created.id),
+      metadata: {
+        projectId: rate.projectId,
+        taskId: rate.taskId,
+        rateSource: rate.resolved.source
+      }
     })
 
     revalidatePath(timeTrackingPath)
@@ -170,9 +167,12 @@ export async function stopTimer(input: unknown): Promise<TimerMutationResult> {
 
     if (!stopped) throw new ExpectedTimeEntryError(t("timeTracking.errors.timerNotRunning"))
 
-    await writeTimeEntryAudit(context, "time_entry.timer_stopped", stopped.id, {
-      projectId: running.projectId,
-      durationSeconds
+    await writeAuditEntryBestEffort("time_entry.timer_stopped", {
+      ...toTimeEntryAuditEntry(context, stopped.id),
+      metadata: {
+        projectId: running.projectId,
+        durationSeconds
+      }
     })
     await emitTimeLogged({
       timeEntryId: stopped.id,
@@ -230,11 +230,14 @@ export async function createManualTimeEntry(input: unknown): Promise<TimeEntryMu
 
     if (!created) throw new Error("Time entry insert returned no row")
 
-    await writeTimeEntryAudit(context, "time_entry.created", created.id, {
-      projectId: rate.projectId,
-      taskId: rate.taskId,
-      durationSeconds,
-      rateSource: rate.resolved.source
+    await writeAuditEntryBestEffort("time_entry.created", {
+      ...toTimeEntryAuditEntry(context, created.id),
+      metadata: {
+        projectId: rate.projectId,
+        taskId: rate.taskId,
+        durationSeconds,
+        rateSource: rate.resolved.source
+      }
     })
     await emitTimeLogged({
       timeEntryId: created.id,
@@ -305,11 +308,14 @@ export async function updateTimeEntry(input: unknown): Promise<TimeEntryMutation
 
     if (!updated) throw new ExpectedTimeEntryError(t("timeTracking.errors.notFound"))
 
-    await writeTimeEntryAudit(context, "time_entry.updated", updated.id, {
-      projectId: rate.projectId,
-      taskId: rate.taskId,
-      durationSeconds,
-      rateSource: rate.resolved.source
+    await writeAuditEntryBestEffort("time_entry.updated", {
+      ...toTimeEntryAuditEntry(context, updated.id),
+      metadata: {
+        projectId: rate.projectId,
+        taskId: rate.taskId,
+        durationSeconds,
+        rateSource: rate.resolved.source
+      }
     })
 
     revalidatePath(timeTrackingPath)
@@ -368,8 +374,11 @@ export async function restoreTimeEntry(input: unknown): Promise<DeleteTimeEntryR
 
     if (!restored) throw new ExpectedTimeEntryError(t("timeTracking.errors.notFound"))
 
-    await writeTimeEntryAudit(context, "time_entry.restored", restored.id, {
-      projectId: existing.projectId
+    await writeAuditEntryBestEffort("time_entry.restored", {
+      ...toTimeEntryAuditEntry(context, restored.id),
+      metadata: {
+        projectId: existing.projectId
+      }
     })
 
     revalidatePath(timeTrackingPath)
@@ -416,9 +425,12 @@ export async function softDeleteTimeEntry(input: unknown): Promise<DeleteTimeEnt
 
     if (!deleted) throw new ExpectedTimeEntryError(t("timeTracking.errors.notFound"))
 
-    await writeTimeEntryAudit(context, "time_entry.deleted", deleted.id, {
-      projectId: existing.projectId,
-      softDeleted: true
+    await writeAuditEntryBestEffort("time_entry.deleted", {
+      ...toTimeEntryAuditEntry(context, deleted.id),
+      metadata: {
+        projectId: existing.projectId,
+        softDeleted: true
+      }
     })
 
     revalidatePath(timeTrackingPath)
@@ -469,6 +481,7 @@ async function getTimeEntryActionContext(): Promise<TimeEntryWriteGate> {
   return {
     context: {
       userId: session.user.id,
+      sessionId: session.session.id,
       role,
       ipAddress: getIpAddress(requestHeaders),
       userAgent: requestHeaders.get("user-agent")
@@ -549,21 +562,11 @@ async function loadTimeEntryResult(timeEntryId: string): Promise<TimeEntryMutati
   return { data: { entry } }
 }
 
-async function writeTimeEntryAudit(
+function toTimeEntryAuditEntry(
   context: TimeEntryWriteContext,
-  event: TimeEntryAuditEvent,
-  timeEntryId: string,
-  metadata: Record<string, unknown>
-): Promise<void> {
-  await writeAudit(event, {
-    actorUserId: context.userId,
-    actorRole: context.role,
-    targetEntityType: "time_entry",
-    targetEntityId: timeEntryId,
-    metadata,
-    ipAddress: context.ipAddress,
-    userAgent: context.userAgent
-  })
+  timeEntryId: string
+): SessionAuditEntry {
+  return toSessionAuditEntry(context, { type: "time_entry", id: timeEntryId })
 }
 
 function handleTimeEntryError(

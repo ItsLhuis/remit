@@ -78,6 +78,7 @@ vi.mock("../connectionTest", () => ({
 }))
 
 const ownerId = "00000000-0000-4000-8000-000000000201"
+const ownerSessionId = "session-settingsBackup-owner"
 const ownerEmail = "owner-backup@example.com"
 
 const storedAccessKey = "test-access-key-id"
@@ -135,7 +136,10 @@ describe("backup settings mutations", () => {
         "x-forwarded-for": "203.0.113.20, 198.51.100.2"
       })
     )
-    mocks.getSession.mockResolvedValue({ user: { id: ownerId, email: ownerEmail } })
+    mocks.getSession.mockResolvedValue({
+      session: { id: ownerSessionId },
+      user: { id: ownerId, email: ownerEmail }
+    })
     mocks.getCurrentRole.mockResolvedValue("owner")
     mocks.testBackupConnection.mockResolvedValue({ probeRemoved: true })
   })
@@ -220,7 +224,12 @@ describe("backup settings mutations", () => {
 
     expect(auditRows).toHaveLength(1)
     expect(auditRows[0]?.event).toBe("settings.backup.updated")
-    expect(auditRows[0]?.actorUserId).toBe(ownerId)
+    expect(auditRows[0]).toMatchObject({
+      actorType: "user",
+      actorId: ownerId,
+      sessionId: ownerSessionId,
+      actorRoles: ["owner"]
+    })
     expect(auditRows[0]?.ipAddress).toBe("203.0.113.20")
     expect(auditRows[0]?.metadata).toEqual(
       expect.objectContaining({

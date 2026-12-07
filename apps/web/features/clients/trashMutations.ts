@@ -6,6 +6,8 @@ import { and, eq, isNotNull, isNull } from "drizzle-orm"
 
 import { t } from "@/lib/i18n/server"
 
+import { writeAuditEntryBestEffort } from "@/lib/audit"
+
 import { database } from "@/database"
 import { clientContacts, clients } from "@/database/schema"
 
@@ -18,8 +20,8 @@ import {
   handleClientActionError,
   handleClientContactActionError,
   requireClientDelete,
-  writeClientAudit,
-  writeClientContactAudit
+  toClientAuditEntry,
+  toClientContactAuditEntry
 } from "./mutationContext"
 import { type ClientContactMutationResult } from "./mutations"
 import { clientContactIdSchema, clientIdSchema } from "./schemas"
@@ -50,7 +52,10 @@ export async function softDeleteClient(input: unknown): Promise<DeleteClientResu
 
     if (!deletedClient) throw new ExpectedClientError(t("clients.errors.notFound"))
 
-    await writeClientAudit(context, "client.deleted", deletedClient.id, { softDeleted: true })
+    await writeAuditEntryBestEffort("client.deleted", {
+      ...toClientAuditEntry(context, deletedClient.id),
+      metadata: { softDeleted: true }
+    })
     await emitClientDeleted({ clientId: deletedClient.id, userId: context.userId })
 
     revalidatePath(clientsPath)
@@ -93,7 +98,10 @@ export async function restoreClient(input: unknown): Promise<DeleteClientResult>
 
     if (!restored) throw new ExpectedClientError(t("clients.errors.notFound"))
 
-    await writeClientAudit(context, "client.restored", restored.id, { portalLink: "none" })
+    await writeAuditEntryBestEffort("client.restored", {
+      ...toClientAuditEntry(context, restored.id),
+      metadata: { portalLink: "none" }
+    })
 
     revalidatePath(clientsPath)
     revalidatePath(`${clientsPath}/${restored.id}`)
@@ -135,9 +143,9 @@ export async function softDeleteClientContact(
 
     if (!deleted) throw new ExpectedClientError(t("clients.errors.contactNotFound"))
 
-    await writeClientContactAudit(context, "client_contact.deleted", deleted.id, {
-      clientId: deleted.clientId,
-      softDeleted: true
+    await writeAuditEntryBestEffort("client_contact.deleted", {
+      ...toClientContactAuditEntry(context, deleted.id),
+      metadata: { clientId: deleted.clientId, softDeleted: true }
     })
 
     revalidatePath(`${clientsPath}/${deleted.clientId}`)
@@ -210,8 +218,9 @@ export async function restoreClientContact(input: unknown): Promise<ClientContac
 
     if (!restored) throw new ExpectedClientError(t("clients.errors.contactNotFound"))
 
-    await writeClientContactAudit(context, "client_contact.restored", restored.id, {
-      clientId: restored.clientId
+    await writeAuditEntryBestEffort("client_contact.restored", {
+      ...toClientContactAuditEntry(context, restored.id),
+      metadata: { clientId: restored.clientId }
     })
 
     revalidatePath(`${clientsPath}/${restored.clientId}`)

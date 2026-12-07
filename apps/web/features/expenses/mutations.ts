@@ -11,9 +11,10 @@ import { serializeCsv } from "@remit/core"
 import { t } from "@/lib/i18n/server"
 
 import { auth } from "@/lib/auth"
+import { toSessionAuditEntry, type SessionAuditEntry } from "@/lib/auth/auditContext"
 import { getCurrentRole, type Role } from "@/lib/auth/session"
 
-import { writeAudit } from "@/lib/audit"
+import { writeAuditEntryBestEffort, type AuditEventMap } from "@/lib/audit"
 
 import { logger } from "@/lib/logger"
 
@@ -52,19 +53,13 @@ export type ExportExpensesResult =
 
 type ExpenseWriteContext = {
   userId: string
+  sessionId: string
   role: Role
   ipAddress: string | null
   userAgent: string | null
 }
 
 type ExpenseWriteGate = { context: ExpenseWriteContext } | { error: string }
-
-type ExpenseAuditEvent =
-  | "expense.created"
-  | "expense.updated"
-  | "expense.deleted"
-  | "expense.restored"
-  | "expense.exported"
 
 type ExpenseScope = {
   projectId: string | null
@@ -98,13 +93,16 @@ export async function createExpense(input: unknown): Promise<ExpenseMutationResu
 
     if (!created) throw new Error("Expense insert returned no row")
 
-    await writeExpenseAudit(context, "expense.created", created.id, {
-      projectId: scope.projectId,
-      clientId: scope.clientId,
-      amountCents: parsed.data.amount,
-      currency: parsed.data.currency,
-      rebillable: parsed.data.rebillable,
-      hasReceipt: receiptUploadId !== null
+    await writeAuditEntryBestEffort("expense.created", {
+      ...toExpenseAuditEntry(context, created.id),
+      metadata: {
+        projectId: scope.projectId,
+        clientId: scope.clientId,
+        amountCents: parsed.data.amount,
+        currency: parsed.data.currency,
+        rebillable: parsed.data.rebillable,
+        hasReceipt: receiptUploadId !== null
+      }
     })
     await emitExpenseCreated({
       expenseId: created.id,
@@ -177,13 +175,16 @@ export async function updateExpense(input: unknown): Promise<ExpenseMutationResu
       await discardReceiptUpload(existing.receiptUploadId, existing.receiptPath)
     }
 
-    await writeExpenseAudit(context, "expense.updated", updated.id, {
-      projectId: scope.projectId,
-      clientId: scope.clientId,
-      amountCents: parsed.data.amount,
-      currency: parsed.data.currency,
-      rebillable: parsed.data.rebillable,
-      receiptChanged: !receipt.keepExisting
+    await writeAuditEntryBestEffort("expense.updated", {
+      ...toExpenseAuditEntry(context, updated.id),
+      metadata: {
+        projectId: scope.projectId,
+        clientId: scope.clientId,
+        amountCents: parsed.data.amount,
+        currency: parsed.data.currency,
+        rebillable: parsed.data.rebillable,
+        receiptChanged: !receipt.keepExisting
+      }
     })
 
     revalidatePath(expensesPath)
@@ -243,9 +244,12 @@ export async function restoreExpense(input: unknown): Promise<DeleteExpenseResul
 
     if (!restored) throw new ExpectedExpenseError(t("expenses.errors.notFound"))
 
-    await writeExpenseAudit(context, "expense.restored", restored.id, {
-      projectId: existing.projectId,
-      clientId: existing.clientId
+    await writeAuditEntryBestEffort("expense.restored", {
+      ...toExpenseAuditEntry(context, restored.id),
+      metadata: {
+        projectId: existing.projectId,
+        clientId: existing.clientId
+      }
     })
 
     revalidatePath(expensesPath)
@@ -292,10 +296,13 @@ export async function softDeleteExpense(input: unknown): Promise<DeleteExpenseRe
 
     // The receipt object outlives the soft delete on purpose: a soft-deleted expense is restorable
     // in principle, and the file is the only evidence the cost was ever incurred.
-    await writeExpenseAudit(context, "expense.deleted", deleted.id, {
-      projectId: existing.projectId,
-      clientId: existing.clientId,
-      softDeleted: true
+    await writeAuditEntryBestEffort("expense.deleted", {
+      ...toExpenseAuditEntry(context, deleted.id),
+      metadata: {
+        projectId: existing.projectId,
+        clientId: existing.clientId,
+        softDeleted: true
+      }
     })
 
     revalidatePath(expensesPath)
@@ -367,10 +374,13 @@ export async function exportExpensesCsv(input: unknown): Promise<ExportExpensesR
 
     // Written before the CSV reaches the caller, and never updated afterwards: the audit row is the
     // record that this filtered slice of the instance's spending left the application.
-    await writeExpenseAudit(context, "expense.exported", null, {
-      rowCount: rows.length,
-      exportedAt: exportedAt.toISOString(),
-      filters: toFilterSnapshot(query)
+    await writeAuditEntryBestEffort("expense.exported", {
+      ...toExpenseAuditEntry(context, null),
+      metadata: {
+        rowCount: rows.length,
+        exportedAt: exportedAt.toISOString(),
+        filters: toFilterSnapshot(query)
+      }
     })
 
     return {
@@ -435,6 +445,7 @@ async function getExpenseActionContext(): Promise<ExpenseWriteGate> {
   return {
     context: {
       userId: session.user.id,
+      sessionId: session.session.id,
       role,
       ipAddress: getIpAddress(requestHeaders),
       userAgent: requestHeaders.get("user-agent")
@@ -560,9 +571,9 @@ async function discardReceiptUpload(
   }
 }
 
-function toFilterSnapshot(query: ExpenseListQuery): Record<string, unknown> {
+function toFilterSnapshot(query: ExpenseListQuery): AuditEventMap["expense.exported"]["filters"] {
   return {
-    search: query.search,
+    searched: query.search.length > 0,
     status: query.status,
     projectIds: query.projectIds,
     clientIds: query.clientIds,
@@ -583,21 +594,11 @@ async function loadExpenseResult(expenseId: string): Promise<ExpenseMutationResu
   return { data: { expense } }
 }
 
-async function writeExpenseAudit(
+function toExpenseAuditEntry(
   context: ExpenseWriteContext,
-  event: ExpenseAuditEvent,
-  expenseId: string | null,
-  metadata: Record<string, unknown>
-): Promise<void> {
-  await writeAudit(event, {
-    actorUserId: context.userId,
-    actorRole: context.role,
-    targetEntityType: "expense",
-    targetEntityId: expenseId,
-    metadata,
-    ipAddress: context.ipAddress,
-    userAgent: context.userAgent
-  })
+  expenseId: string | null
+): SessionAuditEntry {
+  return toSessionAuditEntry(context, { type: "expense", id: expenseId })
 }
 
 function handleExpenseError(

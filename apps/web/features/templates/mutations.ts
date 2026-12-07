@@ -9,9 +9,10 @@ import { and, eq, inArray, isNotNull, isNull } from "drizzle-orm"
 import { t } from "@/lib/i18n/server"
 
 import { auth } from "@/lib/auth"
+import { toSessionAuditEntry, type SessionAuditEntry } from "@/lib/auth/auditContext"
 import { getCurrentRole, type Role } from "@/lib/auth/session"
 
-import { writeAudit } from "@/lib/audit"
+import { writeAuditEntry, writeAuditEntryBestEffort } from "@/lib/audit"
 
 import { logger } from "@/lib/logger"
 
@@ -54,19 +55,13 @@ export type ConfirmTemplateImageUploadResult =
 
 type TemplateWriteContext = {
   userId: string
+  sessionId: string
   role: Role
   ipAddress: string | null
   userAgent: string | null
 }
 
 type TemplateWriteGate = { context: TemplateWriteContext } | { error: string }
-
-type TemplateAuditEvent =
-  | "template.created"
-  | "template.updated"
-  | "template.deleted"
-  | "template.restored"
-  | "template.default_changed"
 
 const templatesPath = "/templates"
 
@@ -94,7 +89,10 @@ export async function createTemplate(input: unknown): Promise<TemplateMutationRe
 
     if (!created) throw new Error("Template insert returned no row")
 
-    await writeTemplateAudit(context, "template.created", created.id, { type: created.type })
+    await writeAuditEntryBestEffort("template.created", {
+      ...toTemplateAuditEntry(context, created.id),
+      metadata: { type: created.type }
+    })
     await emitTemplateCreated({ templateId: created.id, userId: context.userId })
 
     revalidatePath(templatesPath)
@@ -159,7 +157,10 @@ export async function updateTemplate(input: unknown): Promise<TemplateMutationRe
 
     const changedFields = getUpdatedFields(existing, { name, subject, blocks, pageSettings })
 
-    await writeTemplateAudit(context, "template.updated", updated.id, { changedFields })
+    await writeAuditEntryBestEffort("template.updated", {
+      ...toTemplateAuditEntry(context, updated.id),
+      metadata: { changedFields }
+    })
     await emitTemplateUpdated({ templateId: updated.id, userId: context.userId, changedFields })
 
     revalidatePath(templatesPath)
@@ -196,7 +197,10 @@ export async function restoreTemplate(input: unknown): Promise<DeleteTemplateRes
 
     if (!restored) throw new ExpectedTemplateError(t("templates.errors.notFound"))
 
-    await writeTemplateAudit(context, "template.restored", restored.id, {})
+    await writeAuditEntryBestEffort("template.restored", {
+      ...toTemplateAuditEntry(context, restored.id),
+      metadata: {}
+    })
 
     revalidatePath(templatesPath)
     revalidatePath(`${templatesPath}/${restored.id}`)
@@ -240,7 +244,10 @@ export async function softDeleteTemplate(input: unknown): Promise<DeleteTemplate
 
     if (!deleted) throw new ExpectedTemplateError(t("templates.errors.notFound"))
 
-    await writeTemplateAudit(context, "template.deleted", deleted.id, { softDeleted: true })
+    await writeAuditEntryBestEffort("template.deleted", {
+      ...toTemplateAuditEntry(context, deleted.id),
+      metadata: { softDeleted: true }
+    })
     await emitTemplateDeleted({ templateId: deleted.id, userId: context.userId })
 
     revalidatePath(templatesPath)
@@ -293,13 +300,14 @@ export async function setDefaultTemplate(input: unknown): Promise<SetDefaultTemp
         .where(and(eq(templates.id, target.id), isNull(templates.deletedAt)))
         .returning({ id: templates.id, type: templates.type })
 
+      if (!row) throw new ExpectedTemplateError(t("templates.errors.notFound"))
+
+      await writeAuditEntry(tx, "template.default_changed", {
+        ...toTemplateAuditEntry(context, row.id),
+        metadata: { type: row.type }
+      })
+
       return row
-    })
-
-    if (!updated) throw new ExpectedTemplateError(t("templates.errors.notFound"))
-
-    await writeTemplateAudit(context, "template.default_changed", updated.id, {
-      type: updated.type
     })
 
     revalidatePath(templatesPath)
@@ -406,6 +414,7 @@ async function getTemplateActionContext(): Promise<TemplateWriteGate> {
   return {
     context: {
       userId: session.user.id,
+      sessionId: session.session.id,
       role,
       ipAddress: getIpAddress(requestHeaders),
       userAgent: requestHeaders.get("user-agent")
@@ -413,21 +422,11 @@ async function getTemplateActionContext(): Promise<TemplateWriteGate> {
   }
 }
 
-async function writeTemplateAudit(
+function toTemplateAuditEntry(
   context: TemplateWriteContext,
-  event: TemplateAuditEvent,
-  templateId: string,
-  metadata: Record<string, unknown>
-): Promise<void> {
-  await writeAudit(event, {
-    actorUserId: context.userId,
-    actorRole: context.role,
-    targetEntityType: "template",
-    targetEntityId: templateId,
-    metadata,
-    ipAddress: context.ipAddress,
-    userAgent: context.userAgent
-  })
+  templateId: string
+): SessionAuditEntry {
+  return toSessionAuditEntry(context, { type: "template", id: templateId })
 }
 
 type TemplateUpdatePayload = {

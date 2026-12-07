@@ -3,9 +3,8 @@ import { headers } from "next/headers"
 import { t } from "@/lib/i18n/server"
 
 import { auth } from "@/lib/auth"
+import { toSessionAuditEntry, type SessionAuditEntry } from "@/lib/auth/auditContext"
 import { getCurrentRole, type Role } from "@/lib/auth/session"
-
-import { writeAudit } from "@/lib/audit"
 
 import { logger } from "@/lib/logger"
 
@@ -22,31 +21,13 @@ export const clientsPath = "/clients"
 
 export type ClientWriteContext = {
   userId: string
+  sessionId: string
   role: Role
   ipAddress: string | null
   userAgent: string | null
 }
 
 export type ClientWriteGate = { context: ClientWriteContext } | { error: string }
-
-export type ClientAuditEvent =
-  | "client.created"
-  | "client.updated"
-  | "client.deleted"
-  | "client.restored"
-  | "client.forgotten"
-  | "client.portal_link.rotated"
-  | "client.portal_link.revoked"
-
-// A contact write is audited on the same footing as a client write, and for a stronger reason than
-// symmetry: a contact address both receives this client's documents and may accept
-// its proposals, so adding one grants an acting identity and removing one revokes it.
-export type ClientContactAuditEvent =
-  | "client_contact.created"
-  | "client_contact.updated"
-  | "client_contact.deleted"
-  | "client_contact.restored"
-  | "client_contact.primary_changed"
 
 // Thrown for the states a caller can act on, so `handleClientActionError` can tell them from the
 // unexpected failures it logs and flattens into one message.
@@ -70,21 +51,11 @@ export function requireClientPortalLink(): Promise<ClientWriteGate> {
   return requireClientRole(["owner"])
 }
 
-export async function writeClientAudit(
+export function toClientAuditEntry(
   context: ClientWriteContext,
-  event: ClientAuditEvent,
-  clientId: string,
-  metadata: Record<string, unknown>
-): Promise<void> {
-  await writeAudit(event, {
-    actorUserId: context.userId,
-    actorRole: context.role,
-    targetEntityType: "client",
-    targetEntityId: clientId,
-    metadata,
-    ipAddress: context.ipAddress,
-    userAgent: context.userAgent
-  })
+  clientId: string
+): SessionAuditEntry {
+  return toSessionAuditEntry(context, { type: "client", id: clientId })
 }
 
 export function handleClientActionError(
@@ -126,6 +97,7 @@ async function getClientActionContext(): Promise<ClientWriteGate> {
   return {
     context: {
       userId: session.user.id,
+      sessionId: session.session.id,
       role,
       ipAddress: getIpAddress(requestHeaders),
       userAgent: requestHeaders.get("user-agent")
@@ -137,21 +109,14 @@ function isRole(value: string | null | undefined): value is Role {
   return value === "owner" || value === "accountant" || value === "assistant"
 }
 
-export async function writeClientContactAudit(
+// A contact write is audited on the same footing as a client write, and for a stronger reason than
+// symmetry: a contact address both receives this client's documents and may accept
+// its proposals, so adding one grants an acting identity and removing one revokes it.
+export function toClientContactAuditEntry(
   context: ClientWriteContext,
-  event: ClientContactAuditEvent,
-  contactId: string,
-  metadata: Record<string, unknown>
-): Promise<void> {
-  await writeAudit(event, {
-    actorUserId: context.userId,
-    actorRole: context.role,
-    targetEntityType: "client_contact",
-    targetEntityId: contactId,
-    metadata,
-    ipAddress: context.ipAddress,
-    userAgent: context.userAgent
-  })
+  contactId: string
+): SessionAuditEntry {
+  return toSessionAuditEntry(context, { type: "client_contact", id: contactId })
 }
 
 export function handleClientContactActionError(

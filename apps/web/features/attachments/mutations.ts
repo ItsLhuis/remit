@@ -9,9 +9,10 @@ import { eq } from "drizzle-orm"
 import { t } from "@/lib/i18n/server"
 
 import { auth } from "@/lib/auth"
+import { toSessionAuditEntry } from "@/lib/auth/auditContext"
 import { getCurrentRole, type Role } from "@/lib/auth/session"
 
-import { writeAudit } from "@/lib/audit"
+import { writeAuditEntry, writeAuditEntryBestEffort } from "@/lib/audit"
 
 import { logger } from "@/lib/logger"
 
@@ -34,6 +35,7 @@ export type RemoveAttachmentResult = { data: { id: string } } | { error: string 
 
 type AttachmentWriteContext = {
   userId: string
+  sessionId: string
   role: Role
   ipAddress: string | null
   userAgent: string | null
@@ -112,17 +114,12 @@ export async function addAttachment(input: unknown): Promise<AddAttachmentResult
 
       if (!attachment) throw new Error("Attachment insert returned no row")
 
-      return attachment.id
-    })
+      await writeAuditEntry(transaction, "attachment.added", {
+        ...toSessionAuditEntry(context, { type: parentType, id: parentId }),
+        metadata: { attachmentId: attachment.id, mimeType, sizeBytes: verified.sizeBytes }
+      })
 
-    await writeAudit("attachment.added", {
-      actorUserId: context.userId,
-      actorRole: context.role,
-      targetEntityType: parentType,
-      targetEntityId: parentId,
-      metadata: { attachmentId: id, filename, mimeType, sizeBytes: verified.sizeBytes },
-      ipAddress: context.ipAddress,
-      userAgent: context.userAgent
+      return attachment.id
     })
 
     revalidateAttachmentPaths()
@@ -154,7 +151,8 @@ export async function removeAttachment(input: unknown): Promise<RemoveAttachment
       .select({
         uploadId: attachments.uploadId,
         storageKey: uploads.path,
-        filename: uploads.filename
+        mimeType: uploads.mimeType,
+        sizeBytes: uploads.sizeBytes
       })
       .from(attachments)
       .innerJoin(uploads, eq(attachments.uploadId, uploads.id))
@@ -179,14 +177,9 @@ export async function removeAttachment(input: unknown): Promise<RemoveAttachment
       )
     }
 
-    await writeAudit("attachment.removed", {
-      actorUserId: context.userId,
-      actorRole: context.role,
-      targetEntityType: "attachment",
-      targetEntityId: parsed.data.id,
-      metadata: { filename: row.filename },
-      ipAddress: context.ipAddress,
-      userAgent: context.userAgent
+    await writeAuditEntryBestEffort("attachment.removed", {
+      ...toSessionAuditEntry(context, { type: "attachment", id: parsed.data.id }),
+      metadata: { mimeType: row.mimeType, sizeBytes: row.sizeBytes }
     })
 
     revalidateAttachmentPaths()
@@ -218,6 +211,7 @@ async function requireAttachmentWrite(): Promise<AttachmentWriteGate> {
   return {
     context: {
       userId: session.user.id,
+      sessionId: session.session.id,
       role,
       ipAddress: getIpAddress(requestHeaders),
       userAgent: requestHeaders.get("user-agent")

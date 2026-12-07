@@ -5,9 +5,10 @@ import { NextResponse } from "next/server"
 import { t } from "@/lib/i18n/server"
 
 import { auth } from "@/lib/auth"
+import { toSessionAuditEntry, type SessionAuditContext } from "@/lib/auth/auditContext"
 import { getCurrentRole } from "@/lib/auth/session"
 
-import { writeAudit } from "@/lib/audit"
+import { writeAuditEntryBestEffort } from "@/lib/audit"
 
 import { logger } from "@/lib/logger"
 
@@ -18,12 +19,6 @@ import { getExportObjectStream } from "@/lib/storage/s3"
 import { getDataExportArchive } from "@/features/dataExport/server"
 
 export const dynamic = "force-dynamic"
-
-type DownloadContext = {
-  ipAddress: string | null
-  userAgent: string | null
-  userId: string
-}
 
 // The only way an export archive leaves the instance. It exists as a route rather than a server action
 // because the response is a streamed attachment, and it does the work the exports bucket deliberately
@@ -60,9 +55,11 @@ export async function GET(
 
     await writeDownloadAudit(
       {
+        userId: session.user.id,
+        sessionId: session.session.id,
+        role,
         ipAddress: getIpAddress(requestHeaders),
-        userAgent: requestHeaders.get("user-agent"),
-        userId: session.user.id
+        userAgent: requestHeaders.get("user-agent")
       },
       id
     )
@@ -92,14 +89,9 @@ export async function GET(
 
 // The third audit entry in an export's life, after the request and the assembly: this is the moment the
 // archive actually leaves the server, and it is the one with a request behind it to attribute.
-async function writeDownloadAudit(context: DownloadContext, exportId: string): Promise<void> {
-  await writeAudit("data_export.downloaded", {
-    actorUserId: context.userId,
-    actorRole: "owner",
-    targetEntityType: "data_export",
-    targetEntityId: exportId,
-    metadata: { exportId },
-    ipAddress: context.ipAddress,
-    userAgent: context.userAgent
+async function writeDownloadAudit(context: SessionAuditContext, exportId: string): Promise<void> {
+  await writeAuditEntryBestEffort("data_export.downloaded", {
+    ...toSessionAuditEntry(context, { type: "data_export", id: exportId }),
+    metadata: { exportId }
   })
 }

@@ -9,9 +9,10 @@ import { eq } from "drizzle-orm"
 import { t } from "@/lib/i18n/server"
 
 import { auth } from "@/lib/auth"
+import { toSessionAuditEntry, type SessionAuditEntry } from "@/lib/auth/auditContext"
 import { getCurrentRole, type Role } from "@/lib/auth/session"
 
-import { writeAudit } from "@/lib/audit"
+import { writeAuditEntryBestEffort } from "@/lib/audit"
 
 import { logger } from "@/lib/logger"
 
@@ -50,19 +51,13 @@ type WebhookEndpointActionResult = { data: { endpointId: string } } | { error: s
 
 type WebhookWriteContext = {
   userId: string
+  sessionId: string
   role: Role
   ipAddress: string | null
   userAgent: string | null
 }
 
 type WebhookWriteGate = { context: WebhookWriteContext } | { error: string }
-
-type WebhookAuditEvent =
-  | "webhook.endpoint.created"
-  | "webhook.endpoint.secret_rotated"
-  | "webhook.endpoint.enabled"
-  | "webhook.endpoint.disabled"
-  | "webhook.endpoint.deleted"
 
 const webhooksPath = "/settings/webhooks"
 
@@ -99,9 +94,12 @@ export async function createWebhookEndpoint(input: unknown): Promise<CreateWebho
 
     if (!row) throw new Error("Webhook endpoint insert returned no row")
 
-    await writeWebhookAudit(context, "webhook.endpoint.created", row.id, {
-      host: evaluation.url.host,
-      events
+    await writeAuditEntryBestEffort("webhook.endpoint.created", {
+      ...toWebhookAuditEntry(context, row.id),
+      metadata: {
+        host: evaluation.url.host,
+        events
+      }
     })
 
     revalidatePath(webhooksPath)
@@ -137,8 +135,11 @@ export async function rotateWebhookEndpointSecret(
 
     if (!row) return { error: t("settings.webhooks.errors.notFound") }
 
-    await writeWebhookAudit(context, "webhook.endpoint.secret_rotated", row.id, {
-      host: new URL(row.url).host
+    await writeAuditEntryBestEffort("webhook.endpoint.secret_rotated", {
+      ...toWebhookAuditEntry(context, row.id),
+      metadata: {
+        host: new URL(row.url).host
+      }
     })
 
     revalidatePath(webhooksPath)
@@ -178,11 +179,9 @@ export async function setWebhookEndpointActive(
 
     if (!row) return { error: t("settings.webhooks.errors.notFound") }
 
-    await writeWebhookAudit(
-      context,
+    await writeAuditEntryBestEffort(
       active ? "webhook.endpoint.enabled" : "webhook.endpoint.disabled",
-      row.id,
-      { host: new URL(row.url).host }
+      { ...toWebhookAuditEntry(context, row.id), metadata: { host: new URL(row.url).host } }
     )
 
     revalidatePath(webhooksPath)
@@ -212,8 +211,11 @@ export async function deleteWebhookEndpoint(input: unknown): Promise<WebhookEndp
 
     if (!row) return { error: t("settings.webhooks.errors.notFound") }
 
-    await writeWebhookAudit(context, "webhook.endpoint.deleted", row.id, {
-      host: new URL(row.url).host
+    await writeAuditEntryBestEffort("webhook.endpoint.deleted", {
+      ...toWebhookAuditEntry(context, row.id),
+      metadata: {
+        host: new URL(row.url).host
+      }
     })
 
     revalidatePath(webhooksPath)
@@ -274,6 +276,7 @@ async function requireWebhookWrite(): Promise<WebhookWriteGate> {
   return {
     context: {
       userId: session.user.id,
+      sessionId: session.session.id,
       role,
       ipAddress: getIpAddress(requestHeaders),
       userAgent: requestHeaders.get("user-agent")
@@ -281,21 +284,8 @@ async function requireWebhookWrite(): Promise<WebhookWriteGate> {
   }
 }
 
-async function writeWebhookAudit(
-  context: WebhookWriteContext,
-  event: WebhookAuditEvent,
-  endpointId: string,
-  metadata: Record<string, unknown>
-): Promise<void> {
-  await writeAudit(event, {
-    actorUserId: context.userId,
-    actorRole: context.role,
-    targetEntityType: "webhook_endpoint",
-    targetEntityId: endpointId,
-    metadata,
-    ipAddress: context.ipAddress,
-    userAgent: context.userAgent
-  })
+function toWebhookAuditEntry(context: WebhookWriteContext, endpointId: string): SessionAuditEntry {
+  return toSessionAuditEntry(context, { type: "webhook_endpoint", id: endpointId })
 }
 
 function getUrlRefusalMessage(reason: WebhookUrlRefusal): string {

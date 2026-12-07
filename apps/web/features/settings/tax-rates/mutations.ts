@@ -9,9 +9,10 @@ import { and, eq, isNotNull, isNull } from "drizzle-orm"
 import { t } from "@/lib/i18n/server"
 
 import { auth } from "@/lib/auth"
+import { toSessionAuditEntry, type SessionAuditEntry } from "@/lib/auth/auditContext"
 import { getCurrentRole, type Role } from "@/lib/auth/session"
 
-import { writeAudit } from "@/lib/audit"
+import { writeAuditEntry, writeAuditEntryBestEffort } from "@/lib/audit"
 
 import { logger } from "@/lib/logger"
 
@@ -34,19 +35,13 @@ type DeleteTaxRateResult = { data: { id: string } } | { error: string }
 
 type TaxRatesWriteContext = {
   userId: string
+  sessionId: string
   role: Role
   ipAddress: string | null
   userAgent: string | null
 }
 
 type TaxRatesWriteGate = { context: TaxRatesWriteContext } | { error: string }
-
-type TaxRateAuditEvent =
-  | "settings.taxRates.created"
-  | "settings.taxRates.updated"
-  | "settings.taxRates.defaultChanged"
-  | "settings.taxRates.deleted"
-  | "settings.taxRates.restored"
 
 const taxRatesPath = "/settings/tax-rates"
 
@@ -79,8 +74,11 @@ export async function createTaxRate(input: unknown): Promise<TaxRateWriteResult>
 
     if (!createdTaxRate) throw new Error("Tax rate insert returned no row")
 
-    await writeTaxRateAudit(context, "settings.taxRates.created", createdTaxRate.id, {
-      changedFields: ["name", "percentage"]
+    await writeAuditEntryBestEffort("settings.taxRates.created", {
+      ...toTaxRateAuditEntry(context, createdTaxRate.id),
+      metadata: {
+        changedFields: ["name", "percentage"]
+      }
     })
 
     revalidatePath(taxRatesPath)
@@ -118,8 +116,11 @@ export async function updateTaxRate(input: unknown): Promise<TaxRateWriteResult>
 
     if (!updatedTaxRate) throw new ExpectedTaxRateError(t("settings.taxRates.errors.notFound"))
 
-    await writeTaxRateAudit(context, "settings.taxRates.updated", updatedTaxRate.id, {
-      changedFields: ["name", "percentage"]
+    await writeAuditEntryBestEffort("settings.taxRates.updated", {
+      ...toTaxRateAuditEntry(context, updatedTaxRate.id),
+      metadata: {
+        changedFields: ["name", "percentage"]
+      }
     })
 
     revalidatePath(taxRatesPath)
@@ -165,11 +166,12 @@ export async function setDefaultTaxRate(input: unknown): Promise<TaxRateWriteRes
 
       if (!updatedTaxRate) throw new ExpectedTaxRateError(t("settings.taxRates.errors.notFound"))
 
-      return updatedTaxRate
-    })
+      await writeAuditEntry(transaction, "settings.taxRates.defaultChanged", {
+        ...toTaxRateAuditEntry(context, updatedTaxRate.id),
+        metadata: { changedFields: ["isDefault"] }
+      })
 
-    await writeTaxRateAudit(context, "settings.taxRates.defaultChanged", defaultTaxRate.id, {
-      changedFields: ["isDefault"]
+      return updatedTaxRate
     })
 
     revalidatePath(taxRatesPath)
@@ -207,8 +209,11 @@ export async function restoreTaxRate(input: unknown): Promise<DeleteTaxRateResul
 
     if (!restoredTaxRate) throw new ExpectedTaxRateError(t("settings.taxRates.errors.notFound"))
 
-    await writeTaxRateAudit(context, "settings.taxRates.restored", restoredTaxRate.id, {
-      changedFields: ["deletedAt"]
+    await writeAuditEntryBestEffort("settings.taxRates.restored", {
+      ...toTaxRateAuditEntry(context, restoredTaxRate.id),
+      metadata: {
+        changedFields: ["deletedAt"]
+      }
     })
 
     revalidatePath(taxRatesPath)
@@ -243,8 +248,11 @@ export async function deleteTaxRate(input: unknown): Promise<DeleteTaxRateResult
 
     if (!deletedTaxRate) throw new ExpectedTaxRateError(t("settings.taxRates.errors.notFound"))
 
-    await writeTaxRateAudit(context, "settings.taxRates.deleted", deletedTaxRate.id, {
-      changedFields: ["deletedAt", "isDefault"]
+    await writeAuditEntryBestEffort("settings.taxRates.deleted", {
+      ...toTaxRateAuditEntry(context, deletedTaxRate.id),
+      metadata: {
+        changedFields: ["deletedAt", "isDefault"]
+      }
     })
 
     revalidatePath(taxRatesPath)
@@ -272,6 +280,7 @@ async function requireTaxRatesWrite(): Promise<TaxRatesWriteGate> {
   return {
     context: {
       userId: session.user.id,
+      sessionId: session.session.id,
       role,
       ipAddress: getIpAddress(requestHeaders),
       userAgent: requestHeaders.get("user-agent")
@@ -279,21 +288,8 @@ async function requireTaxRatesWrite(): Promise<TaxRatesWriteGate> {
   }
 }
 
-async function writeTaxRateAudit(
-  context: TaxRatesWriteContext,
-  event: TaxRateAuditEvent,
-  taxRateId: string,
-  metadata: Record<string, unknown>
-): Promise<void> {
-  await writeAudit(event, {
-    actorUserId: context.userId,
-    actorRole: context.role,
-    targetEntityType: "tax_rate",
-    targetEntityId: taxRateId,
-    metadata,
-    ipAddress: context.ipAddress,
-    userAgent: context.userAgent
-  })
+function toTaxRateAuditEntry(context: TaxRatesWriteContext, taxRateId: string): SessionAuditEntry {
+  return toSessionAuditEntry(context, { type: "tax_rate", id: taxRateId })
 }
 
 function toTaxRatePercentageValue(percentage: number): string {

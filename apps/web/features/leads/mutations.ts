@@ -9,9 +9,10 @@ import { and, eq, isNotNull, isNull } from "drizzle-orm"
 import { t } from "@/lib/i18n/server"
 
 import { auth } from "@/lib/auth"
+import { toSessionAuditEntry, type SessionAuditEntry } from "@/lib/auth/auditContext"
 import { getCurrentRole, type Role } from "@/lib/auth/session"
 
-import { writeAudit } from "@/lib/audit"
+import { writeAuditEntryBestEffort } from "@/lib/audit"
 
 import { logger } from "@/lib/logger"
 
@@ -50,20 +51,13 @@ export type ConvertLeadResult = { data: { clientId: string } } | { error: string
 
 type LeadWriteContext = {
   userId: string
+  sessionId: string
   role: Role
   ipAddress: string | null
   userAgent: string | null
 }
 
 type LeadWriteGate = { context: LeadWriteContext } | { error: string }
-
-type LeadAuditEvent =
-  | "lead.created"
-  | "lead.updated"
-  | "lead.deleted"
-  | "lead.restored"
-  | "lead.stage_changed"
-  | "lead.converted"
 
 type LeadAuditField = "firstName" | "lastName" | "company" | "email" | "phone" | "source"
 
@@ -99,9 +93,12 @@ export async function createLead(input: unknown): Promise<LeadMutationResult> {
 
     const changedFields = getCreatedAuditFields(parsed.data)
 
-    await writeLeadAudit(context, "lead.created", createdLead.id, {
-      changedFields,
-      status: createdLead.status
+    await writeAuditEntryBestEffort("lead.created", {
+      ...toLeadAuditEntry(context, createdLead.id),
+      metadata: {
+        changedFields,
+        status: createdLead.status
+      }
     })
     await emitLeadCreated({ leadId: createdLead.id, userId: context.userId })
 
@@ -145,7 +142,10 @@ export async function updateLead(input: unknown): Promise<LeadMutationResult> {
 
     const changedFields = getUpdatedAuditFields(existingLead, parsed.data)
 
-    await writeLeadAudit(context, "lead.updated", updatedLead.id, { changedFields })
+    await writeAuditEntryBestEffort("lead.updated", {
+      ...toLeadAuditEntry(context, updatedLead.id),
+      metadata: { changedFields }
+    })
     await emitLeadUpdated({ leadId: updatedLead.id, userId: context.userId, changedFields })
 
     revalidatePath(leadsPath)
@@ -194,9 +194,12 @@ export async function updateLeadStatus(input: unknown): Promise<LeadMutationResu
 
     if (!updatedLead) throw new ExpectedLeadError(t("leads.errors.notFound"))
 
-    await writeLeadAudit(context, "lead.stage_changed", updatedLead.id, {
-      from: existingLead.status,
-      to: updatedLead.status
+    await writeAuditEntryBestEffort("lead.stage_changed", {
+      ...toLeadAuditEntry(context, updatedLead.id),
+      metadata: {
+        from: existingLead.status,
+        to: updatedLead.status
+      }
     })
     await emitLeadStageChanged({
       leadId: updatedLead.id,
@@ -274,7 +277,10 @@ export async function convertLeadToClient(input: unknown): Promise<ConvertLeadRe
 
     if (!convertedLead) throw new ExpectedLeadError(t("leads.errors.notFound"))
 
-    await writeLeadAudit(context, "lead.converted", convertedLead.id, { clientId })
+    await writeAuditEntryBestEffort("lead.converted", {
+      ...toLeadAuditEntry(context, convertedLead.id),
+      metadata: { clientId }
+    })
     await emitLeadConverted({ leadId: convertedLead.id, userId: context.userId, clientId })
 
     revalidatePath(leadsPath)
@@ -312,7 +318,10 @@ export async function restoreLead(input: unknown): Promise<DeleteLeadResult> {
 
     if (!restored) throw new ExpectedLeadError(t("leads.errors.notFound"))
 
-    await writeLeadAudit(context, "lead.restored", restored.id, {})
+    await writeAuditEntryBestEffort("lead.restored", {
+      ...toLeadAuditEntry(context, restored.id),
+      metadata: {}
+    })
 
     revalidatePath(leadsPath)
     revalidatePath(`${leadsPath}/${restored.id}`)
@@ -348,7 +357,10 @@ export async function softDeleteLead(input: unknown): Promise<DeleteLeadResult> 
 
     if (!deletedLead) throw new ExpectedLeadError(t("leads.errors.notFound"))
 
-    await writeLeadAudit(context, "lead.deleted", deletedLead.id, { softDeleted: true })
+    await writeAuditEntryBestEffort("lead.deleted", {
+      ...toLeadAuditEntry(context, deletedLead.id),
+      metadata: { softDeleted: true }
+    })
     await emitLeadDeleted({ leadId: deletedLead.id, userId: context.userId })
 
     revalidatePath(leadsPath)
@@ -400,6 +412,7 @@ async function getLeadActionContext(): Promise<LeadWriteGate> {
   return {
     context: {
       userId: session.user.id,
+      sessionId: session.session.id,
       role,
       ipAddress: getIpAddress(requestHeaders),
       userAgent: requestHeaders.get("user-agent")
@@ -407,21 +420,8 @@ async function getLeadActionContext(): Promise<LeadWriteGate> {
   }
 }
 
-async function writeLeadAudit(
-  context: LeadWriteContext,
-  event: LeadAuditEvent,
-  leadId: string,
-  metadata: Record<string, unknown>
-): Promise<void> {
-  await writeAudit(event, {
-    actorUserId: context.userId,
-    actorRole: context.role,
-    targetEntityType: "lead",
-    targetEntityId: leadId,
-    metadata,
-    ipAddress: context.ipAddress,
-    userAgent: context.userAgent
-  })
+function toLeadAuditEntry(context: LeadWriteContext, leadId: string): SessionAuditEntry {
+  return toSessionAuditEntry(context, { type: "lead", id: leadId })
 }
 
 function toLeadProfileValues(

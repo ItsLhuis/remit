@@ -9,9 +9,10 @@ import { and, eq, isNotNull, isNull } from "drizzle-orm"
 import { t } from "@/lib/i18n/server"
 
 import { auth } from "@/lib/auth"
+import { toSessionAuditEntry, type SessionAuditEntry } from "@/lib/auth/auditContext"
 import { getCurrentRole, type Role } from "@/lib/auth/session"
 
-import { writeAudit } from "@/lib/audit"
+import { writeAuditEntryBestEffort } from "@/lib/audit"
 
 import { logger } from "@/lib/logger"
 
@@ -56,19 +57,13 @@ export type DeleteProjectResult = { data: { id: string } } | { error: string }
 
 type ProjectWriteContext = {
   userId: string
+  sessionId: string
   role: Role
   ipAddress: string | null
   userAgent: string | null
 }
 
 type ProjectWriteGate = { context: ProjectWriteContext } | { error: string }
-
-type ProjectAuditEvent =
-  | "project.created"
-  | "project.updated"
-  | "project.deleted"
-  | "project.restored"
-  | "project.status_changed"
 
 type ProjectWriteValues = {
   clientId: string
@@ -119,9 +114,12 @@ export async function createProject(input: unknown): Promise<ProjectMutationResu
 
     if (!createdProject) throw new Error("Project insert returned no row")
 
-    await writeProjectAudit(context, "project.created", createdProject.id, {
-      changedFields: getPopulatedProjectFields(writeValues),
-      status: parsed.data.status
+    await writeAuditEntryBestEffort("project.created", {
+      ...toProjectAuditEntry(context, createdProject.id),
+      metadata: {
+        changedFields: getPopulatedProjectFields(writeValues),
+        status: parsed.data.status
+      }
     })
     await emitProjectCreated({ projectId: createdProject.id, userId: context.userId })
 
@@ -176,7 +174,10 @@ export async function updateProject(input: unknown): Promise<ProjectMutationResu
 
     const changedFields = getChangedProjectFields(existingProject, writeValues)
 
-    await writeProjectAudit(context, "project.updated", updatedProject.id, { changedFields })
+    await writeAuditEntryBestEffort("project.updated", {
+      ...toProjectAuditEntry(context, updatedProject.id),
+      metadata: { changedFields }
+    })
     await emitProjectUpdated({
       projectId: updatedProject.id,
       userId: context.userId,
@@ -228,9 +229,12 @@ export async function updateProjectStatus(input: unknown): Promise<ProjectMutati
 
     if (!updatedProject) throw new ExpectedProjectError(t("projects.errors.notFound"))
 
-    await writeProjectAudit(context, "project.status_changed", updatedProject.id, {
-      from: existingProject.status,
-      to: updatedProject.status
+    await writeAuditEntryBestEffort("project.status_changed", {
+      ...toProjectAuditEntry(context, updatedProject.id),
+      metadata: {
+        from: existingProject.status,
+        to: updatedProject.status
+      }
     })
     await emitProjectStatusChanged({
       projectId: updatedProject.id,
@@ -293,8 +297,11 @@ export async function restoreProject(input: unknown): Promise<DeleteProjectResul
 
     if (!restored) throw new ExpectedProjectError(t("projects.errors.notFound"))
 
-    await writeProjectAudit(context, "project.restored", restored.id, {
-      clientId: restored.clientId
+    await writeAuditEntryBestEffort("project.restored", {
+      ...toProjectAuditEntry(context, restored.id),
+      metadata: {
+        clientId: restored.clientId
+      }
     })
 
     revalidatePath(projectsPath)
@@ -332,7 +339,10 @@ export async function softDeleteProject(input: unknown): Promise<DeleteProjectRe
 
     if (!deletedProject) throw new ExpectedProjectError(t("projects.errors.notFound"))
 
-    await writeProjectAudit(context, "project.deleted", deletedProject.id, { softDeleted: true })
+    await writeAuditEntryBestEffort("project.deleted", {
+      ...toProjectAuditEntry(context, deletedProject.id),
+      metadata: { softDeleted: true }
+    })
     await emitProjectDeleted({ projectId: deletedProject.id, userId: context.userId })
 
     revalidatePath(projectsPath)
@@ -424,6 +434,7 @@ async function getProjectActionContext(): Promise<ProjectWriteGate> {
   return {
     context: {
       userId: session.user.id,
+      sessionId: session.session.id,
       role,
       ipAddress: getIpAddress(requestHeaders),
       userAgent: requestHeaders.get("user-agent")
@@ -431,21 +442,8 @@ async function getProjectActionContext(): Promise<ProjectWriteGate> {
   }
 }
 
-async function writeProjectAudit(
-  context: ProjectWriteContext,
-  event: ProjectAuditEvent,
-  projectId: string,
-  metadata: Record<string, unknown>
-): Promise<void> {
-  await writeAudit(event, {
-    actorUserId: context.userId,
-    actorRole: context.role,
-    targetEntityType: "project",
-    targetEntityId: projectId,
-    metadata,
-    ipAddress: context.ipAddress,
-    userAgent: context.userAgent
-  })
+function toProjectAuditEntry(context: ProjectWriteContext, projectId: string): SessionAuditEntry {
+  return toSessionAuditEntry(context, { type: "project", id: projectId })
 }
 
 function toProjectWriteValues(

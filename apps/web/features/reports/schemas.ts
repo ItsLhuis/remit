@@ -83,7 +83,15 @@ export const storedReportQuerySchema = reportQuerySchema.extend({
   to: z.coerce.date().nullable().catch(null)
 })
 
-export function toReportFilterSnapshot(query: ReportQuery): Record<string, unknown> {
+type ReportFilterSnapshot = {
+  from: string | null
+  to: string | null
+  clientId: string | null
+  projectId: string | null
+  taxRateId: string | null
+}
+
+export function toReportFilterSnapshot(query: ReportQuery): ReportFilterSnapshot {
   return {
     from: query.from?.toISOString() ?? null,
     to: query.to?.toISOString() ?? null,

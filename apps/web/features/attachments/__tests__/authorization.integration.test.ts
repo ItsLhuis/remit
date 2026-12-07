@@ -66,6 +66,7 @@ vi.mock("@/lib/storage/verifyUploadedObject", () => ({
 }))
 
 const ownerId = "00000000-0000-4000-8000-0000000a0001"
+const ownerSessionId = "session-attachments-owner"
 
 function attachmentInput(overrides: Record<string, unknown>) {
   return {
@@ -82,7 +83,7 @@ describe("attachment authorization", () => {
     vi.clearAllMocks()
 
     mocks.headers.mockResolvedValue(new Headers())
-    mocks.getSession.mockResolvedValue({ user: { id: ownerId } })
+    mocks.getSession.mockResolvedValue({ session: { id: ownerSessionId }, user: { id: ownerId } })
     mocks.getCurrentRole.mockResolvedValue("owner")
     mocks.verifyUploadedObject.mockResolvedValue({
       sizeBytes: 2048,
@@ -201,7 +202,7 @@ describe("attachment reads", () => {
     vi.clearAllMocks()
 
     mocks.headers.mockResolvedValue(new Headers())
-    mocks.getSession.mockResolvedValue({ user: { id: ownerId } })
+    mocks.getSession.mockResolvedValue({ session: { id: ownerSessionId }, user: { id: ownerId } })
     mocks.getCurrentRole.mockResolvedValue("owner")
 
     await makeSettings()

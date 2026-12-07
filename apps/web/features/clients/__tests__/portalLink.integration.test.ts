@@ -41,6 +41,7 @@ vi.mock("@/lib/logger", () => ({
 }))
 
 const ownerId = "00000000-0000-4000-8000-0000000004d1"
+const ownerSessionId = "session-portalLink-owner"
 
 async function readPortalToken(clientId: string) {
   const row = await database.query.clients.findFirst({ where: eq(clients.id, clientId) })
@@ -58,7 +59,7 @@ describe("client portal link lifecycle", () => {
     mocks.headers.mockResolvedValue(
       new Headers({ "user-agent": "Vitest", "x-forwarded-for": "203.0.113.50" })
     )
-    mocks.getSession.mockResolvedValue({ user: { id: ownerId } })
+    mocks.getSession.mockResolvedValue({ session: { id: ownerSessionId }, user: { id: ownerId } })
     mocks.getCurrentRole.mockResolvedValue("owner")
   })
 

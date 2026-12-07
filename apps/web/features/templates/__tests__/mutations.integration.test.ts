@@ -64,6 +64,7 @@ vi.mock("@/lib/logger", () => ({
 }))
 
 const ownerId = "00000000-0000-4000-8000-000000000901"
+const ownerSessionId = "session-templates-owner"
 const ownerEmail = "owner-templates@example.com"
 
 describe("template mutations", () => {
@@ -77,7 +78,10 @@ describe("template mutations", () => {
     await makeUser({ id: ownerId, email: ownerEmail })
 
     mocks.headers.mockResolvedValue(new Headers({ "user-agent": "Vitest" }))
-    mocks.getSession.mockResolvedValue({ user: { id: ownerId, email: ownerEmail } })
+    mocks.getSession.mockResolvedValue({
+      session: { id: ownerSessionId },
+      user: { id: ownerId, email: ownerEmail }
+    })
     mocks.getCurrentRole.mockResolvedValue("owner")
   })
 
@@ -343,10 +347,18 @@ describe("template mutations", () => {
 
     const result = await setDefaultTemplate({ id: second.id })
     const rows = await database.select().from(templates)
+    const [entry] = await database.select().from(auditLogs)
 
     expect(result).toEqual({ data: { id: second.id } })
     expect(rows.find((row) => row.id === first.id)?.isDefault).toBe(false)
     expect(rows.find((row) => row.id === second.id)?.isDefault).toBe(true)
+    expect(entry).toMatchObject({
+      event: "template.default_changed",
+      actorType: "user",
+      sessionId: ownerSessionId,
+      targetEntityId: second.id,
+      metadata: { type: "invoice" }
+    })
   })
 
   test("soft deletes a non-system template and hides it from the list", async () => {
@@ -365,6 +377,12 @@ describe("template mutations", () => {
     expect(list.templates).toHaveLength(0)
     expect(auditRows[0]?.event).toBe("template.deleted")
     expect(auditRows[0]?.targetEntityType).toBe("template")
+    expect(auditRows[0]).toMatchObject({
+      actorType: "user",
+      actorId: ownerId,
+      sessionId: ownerSessionId,
+      actorRoles: ["owner"]
+    })
   })
 
   test("refuses to delete a system template", async () => {

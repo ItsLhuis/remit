@@ -18,6 +18,7 @@ import { getIpAddress } from "@/lib/utils"
 // download route repeats it, because the artifact outlives the request that asked for it.
 export type ReportExportContext = {
   userId: string
+  sessionId: string
   role: Role
   ipAddress: string | null
   userAgent: string | null
@@ -38,6 +39,7 @@ export async function requireReportExport(): Promise<ReportExportGate> {
   return {
     context: {
       userId: session.user.id,
+      sessionId: session.session.id,
       role,
       ipAddress: getIpAddress(requestHeaders),
       userAgent: requestHeaders.get("user-agent")

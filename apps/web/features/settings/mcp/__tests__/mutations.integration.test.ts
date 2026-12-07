@@ -24,6 +24,8 @@ vi.mock("@/lib/auth/session", () => ({ getCurrentRole: mocks.getCurrentRole }))
 
 let userId: string
 
+const ownerSessionId = "session-settingsMcp-owner"
+
 beforeEach(async () => {
   vi.clearAllMocks()
 
@@ -32,7 +34,7 @@ beforeEach(async () => {
   userId = user.id
 
   mocks.headers.mockResolvedValue(new Headers({ "user-agent": "Vitest" }))
-  mocks.getSession.mockResolvedValue({ user: { id: user.id } })
+  mocks.getSession.mockResolvedValue({ session: { id: ownerSessionId }, user: { id: user.id } })
   mocks.getCurrentRole.mockResolvedValue("owner")
 })
 
@@ -62,8 +64,10 @@ describe("MCP server setting", () => {
     expect(result).toEqual({ data: { enabled: true } })
     expect(await readMcpEnabled()).toBe(true)
     expect(entry).toMatchObject({
-      actorUserId: userId,
-      actorRole: "owner",
+      actorType: "user",
+      actorId: userId,
+      sessionId: ownerSessionId,
+      actorRoles: ["owner"],
       targetEntityType: "settings",
       targetEntityId: settingsRow.id,
       metadata: { enabled: true }

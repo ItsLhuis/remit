@@ -67,6 +67,7 @@ vi.mock("@/lib/storage/s3", () => ({
 }))
 
 const ownerId = "00000000-0000-4000-8000-000000000c01"
+const ownerSessionId = "session-expenses-owner"
 const ownerEmail = "owner-expenses@example.com"
 
 const receipt = {
@@ -109,7 +110,10 @@ describe("expense mutations", () => {
         "x-forwarded-for": "203.0.113.50, 198.51.100.2"
       })
     )
-    mocks.getSession.mockResolvedValue({ user: { id: ownerId, email: ownerEmail } })
+    mocks.getSession.mockResolvedValue({
+      session: { id: ownerSessionId },
+      user: { id: ownerId, email: ownerEmail }
+    })
     mocks.getCurrentRole.mockResolvedValue("owner")
   })
 
@@ -349,7 +353,10 @@ describe("exportExpensesCsv", () => {
         "x-forwarded-for": "203.0.113.50, 198.51.100.2"
       })
     )
-    mocks.getSession.mockResolvedValue({ user: { id: ownerId, email: ownerEmail } })
+    mocks.getSession.mockResolvedValue({
+      session: { id: ownerSessionId },
+      user: { id: ownerId, email: ownerEmail }
+    })
     mocks.getCurrentRole.mockResolvedValue("owner")
   })
 
@@ -414,13 +421,33 @@ describe("exportExpensesCsv", () => {
       .from(auditLogs)
       .where(eq(auditLogs.event, "expense.exported"))
 
-    expect(entry?.actorUserId).toBe(ownerId)
-    expect(entry?.ipAddress).toBe("203.0.113.50")
-    expect(entry?.userAgent).toBe("Vitest")
+    expect(entry).toMatchObject({
+      actorType: "user",
+      actorId: ownerId,
+      sessionId: ownerSessionId,
+      actorRoles: ["owner"],
+      ipAddress: "203.0.113.50",
+      userAgent: "Vitest"
+    })
     expect(entry?.metadata).toMatchObject({
       rowCount: 1,
-      filters: { categories: ["Travel"], rebillable: ["rebillable"] }
+      filters: { searched: false, categories: ["Travel"], rebillable: ["rebillable"] }
     })
+  })
+
+  test("records that a search was made and never what was typed", async () => {
+    const { exportExpensesCsv } = await import("../mutations")
+
+    await makeExpense({ description: "Taxi to the airport" })
+
+    await exportExpensesCsv(parseExpenseListQuery({ search: "airport taxi" }))
+    const [entry] = await database
+      .select()
+      .from(auditLogs)
+      .where(eq(auditLogs.event, "expense.exported"))
+
+    expect(entry?.metadata).toMatchObject({ filters: { searched: true } })
+    expect(JSON.stringify(entry?.metadata)).not.toContain("airport")
   })
 
   test("refuses an export from a role that may only enter expenses", async () => {

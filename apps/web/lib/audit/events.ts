@@ -72,8 +72,8 @@ type ExpenseFilters = {
   clientIds: readonly string[]
   categories: readonly string[]
   currencies: readonly string[]
-  rebillable: string | null
-  invoiced: string | null
+  rebillable: readonly string[]
+  invoiced: readonly string[]
   spentFrom: string | null
   spentTo: string | null
 }

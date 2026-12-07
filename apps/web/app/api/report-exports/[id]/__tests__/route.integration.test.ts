@@ -1,6 +1,9 @@
 import { beforeEach, expect, test, vi } from "vitest"
 
+import { auditLogs } from "@/database/schema"
+
 import { makeReportExport, makeUser } from "@/tests/factories"
+import { database } from "@/tests/integration/database"
 
 const mocks = vi.hoisted(() => ({
   getCurrentRole: vi.fn(),
@@ -36,6 +39,7 @@ vi.mock("@/lib/logger", () => ({
 }))
 
 const ownerId = "00000000-0000-4000-8000-0000000006b1"
+const ownerSessionId = "session-reportExports-owner"
 
 async function makeReadyExport() {
   return await makeReportExport({
@@ -50,7 +54,10 @@ beforeEach(async () => {
   await makeUser({ id: ownerId, email: "owner-route@example.com", name: "Ada Owner" })
 
   mocks.headers.mockResolvedValue(new Headers({ "user-agent": "Vitest" }))
-  mocks.getSession.mockResolvedValue({ user: { id: ownerId, name: "Ada Owner" } })
+  mocks.getSession.mockResolvedValue({
+    session: { id: ownerSessionId },
+    user: { id: ownerId, name: "Ada Owner" }
+  })
   mocks.getCurrentRole.mockResolvedValue("owner")
   mocks.getExportObjectStream.mockResolvedValue({
     body: new ReadableStream(),
@@ -111,4 +118,23 @@ test("serves the finished PDF as a named attachment that is never cached or inde
   expect(response.headers.get("Content-Disposition")).toContain("revenue-by-client-")
   expect(response.headers.get("Cache-Control")).toBe("no-store")
   expect(response.headers.get("X-Robots-Tag")).toBe("noindex, nofollow")
+})
+
+test("records the download as the signed-in user and their session", async () => {
+  const row = await makeReadyExport()
+  const { GET } = await import("../route")
+
+  await GET(new Request("http://localhost"), { params: Promise.resolve({ id: row.id }) })
+
+  const [entry] = await database.select().from(auditLogs)
+
+  expect(entry).toMatchObject({
+    event: "report.pdf_export.downloaded",
+    actorType: "user",
+    actorId: ownerId,
+    sessionId: ownerSessionId,
+    actorRoles: ["owner"],
+    targetEntityType: "report_export",
+    targetEntityId: row.id
+  })
 })

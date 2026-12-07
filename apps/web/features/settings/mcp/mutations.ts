@@ -9,9 +9,10 @@ import { eq } from "drizzle-orm"
 import { t } from "@/lib/i18n/server"
 
 import { auth } from "@/lib/auth"
+import { toSessionAuditEntry } from "@/lib/auth/auditContext"
 import { getCurrentRole, type Role } from "@/lib/auth/session"
 
-import { writeAudit } from "@/lib/audit"
+import { writeAuditEntryBestEffort } from "@/lib/audit"
 
 import { logger } from "@/lib/logger"
 
@@ -26,6 +27,7 @@ type SetMcpEnabledResult = { data: { enabled: boolean } } | { error: string }
 
 type McpSettingsWriteContext = {
   userId: string
+  sessionId: string
   role: Role
   ipAddress: string | null
   userAgent: string | null
@@ -55,14 +57,9 @@ export async function setMcpEnabled(input: unknown): Promise<SetMcpEnabledResult
     const saved = await saveMcpEnabled(enabled)
 
     if (saved.changed) {
-      await writeAudit("settings.mcp.updated", {
-        actorUserId: context.userId,
-        actorRole: context.role,
-        targetEntityType: "settings",
-        targetEntityId: saved.settingsId,
-        metadata: { enabled },
-        ipAddress: context.ipAddress,
-        userAgent: context.userAgent
+      await writeAuditEntryBestEffort("settings.mcp.updated", {
+        ...toSessionAuditEntry(context, { type: "settings", id: saved.settingsId }),
+        metadata: { enabled }
       })
 
       revalidatePath("/settings/mcp")
@@ -95,6 +92,7 @@ async function requireMcpSettingsWrite(): Promise<McpSettingsWriteGate> {
   return {
     context: {
       userId: session.user.id,
+      sessionId: session.session.id,
       role,
       ipAddress: getIpAddress(requestHeaders),
       userAgent: requestHeaders.get("user-agent")

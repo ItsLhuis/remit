@@ -9,9 +9,10 @@ import { eq, inArray, isNull } from "drizzle-orm"
 import { t } from "@/lib/i18n/server"
 
 import { auth } from "@/lib/auth"
+import { toSessionAuditEntry } from "@/lib/auth/auditContext"
 import { getCurrentRole, type Role } from "@/lib/auth/session"
 
-import { writeAudit } from "@/lib/audit"
+import { writeAuditEntryBestEffort } from "@/lib/audit"
 
 import { logger } from "@/lib/logger"
 
@@ -28,6 +29,7 @@ export type DeleteActivityResult = { data: { id: string } } | { error: string }
 
 type ActivityWriteContext = {
   userId: string
+  sessionId: string
   role: Role
   ipAddress: string | null
   userAgent: string | null
@@ -120,18 +122,13 @@ export async function deleteActivity(input: unknown): Promise<DeleteActivityResu
 
     if (!deleted) return { error: t("activity.errors.notFound") }
 
-    await writeAudit("activity.deleted", {
-      actorUserId: context.userId,
-      actorRole: context.role,
-      targetEntityType: "activity_log",
-      targetEntityId: deleted.id,
+    await writeAuditEntryBestEffort("activity.deleted", {
+      ...toSessionAuditEntry(context, { type: "activity_log", id: deleted.id }),
       metadata: {
         entityType: deleted.entityType,
         entityId: deleted.entityId,
         action: deleted.action
-      },
-      ipAddress: context.ipAddress,
-      userAgent: context.userAgent
+      }
     })
 
     revalidateActivity()
@@ -163,6 +160,7 @@ async function requireActivityWrite(): Promise<ActivityWriteGate> {
   return {
     context: {
       userId: session.user.id,
+      sessionId: session.session.id,
       role,
       ipAddress: getIpAddress(requestHeaders),
       userAgent: requestHeaders.get("user-agent")

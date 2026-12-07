@@ -83,6 +83,7 @@ const OLD = new Date("2026-04-22T12:00:00.000Z")
 const RECENT = new Date("2026-05-03T12:00:00.000Z")
 
 const ownerId = "00000000-0000-4000-8000-000000000851"
+const ownerSessionId = "session-purge-owner"
 const ownerEmail = "owner-purge@example.com"
 
 describe("retention purge", () => {
@@ -92,7 +93,10 @@ describe("retention purge", () => {
     await makeUser({ id: ownerId, email: ownerEmail })
 
     mocks.headers.mockResolvedValue(new Headers({ "user-agent": "Vitest" }))
-    mocks.getSession.mockResolvedValue({ user: { id: ownerId, email: ownerEmail } })
+    mocks.getSession.mockResolvedValue({
+      session: { id: ownerSessionId },
+      user: { id: ownerId, email: ownerEmail }
+    })
     mocks.getCurrentRole.mockResolvedValue("owner")
     mocks.deleteObject.mockResolvedValue(undefined)
   })
@@ -221,9 +225,18 @@ describe("retention purge", () => {
     await saveRetentionPolicy({ trashDays: "30", financialDays: "2555" })
 
     const [row] = await database.select().from(settings)
+    const [entry] = await database.select().from(auditLogs)
 
     expect(row?.retentionTrashDays).toBe(30)
     expect(row?.retentionFinancialDays).toBe(2555)
+    expect(entry).toMatchObject({
+      event: "settings.retention.updated",
+      actorType: "user",
+      actorId: ownerId,
+      sessionId: ownerSessionId,
+      actorRoles: ["owner"],
+      metadata: { retentionTrashDays: 30, retentionFinancialDays: 2555 }
+    })
   })
 
   test("removes the objects a purged invoice owned, through its cascades too", async () => {

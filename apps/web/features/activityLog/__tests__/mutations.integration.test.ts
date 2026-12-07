@@ -46,6 +46,7 @@ vi.mock("@/lib/logger", () => ({
 }))
 
 const ownerId = "00000000-0000-4000-8000-0000000000a1"
+const ownerSessionId = "session-activityLog-owner"
 
 beforeEach(async () => {
   vi.clearAllMocks()
@@ -53,7 +54,7 @@ beforeEach(async () => {
   await makeUser({ id: ownerId, email: "owner-activity@example.com" })
 
   mocks.headers.mockResolvedValue(new Headers({ "user-agent": "vitest" }))
-  mocks.getSession.mockResolvedValue({ user: { id: ownerId } })
+  mocks.getSession.mockResolvedValue({ session: { id: ownerSessionId }, user: { id: ownerId } })
   mocks.getCurrentRole.mockResolvedValue("owner")
 })
 
@@ -138,7 +139,10 @@ describe("deleteActivity", () => {
 
     expect(audit).toMatchObject({
       event: "activity.deleted",
-      actorUserId: ownerId,
+      actorType: "user",
+      actorId: ownerId,
+      sessionId: ownerSessionId,
+      actorRoles: ["owner"],
       targetEntityType: "activity_log",
       targetEntityId: entry.id
     })

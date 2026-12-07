@@ -9,9 +9,10 @@ import { and, asc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm"
 import { t } from "@/lib/i18n/server"
 
 import { auth } from "@/lib/auth"
+import { toSessionAuditEntry, type SessionAuditEntry } from "@/lib/auth/auditContext"
 import { getCurrentRole, type Role } from "@/lib/auth/session"
 
-import { writeAudit } from "@/lib/audit"
+import { writeAuditEntryBestEffort } from "@/lib/audit"
 
 import { logger } from "@/lib/logger"
 
@@ -42,15 +43,13 @@ export type DeleteTaskResult = { data: { id: string } } | { error: string }
 
 type TaskWriteContext = {
   userId: string
+  sessionId: string
   role: Role
   ipAddress: string | null
   userAgent: string | null
 }
 
 type TaskWriteGate = { context: TaskWriteContext } | { error: string }
-
-type TaskAuditEvent =
-  "task.created" | "task.updated" | "task.deleted" | "task.restored" | "task.status_changed"
 
 type TaskWriteValues = {
   title: string
@@ -109,9 +108,12 @@ export async function createTask(input: unknown): Promise<TaskMutationResult> {
 
     if (!createdTask) throw new Error("Task insert returned no row")
 
-    await writeTaskAudit(context, "task.created", createdTask.id, {
-      projectId: project.id,
-      status: writeValues.status
+    await writeAuditEntryBestEffort("task.created", {
+      ...toTaskAuditEntry(context, createdTask.id),
+      metadata: {
+        projectId: project.id,
+        status: writeValues.status
+      }
     })
     await emitTaskCreated({ taskId: createdTask.id, projectId: project.id, userId: context.userId })
 
@@ -166,9 +168,12 @@ export async function updateTask(input: unknown): Promise<TaskMutationResult> {
 
     const changedFields = getChangedTaskFields(existing, writeValues)
 
-    await writeTaskAudit(context, "task.updated", updatedTask.id, {
-      projectId: updatedTask.projectId,
-      changedFields
+    await writeAuditEntryBestEffort("task.updated", {
+      ...toTaskAuditEntry(context, updatedTask.id),
+      metadata: {
+        projectId: updatedTask.projectId,
+        changedFields
+      }
     })
     await emitTaskUpdated({
       taskId: updatedTask.id,
@@ -226,10 +231,13 @@ export async function updateTaskStatus(input: unknown): Promise<TaskMutationResu
 
     if (!updatedTask) throw new ExpectedTaskError(t("tasks.errors.notFound"))
 
-    await writeTaskAudit(context, "task.status_changed", updatedTask.id, {
-      projectId: updatedTask.projectId,
-      from: existing.status,
-      to: updatedTask.status
+    await writeAuditEntryBestEffort("task.status_changed", {
+      ...toTaskAuditEntry(context, updatedTask.id),
+      metadata: {
+        projectId: updatedTask.projectId,
+        from: existing.status,
+        to: updatedTask.status
+      }
     })
     await emitTaskStatusChanged({
       taskId: updatedTask.id,
@@ -307,10 +315,13 @@ export async function reorderTask(input: unknown): Promise<TaskMutationResult> {
         )
     }
 
-    await writeTaskAudit(context, "task.updated", existing.id, {
-      projectId: existing.projectId,
-      reordered: true,
-      toIndex: parsed.data.toIndex
+    await writeAuditEntryBestEffort("task.updated", {
+      ...toTaskAuditEntry(context, existing.id),
+      metadata: {
+        projectId: existing.projectId,
+        reordered: true,
+        toIndex: parsed.data.toIndex
+      }
     })
 
     revalidateTaskPaths(existing.projectId)
@@ -366,8 +377,11 @@ export async function restoreTask(input: unknown): Promise<DeleteTaskResult> {
 
     if (!restored) throw new ExpectedTaskError(t("tasks.errors.notFound"))
 
-    await writeTaskAudit(context, "task.restored", restored.id, {
-      projectId: restored.projectId
+    await writeAuditEntryBestEffort("task.restored", {
+      ...toTaskAuditEntry(context, restored.id),
+      metadata: {
+        projectId: restored.projectId
+      }
     })
 
     revalidateTaskPaths(restored.projectId)
@@ -403,9 +417,12 @@ export async function softDeleteTask(input: unknown): Promise<DeleteTaskResult> 
 
     if (!deletedTask) throw new ExpectedTaskError(t("tasks.errors.notFound"))
 
-    await writeTaskAudit(context, "task.deleted", deletedTask.id, {
-      projectId: deletedTask.projectId,
-      softDeleted: true
+    await writeAuditEntryBestEffort("task.deleted", {
+      ...toTaskAuditEntry(context, deletedTask.id),
+      metadata: {
+        projectId: deletedTask.projectId,
+        softDeleted: true
+      }
     })
     await emitTaskDeleted({
       taskId: deletedTask.id,
@@ -481,6 +498,7 @@ async function getTaskActionContext(): Promise<TaskWriteGate> {
   return {
     context: {
       userId: session.user.id,
+      sessionId: session.session.id,
       role,
       ipAddress: getIpAddress(requestHeaders),
       userAgent: requestHeaders.get("user-agent")
@@ -488,21 +506,8 @@ async function getTaskActionContext(): Promise<TaskWriteGate> {
   }
 }
 
-async function writeTaskAudit(
-  context: TaskWriteContext,
-  event: TaskAuditEvent,
-  taskId: string,
-  metadata: Record<string, unknown>
-): Promise<void> {
-  await writeAudit(event, {
-    actorUserId: context.userId,
-    actorRole: context.role,
-    targetEntityType: "task",
-    targetEntityId: taskId,
-    metadata,
-    ipAddress: context.ipAddress,
-    userAgent: context.userAgent
-  })
+function toTaskAuditEntry(context: TaskWriteContext, taskId: string): SessionAuditEntry {
+  return toSessionAuditEntry(context, { type: "task", id: taskId })
 }
 
 function toTaskWriteValues(values: CreateTaskValues | UpdateTaskValues): TaskWriteValues {

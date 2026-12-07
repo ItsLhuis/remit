@@ -35,6 +35,7 @@ import {
 import { database } from "@/tests/integration/database"
 
 const mocks = vi.hoisted(() => ({
+  auditInsertFailure: vi.fn(),
   emit: vi.fn(),
   getCurrentRole: vi.fn(),
   getSession: vi.fn(),
@@ -69,6 +70,21 @@ vi.mock("@/lib/auth/session", () => ({
   getCurrentRole: mocks.getCurrentRole
 }))
 
+// The real writer, with a hook that can make one insert fail, so a test can show a write and its
+// entry commit together or not at all.
+vi.mock("@/lib/audit", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/audit")>()
+
+  return {
+    ...actual,
+    writeAuditEntry: async (...args: Parameters<typeof actual.writeAuditEntry>) => {
+      mocks.auditInsertFailure()
+
+      await actual.writeAuditEntry(...args)
+    }
+  }
+})
+
 vi.mock("@/lib/events", () => ({
   emit: mocks.emit
 }))
@@ -83,6 +99,7 @@ vi.mock("@/lib/logger", () => ({
 }))
 
 const ownerId = "00000000-0000-4000-8000-000000000901"
+const ownerSessionId = "session-forget-owner"
 const ownerEmail = "owner-forget@example.com"
 
 describe("right to be forgotten", () => {
@@ -92,7 +109,10 @@ describe("right to be forgotten", () => {
     await makeUser({ id: ownerId, email: ownerEmail })
 
     mocks.headers.mockResolvedValue(new Headers({ "user-agent": "Vitest" }))
-    mocks.getSession.mockResolvedValue({ user: { id: ownerId, email: ownerEmail } })
+    mocks.getSession.mockResolvedValue({
+      session: { id: ownerSessionId },
+      user: { id: ownerId, email: ownerEmail }
+    })
     mocks.getCurrentRole.mockResolvedValue("owner")
     mocks.deleteObject.mockResolvedValue(undefined)
   })
@@ -194,9 +214,34 @@ describe("right to be forgotten", () => {
     const forgotten = rows.find((row) => row.event === "client.forgotten")
 
     expect(rows.map((row) => row.event)).toContain("auth.login.succeeded")
-    expect(forgotten?.targetEntityId).toBe(client.id)
+    expect(forgotten).toMatchObject({
+      actorType: "user",
+      actorId: ownerId,
+      sessionId: ownerSessionId,
+      actorRoles: ["owner"],
+      targetEntityType: "client",
+      targetEntityId: client.id
+    })
     expect(JSON.stringify(forgotten?.metadata)).not.toContain("Acme Studio")
     expect(JSON.stringify(forgotten?.metadata)).not.toContain("billing@example.com")
+  })
+
+  test("erases nothing when the entry of the erasure cannot be written", async () => {
+    const { forgetClient } = await import("../forgetMutations")
+
+    const client = await makeClient({ name: "Acme Studio" })
+
+    await makeProject({ clientId: client.id })
+
+    mocks.auditInsertFailure.mockImplementationOnce(() => {
+      throw new Error("audit insert refused")
+    })
+
+    const result = await forgetClient({ id: client.id, confirmation: "Acme Studio" })
+
+    expect(result).toEqual({ error: expect.any(String) })
+    expect(await database.select().from(clients)).toHaveLength(1)
+    expect(await database.select().from(projects)).toHaveLength(1)
   })
 
   test("refuses when the typed confirmation does not match the client name", async () => {

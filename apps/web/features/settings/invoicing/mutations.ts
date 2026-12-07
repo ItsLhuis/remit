@@ -11,9 +11,10 @@ import { parseAmountToCents } from "@remit/core"
 import { t } from "@/lib/i18n/server"
 
 import { auth } from "@/lib/auth"
+import { toSessionAuditEntry } from "@/lib/auth/auditContext"
 import { getCurrentRole, type Role } from "@/lib/auth/session"
 
-import { writeAudit } from "@/lib/audit"
+import { writeAuditEntryBestEffort } from "@/lib/audit"
 
 import { logger } from "@/lib/logger"
 
@@ -30,6 +31,7 @@ type SaveInvoicingSettingsResult =
 
 type InvoicingSettingsWriteContext = {
   userId: string
+  sessionId: string
   role: Role
   ipAddress: string | null
   userAgent: string | null
@@ -130,6 +132,7 @@ async function requireInvoicingSettingsWrite(): Promise<InvoicingSettingsWriteGa
   return {
     context: {
       userId: session.user.id,
+      sessionId: session.session.id,
       role,
       ipAddress: getIpAddress(requestHeaders),
       userAgent: requestHeaders.get("user-agent")
@@ -299,16 +302,11 @@ async function writeInvoicingSettingsAudit(
   settingsId: string,
   writePlan: InvoicingSettingsWritePlan
 ): Promise<void> {
-  await writeAudit("settings.invoicing.updated", {
-    actorUserId: context.userId,
-    actorRole: context.role,
-    targetEntityType: "settings",
-    targetEntityId: settingsId,
+  await writeAuditEntryBestEffort("settings.invoicing.updated", {
+    ...toSessionAuditEntry(context, { type: "settings", id: settingsId }),
     metadata: {
       changedFields: writePlan.changedFields
-    },
-    ipAddress: context.ipAddress,
-    userAgent: context.userAgent
+    }
   })
 }
 

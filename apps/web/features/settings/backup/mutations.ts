@@ -11,9 +11,10 @@ import { eq } from "drizzle-orm"
 import { t } from "@/lib/i18n/server"
 
 import { auth } from "@/lib/auth"
+import { toSessionAuditEntry } from "@/lib/auth/auditContext"
 import { getCurrentRole, type Role } from "@/lib/auth/session"
 
-import { writeAudit } from "@/lib/audit"
+import { writeAuditEntryBestEffort } from "@/lib/audit"
 
 import { logger } from "@/lib/logger"
 
@@ -47,6 +48,7 @@ type TestBackupConnectionResult = { data: { backupTestConnectionAt: string } } |
 
 type BackupSettingsWriteContext = {
   userId: string
+  sessionId: string
   role: Role
   ipAddress: string | null
   userAgent: string | null
@@ -236,6 +238,7 @@ async function requireBackupSettingsWrite(): Promise<BackupSettingsWriteGate> {
   return {
     context: {
       userId: session.user.id,
+      sessionId: session.session.id,
       role,
       ipAddress: getIpAddress(requestHeaders),
       userAgent: requestHeaders.get("user-agent")
@@ -368,17 +371,12 @@ async function writeBackupSettingsAudit(
   settingsId: string,
   writePlan: BackupSettingsWritePlan
 ): Promise<void> {
-  await writeAudit("settings.backup.updated", {
-    actorUserId: context.userId,
-    actorRole: context.role,
-    targetEntityType: "settings",
-    targetEntityId: settingsId,
+  await writeAuditEntryBestEffort("settings.backup.updated", {
+    ...toSessionAuditEntry(context, { type: "settings", id: settingsId }),
     metadata: {
       changedFields: writePlan.changedFields,
       secretFieldsChanged: writePlan.secretFieldsChanged
-    },
-    ipAddress: context.ipAddress,
-    userAgent: context.userAgent
+    }
   })
 }
 

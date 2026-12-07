@@ -47,6 +47,7 @@ vi.mock("@/lib/logger", () => ({
 }))
 
 const ownerId = "00000000-0000-4000-8000-0000000005a1"
+const ownerSessionId = "session-dataExport-owner"
 
 // One entry per test: `tests/integration/setup.ts` truncates `audit_logs` before each one, so the
 // first row is the one the action under test wrote.
@@ -63,7 +64,10 @@ describe("requestDataExport", () => {
     mocks.headers.mockResolvedValue(
       new Headers({ "user-agent": "Vitest", "x-forwarded-for": "203.0.113.7" })
     )
-    mocks.getSession.mockResolvedValue({ user: { id: ownerId, name: "Ada Owner" } })
+    mocks.getSession.mockResolvedValue({
+      session: { id: ownerSessionId },
+      user: { id: ownerId, name: "Ada Owner" }
+    })
     mocks.getCurrentRole.mockResolvedValue("owner")
   })
 
@@ -98,8 +102,10 @@ describe("requestDataExport", () => {
     expect(audit).toEqual(
       expect.objectContaining({
         event: "data_export.requested",
-        actorUserId: ownerId,
-        actorRole: "owner",
+        actorType: "user",
+        actorId: ownerId,
+        sessionId: ownerSessionId,
+        actorRoles: ["owner"],
         targetEntityType: "data_export",
         targetEntityId: result.data.exportId,
         ipAddress: "203.0.113.7",

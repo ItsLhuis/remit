@@ -25,13 +25,15 @@ vi.mock("@/lib/auth/session", () => ({ getCurrentRole: mocks.getCurrentRole }))
 
 vi.mock("@/lib/jobs", () => ({ enqueueJob: mocks.enqueueJob }))
 
+const ownerSessionId = "session-settingsWebhooks-owner"
+
 beforeEach(async () => {
   vi.clearAllMocks()
 
   const user = await makeUser()
 
   mocks.headers.mockResolvedValue(new Headers({ "user-agent": "Vitest" }))
-  mocks.getSession.mockResolvedValue({ user: { id: user.id } })
+  mocks.getSession.mockResolvedValue({ session: { id: ownerSessionId }, user: { id: user.id } })
   mocks.getCurrentRole.mockResolvedValue("owner")
 })
 
@@ -70,6 +72,11 @@ describe("webhook settings", () => {
       .where(eq(auditLogs.event, "webhook.endpoint.created"))
 
     expect(entry?.metadata).toMatchObject({ host: "hooks.example.com" })
+    expect(entry).toMatchObject({
+      actorType: "user",
+      sessionId: ownerSessionId,
+      actorRoles: ["owner"]
+    })
     expect(JSON.stringify(entry)).not.toContain("query-secret")
   })
 

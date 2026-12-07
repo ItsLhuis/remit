@@ -144,24 +144,25 @@ neither the invitation id, which is the bearer credential of its link, nor the i
 <!-- prettier-ignore -->
 Enforced by: `apps/web/features/team/__tests__/mutations.integration.test.ts` `apps/web/features/team/services/__tests__/invitationAuditId.test.ts`
 
-### Requirement: A document action names the signed-in user and the session it ran under
+### Requirement: A signed-in action names the user and the session it ran under
 
-The system SHALL write the entries of the signed-in invoice, credit note, proposal, contract,
-payment and recurring invoice actions as a `user` actor with the session's row id and the role the
-action was allowed under. Where the action's write already runs in a transaction, the entry SHALL be
-written in that transaction; elsewhere it SHALL be written best-effort after the write.
-`contract.terminated` SHALL NOT carry the termination reason, which stays on the contract.
+The system SHALL write the entries of every signed-in action, and of the data export and report PDF
+downloads, as a `user` actor with the session's row id and the role the action was allowed under.
+Where the action's write already runs in a transaction, the entry SHALL be written in that
+transaction; elsewhere it SHALL be written best-effort after the write. `contract.terminated` SHALL
+NOT carry the termination reason, an attachment entry SHALL name the file by its id, MIME type and
+size and never by its name, and an expense export SHALL record only whether a search was made.
 
 #### Scenario: The owner creates and sends an invoice
 
 - WHEN the owner creates an invoice and sends it
 - THEN both entries name the owner as a `user` actor with the session row id and the role `owner`
 
-#### Scenario: The entry of a create cannot be written
+#### Scenario: The entry of a transactional write cannot be written
 
-- WHEN the entry of an invoice, credit note, proposal or contract create, or of a recorded payment,
-  fails to insert
-- THEN the document or payment is not stored, no number is claimed, and the action returns an error
+- WHEN the entry of an invoice, credit note, proposal or contract create, a recorded payment, an
+  attachment, a new client contact or a client erasure fails to insert
+- THEN that write is not stored either, no number is claimed, and the action returns an error
 
 #### Scenario: The owner marks an invoice paid
 
@@ -173,8 +174,18 @@ written in that transaction; elsewhere it SHALL be written best-effort after the
 - WHEN the owner terminates a contract with a reason
 - THEN the entry carries the previous status and the termination time, and not the reason
 
+#### Scenario: The owner attaches and removes a file
+
+- WHEN the owner attaches a file to a client and later removes another
+- THEN both entries carry the MIME type and the size, and neither carries the file name
+
+#### Scenario: Searched expenses are exported
+
+- WHEN expenses are exported with a search term
+- THEN the entry records `searched: true` in its filters and not the term
+
 <!-- prettier-ignore -->
-Enforced by: `apps/web/features/invoices/__tests__/mutations.integration.test.ts` `apps/web/features/creditNotes/__tests__/mutations.integration.test.ts` `apps/web/features/proposals/__tests__/mutations.integration.test.ts` `apps/web/features/contracts/__tests__/mutations.integration.test.ts` `apps/web/features/payments/__tests__/mutations.integration.test.ts` `apps/web/features/recurringInvoices/__tests__/mutations.integration.test.ts`
+Enforced by: `apps/web/features/invoices/__tests__/mutations.integration.test.ts` `apps/web/features/creditNotes/__tests__/mutations.integration.test.ts` `apps/web/features/proposals/__tests__/mutations.integration.test.ts` `apps/web/features/contracts/__tests__/mutations.integration.test.ts` `apps/web/features/payments/__tests__/mutations.integration.test.ts` `apps/web/features/recurringInvoices/__tests__/mutations.integration.test.ts` `apps/web/features/leads/__tests__/mutations.integration.test.ts` `apps/web/features/clients/__tests__/mutations.integration.test.ts` `apps/web/features/clients/__tests__/contactMutations.integration.test.ts` `apps/web/features/clients/__tests__/forget.integration.test.ts` `apps/web/features/projects/__tests__/mutations.integration.test.ts` `apps/web/features/tasks/__tests__/mutations.integration.test.ts` `apps/web/features/timeTracking/__tests__/mutations.integration.test.ts` `apps/web/features/expenses/__tests__/mutations.integration.test.ts` `apps/web/features/attachments/__tests__/mutations.integration.test.ts` `apps/web/features/templates/__tests__/mutations.integration.test.ts` `apps/web/features/activityLog/__tests__/mutations.integration.test.ts` `apps/web/features/trash/__tests__/purge.integration.test.ts` `apps/web/features/dataExport/__tests__/mutations.integration.test.ts` `apps/web/features/reports/__tests__/pdfExport.integration.test.ts` `apps/web/app/api/report-exports/[id]/__tests__/route.integration.test.ts` `apps/web/features/settings/api/__tests__/mutations.integration.test.ts` `apps/web/features/settings/backup/__tests__/mutations.integration.test.ts` `apps/web/features/settings/email/__tests__/mutations.integration.test.ts` `apps/web/features/settings/invoicing/__tests__/mutations.integration.test.ts` `apps/web/features/settings/mcp/__tests__/mutations.integration.test.ts` `apps/web/features/settings/payment/__tests__/mutations.integration.test.ts` `apps/web/features/settings/tax-rates/__tests__/mutations.integration.test.ts` `apps/web/features/settings/webhooks/__tests__/mutations.integration.test.ts`
 
 ### Requirement: Audit metadata carries ids and closed values only
 
@@ -245,6 +256,11 @@ session, and `toSessionAuditEntry` (`apps/web/lib/auth/auditContext.ts`) turns t
 `apps/web/features/payments/paymentWrites.ts` take an `AppliedPaymentAudit` callback that runs
 inside the transaction once a payment is applied, which is how `markInvoicePaid` writes
 `invoice.paid` in the transaction that books the payment.
+
+The other signed-in writers build the same entry from their own gate's context through
+`toSessionAuditEntry`. `forgetClientWrite` (`apps/web/features/clients/forget.ts`) takes a
+`ForgottenClientAudit` callback that it runs inside the erasure's transaction, which is how
+`client.forgotten` commits with the erasure.
 
 `writeAuditEntry` (`apps/web/lib/audit/writeAuditEntry.ts`) inserts through the transaction or
 database it is given. `writeAuditEntryBestEffort` writes through the database and, on a failure,

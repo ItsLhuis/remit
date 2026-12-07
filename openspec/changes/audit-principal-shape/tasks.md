@@ -104,7 +104,7 @@ passes `pnpm lint` and `pnpm typecheck`. Each task that changes behaviour adds i
     `pnpm exec vitest run apps/web/features/invoices apps/web/features/creditNotes apps/web/features/proposals apps/web/features/contracts apps/web/features/payments apps/web/features/recurringInvoices`
     and `IT features/invoices features/creditNotes`
 
-- [ ] 7. Convert the remaining signed-in mutations
+- [x] 7. Convert the remaining signed-in mutations
   - Do:
     - Move
       `features/{clients,leads,projects,tasks,timeTracking,expenses,attachments,templates,activityLog,trash,dataExport,reports}`

@@ -9,9 +9,10 @@ import { and, eq, isNull } from "drizzle-orm"
 import { t } from "@/lib/i18n/server"
 
 import { auth } from "@/lib/auth"
+import { toSessionAuditEntry, type SessionAuditEntry } from "@/lib/auth/auditContext"
 import { getCurrentRole, type Role } from "@/lib/auth/session"
 
-import { writeAudit } from "@/lib/audit"
+import { writeAuditEntryBestEffort } from "@/lib/audit"
 
 import { logger } from "@/lib/logger"
 
@@ -34,6 +35,7 @@ type RevokeApiTokenResult = { data: { token: ApiTokenListItem } } | { error: str
 
 type ApiTokenWriteContext = {
   userId: string
+  sessionId: string
   role: Role
   ipAddress: string | null
   userAgent: string | null
@@ -76,10 +78,13 @@ export async function createApiToken(input: unknown): Promise<CreateApiTokenResu
 
     if (!row) throw new Error("API token insert returned no row")
 
-    await writeApiTokenAudit(context, "api_token.created", row.id, {
-      name,
-      scopes,
-      expiresAt: row.expiresAt?.toISOString() ?? null
+    await writeAuditEntryBestEffort("api_token.created", {
+      ...toApiTokenAuditEntry(context, row.id),
+      metadata: {
+        name,
+        scopes,
+        expiresAt: row.expiresAt?.toISOString() ?? null
+      }
     })
 
     revalidatePath(apiSettingsPath)
@@ -126,7 +131,10 @@ export async function revokeApiToken(input: unknown): Promise<RevokeApiTokenResu
       return { data: { token: toApiTokenListItem(existing, now) } }
     }
 
-    await writeApiTokenAudit(context, "api_token.revoked", revoked.id, { name: revoked.name })
+    await writeAuditEntryBestEffort("api_token.revoked", {
+      ...toApiTokenAuditEntry(context, revoked.id),
+      metadata: { name: revoked.name }
+    })
 
     revalidatePath(apiSettingsPath)
 
@@ -152,6 +160,7 @@ async function requireApiTokenWrite(): Promise<ApiTokenWriteGate> {
   return {
     context: {
       userId: session.user.id,
+      sessionId: session.session.id,
       role,
       ipAddress: getIpAddress(requestHeaders),
       userAgent: requestHeaders.get("user-agent")
@@ -159,21 +168,8 @@ async function requireApiTokenWrite(): Promise<ApiTokenWriteGate> {
   }
 }
 
-async function writeApiTokenAudit(
-  context: ApiTokenWriteContext,
-  event: "api_token.created" | "api_token.revoked",
-  tokenId: string,
-  metadata: Record<string, unknown>
-): Promise<void> {
-  await writeAudit(event, {
-    actorUserId: context.userId,
-    actorRole: context.role,
-    targetEntityType: "api_token",
-    targetEntityId: tokenId,
-    metadata,
-    ipAddress: context.ipAddress,
-    userAgent: context.userAgent
-  })
+function toApiTokenAuditEntry(context: ApiTokenWriteContext, tokenId: string): SessionAuditEntry {
+  return toSessionAuditEntry(context, { type: "api_token", id: tokenId })
 }
 
 function handleApiTokenError(

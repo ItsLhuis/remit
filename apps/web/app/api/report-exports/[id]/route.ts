@@ -7,9 +7,10 @@ import { z } from "zod"
 import { t } from "@/lib/i18n/server"
 
 import { auth } from "@/lib/auth"
+import { toSessionAuditEntry } from "@/lib/auth/auditContext"
 import { getCurrentRole } from "@/lib/auth/session"
 
-import { writeAudit } from "@/lib/audit"
+import { writeAuditEntryBestEffort } from "@/lib/audit"
 
 import { logger } from "@/lib/logger"
 
@@ -67,14 +68,18 @@ export async function GET(
 
     // The moment the artifact actually leaves the server, and the one entry in its life with a
     // request behind it to attribute.
-    await writeAudit("report.pdf_export.downloaded", {
-      actorUserId: session.user.id,
-      actorRole: role,
-      targetEntityType: "report_export",
-      targetEntityId: parsed.data.id,
-      metadata: { filename: artifact.filename },
-      ipAddress: getIpAddress(requestHeaders),
-      userAgent: requestHeaders.get("user-agent")
+    await writeAuditEntryBestEffort("report.pdf_export.downloaded", {
+      ...toSessionAuditEntry(
+        {
+          userId: session.user.id,
+          sessionId: session.session.id,
+          role,
+          ipAddress: getIpAddress(requestHeaders),
+          userAgent: requestHeaders.get("user-agent")
+        },
+        { type: "report_export", id: parsed.data.id }
+      ),
+      metadata: { filename: artifact.filename }
     })
 
     return new NextResponse(object.body, {

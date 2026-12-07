@@ -9,9 +9,10 @@ import { eq } from "drizzle-orm"
 import { t } from "@/lib/i18n/server"
 
 import { auth } from "@/lib/auth"
+import { toSessionAuditEntry } from "@/lib/auth/auditContext"
 import { getCurrentRole } from "@/lib/auth/session"
 
-import { writeAudit } from "@/lib/audit"
+import { writeAuditEntryBestEffort } from "@/lib/audit"
 
 import { logger } from "@/lib/logger"
 
@@ -143,17 +144,21 @@ export async function saveRetentionPolicy(input: unknown): Promise<SaveRetention
       })
     }
 
-    await writeAudit("settings.retention.updated", {
-      actorUserId: session.user.id,
-      actorRole: role,
-      targetEntityType: "settings",
-      targetEntityId: existing?.id ?? null,
+    await writeAuditEntryBestEffort("settings.retention.updated", {
+      ...toSessionAuditEntry(
+        {
+          userId: session.user.id,
+          sessionId: session.session.id,
+          role,
+          ipAddress: getIpAddress(requestHeaders),
+          userAgent: requestHeaders.get("user-agent")
+        },
+        { type: "settings", id: existing?.id ?? null }
+      ),
       metadata: {
         retentionTrashDays: policy.trashDays,
         retentionFinancialDays: policy.financialDays
-      },
-      ipAddress: getIpAddress(requestHeaders),
-      userAgent: requestHeaders.get("user-agent")
+      }
     })
 
     revalidatePath("/settings/data")

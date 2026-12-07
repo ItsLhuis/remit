@@ -68,6 +68,7 @@ vi.mock("@/lib/logger", () => ({
 }))
 
 const ownerId = "00000000-0000-4000-8000-000000000101"
+const ownerSessionId = "session-settingsPayment-owner"
 const ownerEmail = "owner-payment@example.com"
 
 const validPaymentSettings = {
@@ -95,6 +96,7 @@ describe("payment settings mutations", () => {
       })
     )
     mocks.getSession.mockResolvedValue({
+      session: { id: ownerSessionId },
       user: { id: ownerId, email: ownerEmail }
     })
     mocks.getCurrentRole.mockResolvedValue("owner")
@@ -130,6 +132,12 @@ describe("payment settings mutations", () => {
     expect(settingsRow?.paymentIban).toBe("GB82WEST12345698765432")
     expect(auditRows).toHaveLength(1)
     expect(auditRows[0]?.event).toBe("settings.payment.updated")
+    expect(auditRows[0]).toMatchObject({
+      actorType: "user",
+      actorId: ownerId,
+      sessionId: ownerSessionId,
+      actorRoles: ["owner"]
+    })
     expect(auditRows[0]?.metadata).toEqual(
       expect.objectContaining({
         changedFields: ["paymentBankName", "paymentInstructions", "paymentIban"],

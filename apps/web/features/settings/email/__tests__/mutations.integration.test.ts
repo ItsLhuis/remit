@@ -54,6 +54,7 @@ vi.mock("@/lib/logger", () => ({
 }))
 
 const ownerId = "00000000-0000-4000-8000-000000000001"
+const ownerSessionId = "session-settingsEmail-owner"
 const ownerEmail = "owner@example.com"
 
 const validSmtpSettings = {
@@ -83,6 +84,7 @@ describe("email settings mutations", () => {
       })
     )
     mocks.getSession.mockResolvedValue({
+      session: { id: ownerSessionId },
       user: { id: ownerId, email: ownerEmail }
     })
     mocks.getCurrentRole.mockResolvedValue("owner")
@@ -124,6 +126,12 @@ describe("email settings mutations", () => {
     expect(settingsRow?.smtpHost).toBe("smtp.example.com")
     expect(auditRows).toHaveLength(1)
     expect(auditRows[0]?.event).toBe("settings.email.updated")
+    expect(auditRows[0]).toMatchObject({
+      actorType: "user",
+      actorId: ownerId,
+      sessionId: ownerSessionId,
+      actorRoles: ["owner"]
+    })
     expect(JSON.stringify(auditRows[0]?.metadata)).not.toContain("existing-smtp-password")
   })
 

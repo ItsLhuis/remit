@@ -2,7 +2,9 @@
 
 import { t } from "@/lib/i18n/server"
 
-import { writeAudit } from "@/lib/audit"
+import { toSessionAuditEntry } from "@/lib/auth/auditContext"
+
+import { writeAuditEntryBestEffort } from "@/lib/audit"
 
 import { logger } from "@/lib/logger"
 
@@ -59,14 +61,9 @@ export async function requestReportPdf(input: unknown): Promise<RequestReportPdf
     // The first of two audit entries, the way a data export is recorded at request and at
     // completion. It names the report and the filters that produced it and never a row of its data:
     // the audit log records that this slice of the books was asked for, not what it said.
-    await writeAudit("report.pdf_export.requested", {
-      actorUserId: context.userId,
-      actorRole: context.role,
-      targetEntityType: "report_export",
-      targetEntityId: row.id,
-      metadata: { report: query.report, filters: toReportFilterSnapshot(query) },
-      ipAddress: context.ipAddress,
-      userAgent: context.userAgent
+    await writeAuditEntryBestEffort("report.pdf_export.requested", {
+      ...toSessionAuditEntry(context, { type: "report_export", id: row.id }),
+      metadata: { report: query.report, filters: toReportFilterSnapshot(query) }
     })
 
     // After the row, never before: `enqueueJob` logs a queue outage rather than throwing, so a job

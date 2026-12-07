@@ -9,9 +9,10 @@ import { eq } from "drizzle-orm"
 import { t } from "@/lib/i18n/server"
 
 import { auth } from "@/lib/auth"
+import { toSessionAuditEntry } from "@/lib/auth/auditContext"
 import { getCurrentRole, type Role } from "@/lib/auth/session"
 
-import { writeAudit } from "@/lib/audit"
+import { writeAuditEntryBestEffort } from "@/lib/audit"
 
 import { emit } from "@/lib/events"
 
@@ -31,6 +32,7 @@ type SendEmailSettingsTestResult = { data: { emailTestSendAt: string } } | { err
 
 type EmailSettingsWriteContext = {
   userId: string
+  sessionId: string
   userEmail: string
   role: Role
   ipAddress: string | null
@@ -195,6 +197,7 @@ async function requireEmailSettingsWrite(): Promise<EmailSettingsWriteGate> {
   return {
     context: {
       userId: session.user.id,
+      sessionId: session.session.id,
       userEmail: session.user.email,
       role,
       ipAddress: getIpAddress(requestHeaders),
@@ -341,18 +344,13 @@ async function writeEmailSettingsAudit(
   settingsId: string,
   writePlan: EmailSettingsWritePlan
 ): Promise<void> {
-  await writeAudit("settings.email.updated", {
-    actorUserId: context.userId,
-    actorRole: context.role,
-    targetEntityType: "settings",
-    targetEntityId: settingsId,
+  await writeAuditEntryBestEffort("settings.email.updated", {
+    ...toSessionAuditEntry(context, { type: "settings", id: settingsId }),
     metadata: {
       provider: writePlan.values.emailProvider ?? null,
       changedFields: writePlan.changedFields,
       secretFieldsChanged: writePlan.secretFieldsChanged
-    },
-    ipAddress: context.ipAddress,
-    userAgent: context.userAgent
+    }
   })
 }
 

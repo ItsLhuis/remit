@@ -4,7 +4,9 @@ import { serializeCsv } from "@remit/core"
 
 import { t } from "@/lib/i18n/server"
 
-import { writeAudit } from "@/lib/audit"
+import { toSessionAuditEntry } from "@/lib/auth/auditContext"
+
+import { writeAuditEntryBestEffort } from "@/lib/audit"
 
 import { logger } from "@/lib/logger"
 
@@ -51,19 +53,14 @@ export async function exportReportCsv(input: unknown): Promise<ExportReportResul
 
     // Written before the CSV reaches the caller, and never updated afterwards: the audit row is the
     // record that this slice of the instance's books left the application.
-    await writeAudit("report.exported", {
-      actorUserId: context.userId,
-      actorRole: context.role,
-      targetEntityType: "report",
-      targetEntityId: null,
+    await writeAuditEntryBestEffort("report.exported", {
+      ...toSessionAuditEntry(context, { type: "report", id: null }),
       metadata: {
         report: query.report,
         rowCount,
         exportedAt: exportedAt.toISOString(),
         filters: toReportFilterSnapshot(query)
-      },
-      ipAddress: context.ipAddress,
-      userAgent: context.userAgent
+      }
     })
 
     return {

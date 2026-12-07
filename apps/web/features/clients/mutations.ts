@@ -8,6 +8,8 @@ import { parseAmountToCents } from "@remit/core"
 
 import { t } from "@/lib/i18n/server"
 
+import { writeAuditEntry, writeAuditEntryBestEffort } from "@/lib/audit"
+
 import { mintPublicToken } from "@/lib/publicToken"
 
 import { database } from "@/database"
@@ -21,8 +23,8 @@ import {
   handleClientContactActionError,
   requireClientPortalLink,
   requireClientWrite,
-  writeClientAudit,
-  writeClientContactAudit
+  toClientAuditEntry,
+  toClientContactAuditEntry
 } from "./mutationContext"
 import { toClientFormData } from "./queries"
 import {
@@ -126,7 +128,10 @@ export async function createClient(input: unknown): Promise<ClientMutationResult
 
     const changedFields = getCreatedAuditFields(parsed.data)
 
-    await writeClientAudit(context, "client.created", createdClient.id, { changedFields })
+    await writeAuditEntryBestEffort("client.created", {
+      ...toClientAuditEntry(context, createdClient.id),
+      metadata: { changedFields }
+    })
     await emitClientCreated({ clientId: createdClient.id, userId: context.userId })
 
     revalidatePath(clientsPath)
@@ -169,7 +174,10 @@ export async function updateClient(input: unknown): Promise<ClientMutationResult
 
     const changedFields = getUpdatedAuditFields(existingClient, parsed.data)
 
-    await writeClientAudit(context, "client.updated", updatedClient.id, { changedFields })
+    await writeAuditEntryBestEffort("client.updated", {
+      ...toClientAuditEntry(context, updatedClient.id),
+      metadata: { changedFields }
+    })
     await emitClientUpdated({
       clientId: updatedClient.id,
       userId: context.userId,
@@ -215,8 +223,9 @@ export async function rotateClientPortalLink(input: unknown): Promise<ClientPort
     // Records that the portal link changed and whether one was live before it, never either token:
     // the audit trail is readable by anyone with database access, and both values are bearer
     // credentials (`security.md`).
-    await writeClientAudit(context, "client.portal_link.rotated", rotated.id, {
-      previousState: existing.portalToken ? "live" : "none"
+    await writeAuditEntryBestEffort("client.portal_link.rotated", {
+      ...toClientAuditEntry(context, rotated.id),
+      metadata: { previousState: existing.portalToken ? "live" : "none" }
     })
 
     revalidatePath(clientsPath)
@@ -259,7 +268,10 @@ export async function revokeClientPortalLink(input: unknown): Promise<ClientPort
 
     if (!revoked) throw new ExpectedClientError(t("clients.errors.notFound"))
 
-    await writeClientAudit(context, "client.portal_link.revoked", revoked.id, {})
+    await writeAuditEntryBestEffort("client.portal_link.revoked", {
+      ...toClientAuditEntry(context, revoked.id),
+      metadata: {}
+    })
 
     revalidatePath(clientsPath)
     revalidatePath(`${clientsPath}/${revoked.id}`)
@@ -311,10 +323,13 @@ export async function createClientContact(input: unknown): Promise<ClientContact
 
       if (!created) throw new Error("Client contact insert returned no row")
 
+      await writeAuditEntry(transaction, "client_contact.created", {
+        ...toClientContactAuditEntry(context, created.id),
+        metadata: { clientId }
+      })
+
       return created.id
     })
-
-    await writeClientContactAudit(context, "client_contact.created", contactId, { clientId })
 
     revalidatePath(`${clientsPath}/${clientId}`)
 
@@ -355,10 +370,13 @@ export async function updateClientContact(input: unknown): Promise<ClientContact
 
       if (!updated) throw new ExpectedClientError(t("clients.errors.contactNotFound"))
 
+      await writeAuditEntry(transaction, "client_contact.updated", {
+        ...toClientContactAuditEntry(context, id),
+        metadata: { clientId: existingClientId, isPrimary }
+      })
+
       return existingClientId
     })
-
-    await writeClientContactAudit(context, "client_contact.updated", id, { clientId, isPrimary })
 
     revalidatePath(`${clientsPath}/${clientId}`)
 
@@ -400,10 +418,13 @@ export async function setPrimaryClientContact(
 
       if (!promoted) throw new ExpectedClientError(t("clients.errors.contactNotFound"))
 
+      await writeAuditEntry(transaction, "client_contact.primary_changed", {
+        ...toClientContactAuditEntry(context, id),
+        metadata: { clientId: existingClientId }
+      })
+
       return existingClientId
     })
-
-    await writeClientContactAudit(context, "client_contact.primary_changed", id, { clientId })
 
     revalidatePath(`${clientsPath}/${clientId}`)
 

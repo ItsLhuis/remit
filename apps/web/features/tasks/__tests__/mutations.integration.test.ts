@@ -49,6 +49,7 @@ vi.mock("@/lib/logger", () => ({
 }))
 
 const ownerId = "00000000-0000-4000-8000-000000000a01"
+const ownerSessionId = "session-tasks-owner"
 const ownerEmail = "owner-tasks@example.com"
 
 async function listColumn(projectId: string) {
@@ -72,6 +73,7 @@ describe("task mutations", () => {
       })
     )
     mocks.getSession.mockResolvedValue({
+      session: { id: ownerSessionId },
       user: { id: ownerId, email: ownerEmail }
     })
     mocks.getCurrentRole.mockResolvedValue("owner")
@@ -107,6 +109,12 @@ describe("task mutations", () => {
     )
     expect(auditRows[0]?.event).toBe("task.created")
     expect(auditRows[0]?.targetEntityType).toBe("task")
+    expect(auditRows[0]).toMatchObject({
+      actorType: "user",
+      actorId: ownerId,
+      sessionId: ownerSessionId,
+      actorRoles: ["owner"]
+    })
     expect(mocks.emit).toHaveBeenCalledWith("task.created", {
       taskId: taskRow?.id,
       projectId: project.id,

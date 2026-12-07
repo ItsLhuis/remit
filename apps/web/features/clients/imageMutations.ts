@@ -6,6 +6,8 @@ import { and, eq, isNull } from "drizzle-orm"
 
 import { t } from "@/lib/i18n/server"
 
+import { writeAuditEntryBestEffort } from "@/lib/audit"
+
 import { logger } from "@/lib/logger"
 
 import { IMAGE_UPLOAD_MAX_BYTES } from "@/lib/storage"
@@ -15,7 +17,7 @@ import { verifyUploadedObject } from "@/lib/storage/verifyUploadedObject"
 import { database } from "@/database"
 import { clients, uploads } from "@/database/schema"
 
-import { handleClientActionError, requireClientWrite, writeClientAudit } from "./mutationContext"
+import { handleClientActionError, requireClientWrite, toClientAuditEntry } from "./mutationContext"
 import { clientIdSchema, confirmClientImageUploadSchema } from "./schemas"
 
 const clientsPath = "/clients"
@@ -73,8 +75,9 @@ export async function confirmClientImageUpload(input: unknown): Promise<ClientIm
     // recovered.
     await deleteReplacedClientImage(existing.imageUploadId, existing.image?.path ?? null)
 
-    await writeClientAudit(context, "client.updated", parsed.data.clientId, {
-      changedFields: ["image"]
+    await writeAuditEntryBestEffort("client.updated", {
+      ...toClientAuditEntry(context, parsed.data.clientId),
+      metadata: { changedFields: ["image"] }
     })
 
     revalidatePath(clientsPath)
@@ -117,8 +120,9 @@ export async function removeClientImage(input: unknown): Promise<ClientImageResu
 
     await deleteReplacedClientImage(existing.imageUploadId, existing.image?.path ?? null)
 
-    await writeClientAudit(context, "client.updated", parsed.data.id, {
-      changedFields: ["image"]
+    await writeAuditEntryBestEffort("client.updated", {
+      ...toClientAuditEntry(context, parsed.data.id),
+      metadata: { changedFields: ["image"] }
     })
 
     revalidatePath(clientsPath)

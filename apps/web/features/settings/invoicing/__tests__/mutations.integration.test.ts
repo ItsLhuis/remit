@@ -44,6 +44,7 @@ vi.mock("@/lib/logger", () => ({
 }))
 
 const ownerId = "00000000-0000-4000-8000-000000000201"
+const ownerSessionId = "session-settingsInvoicing-owner"
 const ownerEmail = "owner-invoicing@example.com"
 
 const validInvoicingSettings = {
@@ -75,6 +76,7 @@ describe("invoicing settings mutations", () => {
       })
     )
     mocks.getSession.mockResolvedValue({
+      session: { id: ownerSessionId },
       user: { id: ownerId, email: ownerEmail }
     })
     mocks.getCurrentRole.mockResolvedValue("owner")
@@ -105,6 +107,12 @@ describe("invoicing settings mutations", () => {
     )
     expect(auditRows).toHaveLength(1)
     expect(auditRows[0]?.event).toBe("settings.invoicing.updated")
+    expect(auditRows[0]).toMatchObject({
+      actorType: "user",
+      actorId: ownerId,
+      sessionId: ownerSessionId,
+      actorRoles: ["owner"]
+    })
     expect(auditRows[0]?.metadata).toEqual(
       expect.objectContaining({
         changedFields: [
@@ -211,7 +219,10 @@ describe("late fee policy", () => {
     await makeUser({ id: ownerId, email: ownerEmail })
 
     mocks.headers.mockResolvedValue(new Headers({ "user-agent": "Vitest" }))
-    mocks.getSession.mockResolvedValue({ user: { id: ownerId, email: ownerEmail } })
+    mocks.getSession.mockResolvedValue({
+      session: { id: ownerSessionId },
+      user: { id: ownerId, email: ownerEmail }
+    })
     mocks.getCurrentRole.mockResolvedValue("owner")
   })
 

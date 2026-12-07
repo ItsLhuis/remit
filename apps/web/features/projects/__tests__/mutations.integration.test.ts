@@ -49,6 +49,7 @@ vi.mock("@/lib/logger", () => ({
 }))
 
 const ownerId = "00000000-0000-4000-8000-000000000901"
+const ownerSessionId = "session-projects-owner"
 const ownerEmail = "owner-projects@example.com"
 
 describe("project mutations", () => {
@@ -64,6 +65,7 @@ describe("project mutations", () => {
       })
     )
     mocks.getSession.mockResolvedValue({
+      session: { id: ownerSessionId },
       user: { id: ownerId, email: ownerEmail }
     })
     mocks.getCurrentRole.mockResolvedValue("owner")
@@ -102,6 +104,12 @@ describe("project mutations", () => {
     )
     expect(auditRows[0]?.event).toBe("project.created")
     expect(auditRows[0]?.targetEntityType).toBe("project")
+    expect(auditRows[0]).toMatchObject({
+      actorType: "user",
+      actorId: ownerId,
+      sessionId: ownerSessionId,
+      actorRoles: ["owner"]
+    })
     expect(mocks.emit).toHaveBeenCalledWith("project.created", {
       projectId: projectRow?.id,
       userId: ownerId

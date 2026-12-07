@@ -44,6 +44,7 @@ vi.mock("@/lib/logger", () => ({
 }))
 
 const ownerId = "00000000-0000-4000-8000-000000000301"
+const ownerSessionId = "session-settingsTaxRates-owner"
 const ownerEmail = "owner-tax-rates@example.com"
 
 const validTaxRate = {
@@ -64,6 +65,7 @@ describe("tax rate mutations", () => {
       })
     )
     mocks.getSession.mockResolvedValue({
+      session: { id: ownerSessionId },
       user: { id: ownerId, email: ownerEmail }
     })
     mocks.getCurrentRole.mockResolvedValue("owner")
@@ -94,6 +96,12 @@ describe("tax rate mutations", () => {
       })
     )
     expect(auditRows[0]?.event).toBe("settings.taxRates.created")
+    expect(auditRows[0]).toMatchObject({
+      actorType: "user",
+      actorId: ownerId,
+      sessionId: ownerSessionId,
+      actorRoles: ["owner"]
+    })
     expect(mocks.revalidatePath).toHaveBeenCalledWith("/settings/tax-rates")
   })
 
@@ -156,6 +164,7 @@ describe("tax rate mutations", () => {
 
     const result = await setDefaultTaxRate({ id: newDefault?.id })
     const taxRateRows = await database.select().from(taxRates)
+    const [entry] = await database.select().from(auditLogs)
     const activeDefaultRows = await database
       .select()
       .from(taxRates)
@@ -176,6 +185,12 @@ describe("tax rate mutations", () => {
       ])
     )
     expect(activeDefaultRows).toHaveLength(1)
+    expect(entry).toMatchObject({
+      event: "settings.taxRates.defaultChanged",
+      actorType: "user",
+      sessionId: ownerSessionId,
+      targetEntityId: newDefault?.id
+    })
   })
 
   test("soft deletes a tax rate and leaves the database row in place", async () => {

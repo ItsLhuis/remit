@@ -26,6 +26,8 @@ vi.mock("@/lib/auth/session", () => ({ getCurrentRole: mocks.getCurrentRole }))
 
 let userId: string
 
+const ownerSessionId = "session-settingsApi-owner"
+
 beforeEach(async () => {
   vi.clearAllMocks()
 
@@ -34,7 +36,7 @@ beforeEach(async () => {
   userId = user.id
 
   mocks.headers.mockResolvedValue(new Headers({ "user-agent": "Vitest" }))
-  mocks.getSession.mockResolvedValue({ user: { id: user.id } })
+  mocks.getSession.mockResolvedValue({ session: { id: ownerSessionId }, user: { id: user.id } })
   mocks.getCurrentRole.mockResolvedValue("owner")
 })
 
@@ -74,7 +76,12 @@ describe("API token settings", () => {
       .from(auditLogs)
       .where(eq(auditLogs.event, "api_token.created"))
 
-    expect(entry?.actorUserId).toBe(userId)
+    expect(entry).toMatchObject({
+      actorType: "user",
+      actorId: userId,
+      sessionId: ownerSessionId,
+      actorRoles: ["owner"]
+    })
     expect(JSON.stringify(entry)).not.toContain(result.data.secret)
   })
 

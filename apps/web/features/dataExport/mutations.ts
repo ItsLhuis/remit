@@ -9,9 +9,10 @@ import { eq, inArray } from "drizzle-orm"
 import { t } from "@/lib/i18n/server"
 
 import { auth } from "@/lib/auth"
+import { toSessionAuditEntry } from "@/lib/auth/auditContext"
 import { getCurrentRole, type Role } from "@/lib/auth/session"
 
-import { writeAudit } from "@/lib/audit"
+import { writeAuditEntryBestEffort } from "@/lib/audit"
 
 import { logger } from "@/lib/logger"
 
@@ -27,6 +28,7 @@ import { ACTIVE_DATA_EXPORT_STATUSES } from "./services"
 
 type DataExportContext = {
   userId: string
+  sessionId: string
   role: Role
   ipAddress: string | null
   userAgent: string | null
@@ -122,6 +124,7 @@ async function requireDataExportWrite(): Promise<DataExportGate> {
   return {
     context: {
       userId: session.user.id,
+      sessionId: session.session.id,
       role,
       ipAddress: getIpAddress(requestHeaders),
       userAgent: requestHeaders.get("user-agent")
@@ -153,16 +156,14 @@ async function writeDataExportRequestAudit(
   scope: DataExportScope,
   clientId: string | null
 ): Promise<void> {
-  await writeAudit("data_export.requested", {
-    actorUserId: context.userId,
-    actorRole: context.role,
-    // A client-scoped export is an event about that client — it is what a later portability or
-    // offboarding question is asked about — so the client is the target and the export id travels in
-    // metadata. An instance export has no subject but itself.
-    targetEntityType: scope === "client" ? "client" : "data_export",
-    targetEntityId: scope === "client" ? clientId : exportId,
-    metadata: { exportId, scope, clientId },
-    ipAddress: context.ipAddress,
-    userAgent: context.userAgent
+  // A client-scoped export is an event about that client — it is what a later portability or
+  // offboarding question is asked about — so the client is the target and the export id travels in
+  // metadata. An instance export has no subject but itself.
+  const target =
+    scope === "client" ? { type: "client", id: clientId } : { type: "data_export", id: exportId }
+
+  await writeAuditEntryBestEffort("data_export.requested", {
+    ...toSessionAuditEntry(context, target),
+    metadata: { exportId, scope, clientId }
   })
 }

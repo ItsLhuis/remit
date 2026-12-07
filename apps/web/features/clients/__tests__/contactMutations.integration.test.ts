@@ -8,6 +8,7 @@ import { makeClient, makeClientContact, makeUser } from "@/tests/factories"
 import { database } from "@/tests/integration/database"
 
 const mocks = vi.hoisted(() => ({
+  auditInsertFailure: vi.fn(),
   getCurrentRole: vi.fn(),
   getSession: vi.fn(),
   headers: vi.fn(),
@@ -35,6 +36,21 @@ vi.mock("@/lib/auth/session", () => ({
   getCurrentRole: mocks.getCurrentRole
 }))
 
+// The real writer, with a hook that can make one insert fail, so a test can show a write and its
+// entry commit together or not at all.
+vi.mock("@/lib/audit", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/audit")>()
+
+  return {
+    ...actual,
+    writeAuditEntry: async (...args: Parameters<typeof actual.writeAuditEntry>) => {
+      mocks.auditInsertFailure()
+
+      await actual.writeAuditEntry(...args)
+    }
+  }
+})
+
 vi.mock("@/lib/logger", () => ({
   logger: {
     error: mocks.loggerError,
@@ -44,6 +60,7 @@ vi.mock("@/lib/logger", () => ({
 }))
 
 const ownerId = "00000000-0000-4000-8000-000000000411"
+const ownerSessionId = "session-clientContacts-owner"
 const ownerEmail = "owner-contacts@example.com"
 
 const validContact = {
@@ -61,7 +78,10 @@ describe("client contact mutations", () => {
     await makeUser({ id: ownerId, email: ownerEmail })
 
     mocks.headers.mockResolvedValue(new Headers({ "user-agent": "Vitest" }))
-    mocks.getSession.mockResolvedValue({ user: { id: ownerId, email: ownerEmail } })
+    mocks.getSession.mockResolvedValue({
+      session: { id: ownerSessionId },
+      user: { id: ownerId, email: ownerEmail }
+    })
     mocks.getCurrentRole.mockResolvedValue("owner")
   })
 
@@ -81,6 +101,27 @@ describe("client contact mutations", () => {
     )
     expect(auditRows[0]?.event).toBe("client_contact.created")
     expect(auditRows[0]?.targetEntityType).toBe("client_contact")
+    expect(auditRows[0]).toMatchObject({
+      actorType: "user",
+      actorId: ownerId,
+      sessionId: ownerSessionId,
+      actorRoles: ["owner"]
+    })
+  })
+
+  test("adds no contact when its audit entry cannot be written", async () => {
+    const { createClientContact } = await import("../mutations")
+
+    const client = await makeClient()
+
+    mocks.auditInsertFailure.mockImplementationOnce(() => {
+      throw new Error("audit insert refused")
+    })
+
+    const result = await createClientContact({ clientId: client.id, ...validContact })
+
+    expect(result).toEqual({ error: expect.any(String) })
+    expect(await database.select().from(clientContacts)).toHaveLength(0)
   })
 
   test("leaves a later contact unprimary when the slot is already taken", async () => {

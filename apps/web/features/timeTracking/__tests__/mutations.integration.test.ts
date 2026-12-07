@@ -58,6 +58,7 @@ vi.mock("@/lib/logger", () => ({
 }))
 
 const ownerId = "00000000-0000-4000-8000-000000000b01"
+const ownerSessionId = "session-timeTracking-owner"
 const ownerEmail = "owner-time@example.com"
 
 const STARTED_AT = "2026-08-05T09:00:00.000Z"
@@ -89,6 +90,7 @@ describe("time entry mutations", () => {
       })
     )
     mocks.getSession.mockResolvedValue({
+      session: { id: ownerSessionId },
       user: { id: ownerId, email: ownerEmail }
     })
     mocks.getCurrentRole.mockResolvedValue("owner")
@@ -273,6 +275,12 @@ describe("time entry mutations", () => {
     expect(row?.source).toBe("timer")
     expect(auditRows[0]?.event).toBe("time_entry.timer_started")
     expect(auditRows[0]?.ipAddress).toBe("203.0.113.50")
+    expect(auditRows[0]).toMatchObject({
+      actorType: "user",
+      actorId: ownerId,
+      sessionId: ownerSessionId,
+      actorRoles: ["owner"]
+    })
     expect(mocks.emit).not.toHaveBeenCalled()
   })
 

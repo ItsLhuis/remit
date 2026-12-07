@@ -9,9 +9,10 @@ import { eq } from "drizzle-orm"
 import { t } from "@/lib/i18n/server"
 
 import { auth } from "@/lib/auth"
+import { toSessionAuditEntry } from "@/lib/auth/auditContext"
 import { getCurrentRole, type Role } from "@/lib/auth/session"
 
-import { writeAudit } from "@/lib/audit"
+import { writeAuditEntryBestEffort } from "@/lib/audit"
 
 import { emit } from "@/lib/events"
 
@@ -37,6 +38,7 @@ type TestStripeConnectionResult = { data: { stripeTestConnectionAt: string } } |
 
 type PaymentSettingsWriteContext = {
   userId: string
+  sessionId: string
   role: Role
   ipAddress: string | null
   userAgent: string | null
@@ -188,6 +190,7 @@ async function requirePaymentSettingsWrite(): Promise<PaymentSettingsWriteGate> 
   return {
     context: {
       userId: session.user.id,
+      sessionId: session.session.id,
       role,
       ipAddress: getIpAddress(requestHeaders),
       userAgent: requestHeaders.get("user-agent")
@@ -309,17 +312,12 @@ async function writePaymentSettingsAudit(
   settingsId: string,
   writePlan: PaymentSettingsWritePlan
 ): Promise<void> {
-  await writeAudit("settings.payment.updated", {
-    actorUserId: context.userId,
-    actorRole: context.role,
-    targetEntityType: "settings",
-    targetEntityId: settingsId,
+  await writeAuditEntryBestEffort("settings.payment.updated", {
+    ...toSessionAuditEntry(context, { type: "settings", id: settingsId }),
     metadata: {
       changedFields: writePlan.changedFields,
       secretFieldsChanged: writePlan.secretFieldsChanged
-    },
-    ipAddress: context.ipAddress,
-    userAgent: context.userAgent
+    }
   })
 }
 

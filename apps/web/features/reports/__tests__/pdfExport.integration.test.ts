@@ -42,6 +42,7 @@ vi.mock("@/lib/logger", () => ({
 }))
 
 const ownerId = "00000000-0000-4000-8000-0000000006a1"
+const ownerSessionId = "session-reports-owner"
 
 describe("requestReportPdf", () => {
   beforeEach(async () => {
@@ -52,7 +53,10 @@ describe("requestReportPdf", () => {
     mocks.headers.mockResolvedValue(
       new Headers({ "user-agent": "Vitest", "x-forwarded-for": "203.0.113.9" })
     )
-    mocks.getSession.mockResolvedValue({ user: { id: ownerId, name: "Ada Owner" } })
+    mocks.getSession.mockResolvedValue({
+      session: { id: ownerSessionId },
+      user: { id: ownerId, name: "Ada Owner" }
+    })
     mocks.getCurrentRole.mockResolvedValue("owner")
   })
 
@@ -87,7 +91,10 @@ describe("requestReportPdf", () => {
     expect(entry).toEqual(
       expect.objectContaining({
         event: "report.pdf_export.requested",
-        actorUserId: ownerId,
+        actorType: "user",
+        actorId: ownerId,
+        sessionId: ownerSessionId,
+        actorRoles: ["owner"],
         targetEntityType: "report_export",
         ipAddress: "203.0.113.9"
       })
@@ -165,7 +172,10 @@ describe("getReportPdfState", () => {
     await makeUser({ id: ownerId, email: "owner-report@example.com", name: "Ada Owner" })
 
     mocks.headers.mockResolvedValue(new Headers())
-    mocks.getSession.mockResolvedValue({ user: { id: ownerId, name: "Ada Owner" } })
+    mocks.getSession.mockResolvedValue({
+      session: { id: ownerSessionId },
+      user: { id: ownerId, name: "Ada Owner" }
+    })
     mocks.getCurrentRole.mockResolvedValue("accountant")
   })
 
