@@ -21,7 +21,7 @@ function buildWithMetadata(metadata: unknown) {
 }
 
 describe("principal columns", () => {
-  test("records a user actor with its session, roles and sign-in method, and keeps actor_user_id", () => {
+  test("records a user actor with its session, roles and sign-in method", () => {
     const row = buildFor({
       type: "user",
       userId: USER_ID,
@@ -37,8 +37,7 @@ describe("principal columns", () => {
       onBehalfOfId: null,
       sessionId: "session-row-id",
       authMethod: "password_totp",
-      actorRoles: ["owner"],
-      actorUserId: USER_ID
+      actorRoles: ["owner"]
     })
   })
 
@@ -57,8 +56,7 @@ describe("principal columns", () => {
       onBehalfOfId: USER_ID,
       sessionId: null,
       authMethod: "api_token",
-      actorRoles: ["accountant"],
-      actorUserId: null
+      actorRoles: ["accountant"]
     })
   })
 
@@ -81,8 +79,7 @@ describe("principal columns", () => {
       actorId: "data_export.assemble",
       onBehalfOfType: "user",
       onBehalfOfId: OTHER_USER_ID,
-      authMethod: "none",
-      actorUserId: null
+      authMethod: "none"
     })
     expect(scheduled).toMatchObject({
       actorType: "system",
@@ -103,8 +100,7 @@ describe("principal columns", () => {
       onBehalfOfId: null,
       sessionId: null,
       authMethod: "link_otp",
-      actorRoles: null,
-      actorUserId: null
+      actorRoles: null
     })
   })
 
@@ -116,8 +112,7 @@ describe("principal columns", () => {
       actorId: "remit:restore",
       onBehalfOfType: null,
       onBehalfOfId: null,
-      authMethod: "host_shell",
-      actorUserId: null
+      authMethod: "host_shell"
     })
   })
 
@@ -131,8 +126,7 @@ describe("principal columns", () => {
       onBehalfOfId: null,
       sessionId: null,
       authMethod: null,
-      actorRoles: null,
-      actorUserId: null
+      actorRoles: null
     })
   })
 

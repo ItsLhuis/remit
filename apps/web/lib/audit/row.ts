@@ -32,7 +32,6 @@ export type AuditRow = Required<
     | "sessionId"
     | "authMethod"
     | "actorRoles"
-    | "actorUserId"
     | "targetEntityType"
     | "targetEntityId"
     | "ipAddress"
@@ -49,7 +48,6 @@ type PrincipalColumns = Pick<
   | "sessionId"
   | "authMethod"
   | "actorRoles"
-  | "actorUserId"
 >
 
 const NO_PRINCIPAL_DETAIL = {
@@ -57,8 +55,7 @@ const NO_PRINCIPAL_DETAIL = {
   onBehalfOfId: null,
   sessionId: null,
   authMethod: null,
-  actorRoles: null,
-  actorUserId: null
+  actorRoles: null
 } as const
 
 // Pure, so a command that holds only a postgres.js client can import it without opening the
@@ -82,8 +79,6 @@ export function buildAuditRow<TEvent extends AuditEventName>(
   }
 }
 
-// `actor_user_id` is still filled for a `user` actor, and for no other, because readers that have
-// not moved to `actor_type` and `actor_id` yet find the acting user there.
 function toPrincipalColumns(actor: AuditActor): PrincipalColumns {
   switch (actor.type) {
     case "user":
@@ -93,8 +88,7 @@ function toPrincipalColumns(actor: AuditActor): PrincipalColumns {
         actorId: actor.userId,
         sessionId: actor.sessionId,
         authMethod: actor.authMethod,
-        actorRoles: toRoles(actor.roles),
-        actorUserId: actor.userId
+        actorRoles: toRoles(actor.roles)
       }
     case "api_token":
       return {
@@ -134,9 +128,10 @@ function toPrincipalColumns(actor: AuditActor): PrincipalColumns {
   }
 }
 
-// The checks `audit_logs` itself will make once its constraints exist, made here first so a writer
-// that reaches past the types (a script, a cast, an empty id) is refused before the insert: only an
-// anonymous actor has no id, and an on-behalf-of principal is named whole or not at all.
+// The checks `audit_logs` makes itself (`chk_audit_logs_*` in `database/schema/auditLogs.ts`), made
+// here first so a writer that reaches past the types (a script, a cast) is refused before the
+// insert: only an anonymous actor has no id, and an on-behalf-of principal is named whole or not at
+// all. An empty id is refused here only; the table has no check for it.
 function assertPrincipal(principal: PrincipalColumns): void {
   if ((principal.actorType === "anonymous") !== (principal.actorId === null)) {
     throw new Error("Audit actor id must be null exactly when the actor is anonymous")

@@ -290,7 +290,6 @@ describe("public invoice checkout", () => {
       actorType: "public_link",
       actorId: invoice.id,
       authMethod: "link",
-      actorUserId: null,
       targetEntityType: "invoice",
       targetEntityId: invoice.id
     })

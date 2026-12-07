@@ -242,13 +242,14 @@ lower than the same kind of notes about a client.
 A column a person types outside a closed set is free text, so a name or a category a person chooses
 is free text: `projects.name`, `recurring_invoices.name`, `templates.name`, `api_tokens.name`,
 `tax_rates.name`, `expenses.category`, `leads.source`, `client_contacts.role`, `line_items.unit` and
-`uploads.filename`, beside the notes, reasons, titles and descriptions. `audit_logs.metadata` and
-`activity_logs.message_args` are free text because some events copy typed text into them. A person's
-or a business's own identity fields, and the business's own bank name
-(`settings.payment_bank_name`), are not: they are `personal` or `sensitive` already. A value with a
-technical format is not free text either: the document number prefixes, the SMTP, S3 backup and
-Stripe publishable-key settings, and `webhook_endpoints.url`. Rejected: flagging only long-form text
-such as notes, under which a project named after a person escapes the flag.
+`uploads.filename`, beside the notes, reasons, titles and descriptions. `activity_logs.message_args`
+is free text because some entries copy typed text into it, and `audit_logs.metadata` is not, because
+its catalog holds ids, counts, flags and closed values (`openspec/specs/audit-trail/spec.md`; the
+token name is GAP-129). A person's or a business's own identity fields, and the business's own bank
+name (`settings.payment_bank_name`), are not: they are `personal` or `sensitive` already. A value
+with a technical format is not free text either: the document number prefixes, the SMTP, S3 backup
+and Stripe publishable-key settings, and `webhook_endpoints.url`. Rejected: flagging only long-form
+text such as notes, under which a project named after a person escapes the flag.
 
 ## Known limits
 
@@ -272,4 +273,3 @@ such as notes, under which a project named after a person escapes the flag.
 - GAP-98: Sensitivity does not imply encryption: the test requires every encrypted column to be
   `sensitive` or `secret`, not the reverse; `settings.paymentBankName` and
   `settings.paymentInstructions` are `sensitive` and stored in plaintext.
-- GAP-88: Audit metadata carries emails, names, file names and free text, against C12-3.

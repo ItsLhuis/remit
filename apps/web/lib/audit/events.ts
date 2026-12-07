@@ -395,6 +395,10 @@ export type AuditEventMap = AuditEventCatalog<{
     tables: readonly { table: string; rowsScanned: number; encryptedValuesRotated: number }[]
   }
   "instance.key_rotation.aborted": KeyRotationOperation & Failure
+
+  // Written once, by migration `0015_reshape_audit_logs.sql` and never by a writer here: the rows it
+  // copied and the metadata keys it removed from them.
+  "audit.log.reshaped": { copiedRows: number; removedKeys: readonly string[] }
 }>
 
 export type AuditEventName = keyof AuditEventMap

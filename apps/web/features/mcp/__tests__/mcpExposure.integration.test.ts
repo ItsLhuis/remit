@@ -159,7 +159,6 @@ describe("MCP audit trail", () => {
       onBehalfOfId: user.id,
       authMethod: "api_token",
       actorRoles: ["owner"],
-      actorUserId: null,
       metadata: {
         tool: "list_clients",
         arguments: { searched: true, page: 1, perPage: 25 },

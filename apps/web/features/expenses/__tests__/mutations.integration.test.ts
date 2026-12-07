@@ -236,7 +236,7 @@ describe("expense mutations", () => {
       .from(auditLogs)
       .where(eq(auditLogs.event, "expense.created"))
 
-    expect(entry?.actorUserId).toBe(ownerId)
+    expect(entry?.actorId).toBe(ownerId)
     expect(entry?.targetEntityType).toBe("expense")
     expect(entry?.ipAddress).toBe("203.0.113.50")
     expect(entry?.userAgent).toBe("Vitest")

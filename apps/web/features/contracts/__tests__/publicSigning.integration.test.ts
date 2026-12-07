@@ -219,7 +219,6 @@ describe("signPublicContract", () => {
         actorType: "public_link",
         actorId: contract.id,
         authMethod: "link",
-        actorUserId: null,
         targetEntityType: "contract",
         metadata: expect.objectContaining({ signatureId: signature?.id }),
         ipAddress: "203.0.113.7",

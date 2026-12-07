@@ -199,7 +199,7 @@ describe("sendDocumentEmail", () => {
     // No audit entry, so a retry is free to try again rather than being deduplicated away by a send
     // that never happened.
     const audits = await database
-      .select({ id: auditLogs.id })
+      .select({ seq: auditLogs.seq })
       .from(auditLogs)
       .where(eq(auditLogs.targetEntityId, DOCUMENT_ID))
 

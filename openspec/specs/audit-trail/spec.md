@@ -24,8 +24,8 @@ SHALL be named by the row that holds its token, never by the token; a host comma
 #### Scenario: A signed-in user acts
 
 - WHEN a `user` actor writes an entry
-- THEN the entry carries `actor_type` `user`, the user id as `actor_id` and in `actor_user_id`, the
-  session row id, the role keys and the sign-in method, and no on-behalf-of principal
+- THEN the entry carries `actor_type` `user`, the user id as `actor_id`, the session row id, the
+  role keys and the sign-in method, and no on-behalf-of principal
 
 #### Scenario: An API token acts
 
@@ -40,168 +40,6 @@ SHALL be named by the row that holds its token, never by the token; a host comma
 
 Enforced by: `apps/web/lib/audit/__tests__/buildAuditRow.test.ts`
 `apps/web/lib/audit/__tests__/writeAuditEntry.integration.test.ts`
-
-### Requirement: A rate-limit trip names the caller it refused
-
-The system SHALL write `auth.rate_limit.tripped` once per limit window, through the best-effort
-writer, as an `anonymous` actor, except where the refusing limit is keyed on an API token that has
-already authenticated, which SHALL be the `api_token` actor acting for its creator. The entry SHALL
-carry the route or path and the number of refusals the previous window suppressed, and never the
-token.
-
-#### Scenario: A flood from one address
-
-- WHEN one address is refused many times inside one window
-- THEN one entry is written as `anonymous`, and the next window's entry counts the refusals the
-  first one suppressed
-
-#### Scenario: A token exceeds its own limit
-
-- WHEN an authenticated token is refused by the per-token limit
-- THEN the entry names the token as an `api_token` actor on behalf of the user who created it
-
-<!-- prettier-ignore -->
-Enforced by: `apps/web/lib/audit/__tests__/rateLimitTrip.integration.test.ts` `apps/web/features/mcp/__tests__/mcpServer.integration.test.ts` `apps/web/features/api/__tests__/routes.integration.test.ts`
-
-### Requirement: A public link is named by the document that holds it
-
-The system SHALL write the entries of the public token routes as a `public_link` actor whose id is
-the invoice, proposal or contract that holds the token, with `link_otp` once a one-time code has
-been verified and `link` otherwise, and SHALL record neither the token nor an email. A proposal
-response and a contract signature SHALL write their entry in the transaction that records them, and
-the address a proposal's spent code was mailed to SHALL be kept on the proposal, not in the entry.
-
-#### Scenario: A client accepts a proposal with a code
-
-- WHEN a client verifies a code and accepts or declines a proposal
-- THEN the entry names the proposal as a `public_link` actor with `link_otp` and the spent code's
-  id, carries no email, and the proposal holds the address the code was mailed to
-
-#### Scenario: A client asks for a code
-
-- WHEN a code is requested, for an address on record or not
-- THEN the entry names the proposal as a `public_link` actor with `link`, and carries neither
-  address
-
-#### Scenario: A client signs a contract
-
-- WHEN a client signs a contract through its link
-- THEN the entry names the contract as a `public_link` actor with `link` and the signature id, and
-  the signer's name and email stay on the signature
-
-#### Scenario: A client starts a card payment
-
-- WHEN a client starts a checkout from an invoice link
-- THEN the entry names the invoice as a `public_link` actor with `link`
-
-#### Scenario: The entry of a response cannot be written
-
-- WHEN the entry of a proposal response or a contract signature fails to insert
-- THEN the response or the signature is not recorded either, and the client is told it failed
-
-<!-- prettier-ignore -->
-Enforced by: `apps/web/features/proposals/__tests__/publicResponseAudit.integration.test.ts` `apps/web/features/proposals/__tests__/publicResponse.integration.test.ts` `apps/web/features/contracts/__tests__/publicSigning.integration.test.ts` `apps/web/features/payments/__tests__/stripeCheckout.integration.test.ts`
-
-### Requirement: An assistant's tool call names the token that made it
-
-The system SHALL write `mcp.tool.called` as the `api_token` actor acting for the user who created
-the token, with no token id in the metadata, and the MCP settings page SHALL list each call under
-the token named by its actor, or, for an entry written before the token was its actor, under the
-token its metadata names.
-
-#### Scenario: An assistant calls a tool
-
-- WHEN an assistant calls a tool with a token
-- THEN the entry names the token as the actor, its creator as the on-behalf-of user and the
-  creator's role, and the owner sees the call under that token's name and prefix
-
-#### Scenario: A call recorded before the token was the actor
-
-- WHEN an entry names its token only in `metadata.apiTokenId`
-- THEN the owner still sees the call under that token
-
-<!-- prettier-ignore -->
-Enforced by: `apps/web/features/mcp/__tests__/mcpExposure.integration.test.ts` `apps/web/features/settings/mcp/__tests__/queries.integration.test.ts`
-
-### Requirement: A team invitation is named by the digest of its id
-
-The system SHALL write `team.member.invited` and `team.invitation.canceled` as the signed-in owner,
-targeting `team_invitation` with the lowercase hex SHA-256 of the invitation id, and SHALL record
-neither the invitation id, which is the bearer credential of its link, nor the invited email.
-
-#### Scenario: The owner invites someone
-
-- WHEN the owner invites an address and later cancels the invitation
-- THEN both entries carry the same digest as their target, the owner as a `user` actor with the
-  session row id, and neither the invitation id nor the address
-
-<!-- prettier-ignore -->
-Enforced by: `apps/web/features/team/__tests__/mutations.integration.test.ts` `apps/web/features/team/services/__tests__/invitationAuditId.test.ts`
-
-### Requirement: A signed-in action names the user and the session it ran under
-
-The system SHALL write the entries of every signed-in action, and of the data export and report PDF
-downloads, as a `user` actor with the session's row id and the role the action was allowed under.
-Where the action's write already runs in a transaction, the entry SHALL be written in that
-transaction; elsewhere it SHALL be written best-effort after the write. `contract.terminated` SHALL
-NOT carry the termination reason, an attachment entry SHALL name the file by its id, MIME type and
-size and never by its name, and an expense export SHALL record only whether a search was made.
-
-#### Scenario: The owner creates and sends an invoice
-
-- WHEN the owner creates an invoice and sends it
-- THEN both entries name the owner as a `user` actor with the session row id and the role `owner`
-
-#### Scenario: The entry of a transactional write cannot be written
-
-- WHEN the entry of an invoice, credit note, proposal or contract create, a recorded payment, an
-  attachment, a new client contact or a client erasure fails to insert
-- THEN that write is not stored either, no number is claimed, and the action returns an error
-
-#### Scenario: The owner marks an invoice paid
-
-- WHEN the owner marks an invoice paid and the `invoice.paid` entry fails to insert
-- THEN the payment that settles it is not booked either
-
-#### Scenario: The owner terminates a contract
-
-- WHEN the owner terminates a contract with a reason
-- THEN the entry carries the previous status and the termination time, and not the reason
-
-#### Scenario: The owner attaches and removes a file
-
-- WHEN the owner attaches a file to a client and later removes another
-- THEN both entries carry the MIME type and the size, and neither carries the file name
-
-#### Scenario: Searched expenses are exported
-
-- WHEN expenses are exported with a search term
-- THEN the entry records `searched: true` in its filters and not the term
-
-<!-- prettier-ignore -->
-Enforced by: `apps/web/features/invoices/__tests__/mutations.integration.test.ts` `apps/web/features/creditNotes/__tests__/mutations.integration.test.ts` `apps/web/features/proposals/__tests__/mutations.integration.test.ts` `apps/web/features/contracts/__tests__/mutations.integration.test.ts` `apps/web/features/payments/__tests__/mutations.integration.test.ts` `apps/web/features/recurringInvoices/__tests__/mutations.integration.test.ts` `apps/web/features/leads/__tests__/mutations.integration.test.ts` `apps/web/features/clients/__tests__/mutations.integration.test.ts` `apps/web/features/clients/__tests__/contactMutations.integration.test.ts` `apps/web/features/clients/__tests__/forget.integration.test.ts` `apps/web/features/projects/__tests__/mutations.integration.test.ts` `apps/web/features/tasks/__tests__/mutations.integration.test.ts` `apps/web/features/timeTracking/__tests__/mutations.integration.test.ts` `apps/web/features/expenses/__tests__/mutations.integration.test.ts` `apps/web/features/attachments/__tests__/mutations.integration.test.ts` `apps/web/features/templates/__tests__/mutations.integration.test.ts` `apps/web/features/activityLog/__tests__/mutations.integration.test.ts` `apps/web/features/trash/__tests__/purge.integration.test.ts` `apps/web/features/dataExport/__tests__/mutations.integration.test.ts` `apps/web/features/reports/__tests__/mutations.integration.test.ts` `apps/web/features/reports/__tests__/pdfExport.integration.test.ts` `apps/web/app/api/exports/[id]/__tests__/route.integration.test.ts` `apps/web/app/api/report-exports/[id]/__tests__/route.integration.test.ts` `apps/web/features/settings/api/__tests__/mutations.integration.test.ts` `apps/web/features/settings/backup/__tests__/mutations.integration.test.ts` `apps/web/features/settings/email/__tests__/mutations.integration.test.ts` `apps/web/features/settings/invoicing/__tests__/mutations.integration.test.ts` `apps/web/features/settings/mcp/__tests__/mutations.integration.test.ts` `apps/web/features/settings/payment/__tests__/mutations.integration.test.ts` `apps/web/features/settings/tax-rates/__tests__/mutations.integration.test.ts` `apps/web/features/settings/webhooks/__tests__/mutations.integration.test.ts`
-
-### Requirement: A job, the Stripe webhook and a host command are named as themselves
-
-The system SHALL write a worker job's entries as a `system` actor named by its `JobMap` name, on
-behalf of the user its own row names as requester; a verified Stripe event's as the `system` actor
-`stripe.webhook` with `provider_signature`, and one whose signature fails as `anonymous`; and a
-`remit:*` command's as its `host_cli` actor with `host_shell`. The retention purge, export expiry,
-reset, seed, host password reset and each table of a key rotation SHALL write their entry in their
-own transaction, and the host password reset SHALL name the user only as its target.
-
-#### Scenario: A requested export finishes
-
-- WHEN the export job completes or fails
-- THEN the entry names `data_export.assemble` acting for the user who requested the export
-
-#### Scenario: A scheduled backup and an operator's
-
-- WHEN the schedule takes an archive and an operator runs `remit:backup`
-- THEN the first entry names the job `backup.run.sweep` and the second the command `remit:backup`
-
-<!-- prettier-ignore -->
-Enforced by: `apps/web/features/dataExport/__tests__/export.integration.test.ts` `apps/web/features/dataExport/__tests__/expiry.integration.test.ts` `apps/web/features/backups/__tests__/scheduledBackup.integration.test.ts` `apps/web/scripts/core/backup/__tests__/backup.integration.test.ts` `apps/web/features/payments/__tests__/stripeWebhook.integration.test.ts` `apps/web/features/invoices/__tests__/pdfRenderJob.integration.test.ts` `apps/web/features/invoices/__tests__/lateFees.integration.test.ts` `apps/web/features/email/__tests__/documentEmail.integration.test.ts` `apps/web/features/recurringInvoices/__tests__/generation.integration.test.ts` `apps/web/features/reports/__tests__/pdfRenderJob.integration.test.ts` `apps/web/features/webhooks/__tests__/delivery.integration.test.ts` `apps/web/features/trash/__tests__/purge.integration.test.ts` `apps/web/scripts/core/restore/__tests__/restore.integration.test.ts` `apps/web/scripts/core/resetData/__tests__/resetData.integration.test.ts` `apps/web/scripts/core/seedDemo/__tests__/seedDemo.integration.test.ts` `apps/web/scripts/core/keyRotation/__tests__/rotateEncryptionKey.integration.test.ts`
 
 ### Requirement: Audit metadata carries ids and closed values only
 
@@ -244,6 +82,67 @@ SHALL instead log the failure and count it on `remit_audit_write_failures_total`
 <!-- prettier-ignore -->
 Enforced by: `apps/web/lib/audit/__tests__/writeAuditEntry.integration.test.ts` `apps/web/lib/audit/__tests__/writeAuditEntry.test.ts` `apps/web/lib/metrics/__tests__/handleMetricsRequest.test.ts`
 
+### Requirement: The audit log is ordered and cannot be rewritten
+
+The system SHALL number every entry with an increasing `seq`, SHALL stamp each entry's `tx_id` and
+`created_at` itself whatever the writer supplied, and SHALL refuse UPDATE, DELETE and TRUNCATE on
+`audit_logs`. An entry SHALL name its actor, on-behalf-of principal and target by id only, with no
+foreign key, so the row outlives what it names.
+
+#### Scenario: A writer supplies its own transaction id and time
+
+- WHEN an insert into `audit_logs` carries a `tx_id` and a `created_at`
+- THEN the row holds the inserting transaction's id and its start time instead
+
+#### Scenario: A statement tries to rewrite the log
+
+- WHEN an UPDATE, a DELETE or a TRUNCATE reaches `audit_logs`
+- THEN the statement fails and every entry is unchanged
+
+#### Scenario: A user an entry names is deleted
+
+- WHEN a user that entries name as their actor is deleted
+- THEN the deletion succeeds and the entries keep the user's id
+
+<!-- prettier-ignore -->
+Enforced by: `apps/web/lib/audit/__tests__/contractMigration.integration.test.ts` `apps/web/lib/audit/__tests__/auditLogsInsertOnly.integration.test.ts`
+
+### Requirement: Only the audit writer inserts audit rows
+
+The system SHALL insert into `audit_logs` only through `apps/web/lib/audit`, so every row passes the
+same principal and metadata checks.
+
+#### Scenario: Another file inserts an audit row
+
+- WHEN a source file outside `apps/web/lib/audit` inserts into `audit_logs`, through Drizzle or raw
+  SQL
+- THEN the single-writer test fails and names the file
+
+Enforced by: `apps/web/lib/audit/__tests__/singleWriter.test.ts`
+
+### Requirement: Entries written before the principal shape are mapped once
+
+The system SHALL have copied every entry written before the principal shape into it in the history
+order of their time and id, under the migration's own transaction id, naming as its actor the user
+it recorded, the host command or the scheduled backup its user agent names, `anonymous` for a
+sign-in event with no actor, the document of a public link's entry, or else the `system` actor
+`legacy`. The copy SHALL remove the metadata keys that named a person or carried typed text, and
+SHALL be recorded as one `audit.log.reshaped` entry with the number of rows copied and the keys
+removed.
+
+#### Scenario: An instance upgrades with a history of entries
+
+- WHEN the migration runs over entries written by the earlier writers
+- THEN each keeps its time, takes a `seq` in history order and its mapped actor, and carries no
+  email, name, file name, termination reason or expense search term
+
+#### Scenario: The rewrite is on the record
+
+- WHEN the migration has copied the entries
+- THEN one `audit.log.reshaped` entry follows them, written by the migration as a `system` actor
+
+Enforced by: `apps/web/lib/audit/__tests__/contractMigration.integration.test.ts`
+
 ## How it works
 
 `buildAuditRow` (`apps/web/lib/audit/row.ts`) builds every row: it maps the actor union
@@ -256,24 +155,18 @@ given; `writeAuditEntryBestEffort` logs a failure and increments a Redis counter
 `writeRateLimitTripAudit` (`apps/web/lib/audit/index.ts`) windows rate-limit trips with
 `countRateLimitTrip` (`apps/web/lib/rateLimit/tripCounter.ts`).
 
-The public writers live in `apps/web/features/proposals/publicResponse.ts`,
-`apps/web/features/contracts/publicSigning.ts` and `apps/web/features/payments/stripeCheckout.ts`.
-`runMcpTool` (`apps/web/features/mcp/runTool.ts`) writes the tool calls that
-`getMcpSettingsPageData` (`apps/web/features/settings/mcp/queries.ts`) lists, and
-`toInvitationAuditId` (`apps/web/features/team/services/invitationAuditId.ts`) names an invitation.
+The `remit:*` commands load the database only after their environment, so they build rows with
+`buildAuditRow` rather than import the writer: `writeOperationalAudit`
+(`apps/web/scripts/core/audit/operationalAudit.ts`) inserts them through `insertAuditRowWithDrizzle`
+(`apps/web/lib/audit/drizzleInsert.ts`), which takes the executor and table as arguments, and key
+rotation, holding only a postgres.js client, through `insertAuditRowWithPostgres`
+(`apps/web/lib/audit/postgresInsert.ts`). Who each writing path names as its actor is
+`openspec/specs/audit-actors/spec.md`.
 
-Signed-in writers build their entry from their role gate's context (`mutationContext.ts` in the
-document features) through `toSessionAuditEntry` (`apps/web/lib/auth/auditContext.ts`). The
-`AppliedPaymentAudit` callback (`apps/web/features/payments/paymentWrites.ts`) and the
-`ForgottenClientAudit` callback (`apps/web/features/clients/forget.ts`) run inside the transaction
-that books a payment or erases a client, so `invoice.paid` and `client.forgotten` commit with it.
-
-Jobs name themselves with `jobAuditActor` (`apps/web/lib/audit/actor.ts`). The `remit:*` commands
-load the database only after their environment, so they build rows with `buildAuditRow` rather than
-import the writer: `writeOperationalAudit` (`apps/web/scripts/core/audit/operationalAudit.ts`)
-inserts them through `insertAuditRowWithDrizzle` (`apps/web/lib/audit/drizzleInsert.ts`), which
-takes the executor and table as arguments, and key rotation, holding only a postgres.js client,
-through `insertAuditRowWithPostgres` (`apps/web/lib/audit/postgresInsert.ts`).
+`apps/web/database/schema/auditLogs.ts` declares the table, its indexes and the two principal
+checks. `apps/web/drizzle/migrations/0015_reshape_audit_logs.sql` rebuilt it from the earlier shape
+and holds the UPDATE, DELETE and TRUNCATE guards (on `insert_only_guard()` from
+`0001_insert_only_guards.sql`) and the `audit_logs_stamp_insert` trigger.
 
 ## Decisions
 
@@ -291,9 +184,21 @@ A best-effort write sits on the sign-in path, and the job queue's client waits o
 The rate limiter's client gives up within half a second, so a sign-in never hangs on the count.
 Rejected: a counter in process memory, which the scrape cannot see for a failure in the worker.
 
+### D3: The table was rebuilt by copy and swap, never by lifting its guards
+
+The earlier rows needed a `seq`, a principal and scrubbed metadata, which in place is an UPDATE the
+guard refuses. The migration copies every row into a table made `LIKE` the old one, drops the old
+one (DDL fires no row or TRUNCATE trigger), renames the copy and its indexes, key and sequence to
+the old names, and only then adds the guards and the stamping trigger, so the copies keep their
+times. It ran before any row was sealed, the one point where rows could still change. Drizzle-kit
+keeps the previous snapshot for a hand-written migration, so the generated migrations after it drop
+the old columns, and only then make `seq` the key: in a single migration drizzle-kit adds the new
+key before dropping the old one, which Postgres refuses. Rejected: `DISABLE TRIGGER` or
+`session_replication_role`, which switch off the guarantee the table exists for; dropping and
+recreating it under the same name in one generated migration, which drizzle-kit can only do through
+an interactive rename prompt.
+
 ## Known limits
 
-- GAP-9: the table has no constraint behind the principal checks yet, and `actor_user_id` still
-  holds a foreign key with `ON DELETE SET NULL` on an insert-only table.
-- GAP-88: rows written before the writers moved still carry emails, names, file names and typed text
-  in their metadata, and no principal.
+- GAP-129: `api_token.created` and `api_token.revoked` still record the token's name, which its
+  creator typed.

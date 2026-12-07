@@ -2,7 +2,6 @@ import { relations } from "drizzle-orm"
 
 import { activityLogs } from "./activityLogs"
 import { attachments } from "./attachments"
-import { auditLogs } from "./auditLogs"
 import { users } from "./auth"
 import { clientContacts } from "./clientContacts"
 import { clients } from "./clients"
@@ -45,13 +44,6 @@ export const attachmentsRelations = relations(attachments, ({ one }) => ({
   }),
   uploadedByUser: one(users, {
     fields: [attachments.uploadedByUserId],
-    references: [users.id]
-  })
-}))
-
-export const auditLogsRelations = relations(auditLogs, ({ one }) => ({
-  actorUser: one(users, {
-    fields: [auditLogs.actorUserId],
     references: [users.id]
   })
 }))

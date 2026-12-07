@@ -91,7 +91,7 @@ async function readInvoice(invoiceId: string) {
 
 async function countLateFeeAudits(invoiceId: string): Promise<number> {
   const rows = await database
-    .select({ id: auditLogs.id })
+    .select({ seq: auditLogs.seq })
     .from(auditLogs)
     .where(
       and(eq(auditLogs.event, "invoice.late_fee.applied"), eq(auditLogs.targetEntityId, invoiceId))

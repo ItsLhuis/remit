@@ -156,8 +156,8 @@ export async function proxy(request: NextRequest) {
 
   // A session with no membership has no role, so `getCurrentRole` resolves to null and every page
   // and mutation already refuses it. What survives that is the shell: the user reaches the dashboard
-  // chrome and an empty application. Removing a member deletes the membership and deliberately keeps
-  // the `users` row — `audit_logs.actor_user_id` still references it — so their password goes on
+  // chrome and an empty application. Removing a member deletes the membership and keeps the `users`
+  // row — Better Auth's `removeMember` deletes the membership only — so their password goes on
   // authenticating, and this is what turns that surviving login into a clean refusal.
   //
   // Placed after the setup gate on purpose: the first owner has no membership until

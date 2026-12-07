@@ -116,7 +116,6 @@ test("audits the acceptance as the proposal's link after a verified code, with n
     actorType: "public_link",
     actorId: proposal.id,
     authMethod: "link_otp",
-    actorUserId: null,
     targetEntityType: "proposal",
     metadata: { action: "accept", otpId: otp.id },
     ipAddress: "203.0.113.7",

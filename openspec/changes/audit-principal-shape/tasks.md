@@ -138,7 +138,7 @@ passes `pnpm lint` and `pnpm typecheck`. Each task that changes behaviour adds i
     `git grep -nE "insert\((schema\.)?auditLogs\)|INSERT INTO audit_logs|writeAudit\(" -- apps/web ':!apps/web/lib/audit' ':!**/__tests__/**'`
     printing nothing (task 9 moves the test fixtures)
 
-- [ ] 9. Contract `audit_logs`: copy and swap, then drop the legacy columns (closes GAP-9, GAP-88)
+- [x] 9. Contract `audit_logs`: copy and swap, then drop the legacy columns (closes GAP-9, GAP-88)
   - Do:
     - `drizzle-kit generate --custom` for the copy and swap (design "Expand, convert, contract",
       A41). Its header states why it is hand-written. It must not use `DISABLE TRIGGER` or

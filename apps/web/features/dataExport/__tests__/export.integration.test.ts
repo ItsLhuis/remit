@@ -267,7 +267,6 @@ describe("instance export", () => {
         onBehalfOfType: "user",
         onBehalfOfId: ownerId,
         authMethod: "none",
-        actorUserId: null,
         targetEntityType: "data_export",
         targetEntityId: row.id,
         ipAddress: null,

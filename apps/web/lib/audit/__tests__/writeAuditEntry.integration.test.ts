@@ -20,7 +20,6 @@ async function readEntries() {
       sessionId: auditLogs.sessionId,
       authMethod: auditLogs.authMethod,
       actorRoles: auditLogs.actorRoles,
-      actorUserId: auditLogs.actorUserId,
       targetEntityType: auditLogs.targetEntityType,
       targetEntityId: auditLogs.targetEntityId,
       metadata: auditLogs.metadata
@@ -68,7 +67,6 @@ test("commits an entry with the transaction it was written in, with its principa
       sessionId: "session-row-id",
       authMethod: null,
       actorRoles: ["owner"],
-      actorUserId: user.id,
       targetEntityType: "client",
       targetEntityId: "client-row-id",
       metadata: { previousState: "live" }
@@ -100,8 +98,7 @@ test("writes through the database itself when there is no transaction to join", 
       actorId: "data_export.assemble",
       onBehalfOfType: "user",
       onBehalfOfId: "requester-id",
-      authMethod: "none",
-      actorUserId: null
+      authMethod: "none"
     })
   ])
 })

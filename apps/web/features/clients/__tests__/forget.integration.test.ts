@@ -2,6 +2,8 @@ import { eq } from "drizzle-orm"
 
 import { beforeEach, describe, expect, test, vi } from "vitest"
 
+import { writeAuditEntry } from "@/lib/audit"
+
 import {
   activityLogs,
   auditLogs,
@@ -205,7 +207,9 @@ describe("right to be forgotten", () => {
   test("keeps the audit trail and records the erasure without the client's name", async () => {
     const { forgetClient } = await import("../forgetMutations")
 
-    await database.insert(auditLogs).values({ event: "auth.login.succeeded" })
+    await writeAuditEntry(database, "auth.login.succeeded", {
+      actor: { type: "user", userId: ownerId, sessionId: null, roles: null, authMethod: "password" }
+    })
     const client = await makeClient({ name: "Acme Studio", email: "billing@example.com" })
 
     await forgetClient({ id: client.id, confirmation: "Acme Studio" })

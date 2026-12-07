@@ -13,7 +13,7 @@ import { type McpSettingsPageData, type McpToolCallItem } from "./types"
 export const MCP_TOOL_CALLS_SHOWN = 20
 
 type McpToolCallRow = {
-  id: string
+  seq: number
   createdAt: Date
   metadata: unknown
   tokenName: string | null
@@ -46,7 +46,7 @@ export async function getMcpSettingsPageData(): Promise<McpSettingsPageData> {
 async function listRecentMcpToolCalls(): Promise<McpToolCallRow[]> {
   return database
     .select({
-      id: auditLogs.id,
+      seq: auditLogs.seq,
       createdAt: auditLogs.createdAt,
       metadata: auditLogs.metadata,
       tokenName: apiTokens.name,
@@ -69,7 +69,7 @@ function toMcpToolCallItem(row: McpToolCallRow): McpToolCallItem[] {
 
   return [
     {
-      id: row.id,
+      id: String(row.seq),
       calledAt: row.createdAt,
       tool: metadata.data.tool,
       tokenName: row.tokenName,

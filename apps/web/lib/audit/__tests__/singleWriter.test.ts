@@ -1,0 +1,95 @@
+import { readdirSync, readFileSync } from "node:fs"
+import { join, relative } from "node:path"
+import { fileURLToPath } from "node:url"
+
+import { describe, expect, test } from "vitest"
+
+const repoRoot = fileURLToPath(new URL("../../../../../", import.meta.url))
+
+const SCANNED_ROOTS = ["apps/web", "apps/worker"]
+
+// `lib/audit` builds and inserts every row; the migrations are SQL, not source.
+const SKIPPED_PATHS = new Set(["apps/web/lib/audit", "apps/web/drizzle"])
+
+const SKIPPED_DIRECTORIES = new Set(["node_modules", ".next", "dist", "coverage", ".tmp"])
+
+// The one file allowed to insert into `audit_logs` outside `lib/audit`, and why. A hardcoded list
+// because it is the guard: anything added here is a second writer a reviewer has to accept.
+const ALLOWED_FILES = new Set([
+  // Inserts rows shaped as they were before `0013_boring_sabretooth.sql` into a scratch schema it
+  // always rolls back, to replay that migration over them.
+  "apps/web/database/__tests__/auditLogsExpand.integration.test.ts"
+])
+
+const SOURCE_FILE = /\.(?:[cm]?[jt]s|tsx|jsx)$/
+
+const INSERT_PATTERNS = [
+  // Drizzle, however the table is reached: `insert(auditLogs)`, `tx.insert(schema.auditLogs)`.
+  /\binsert\(\s*[\w$.]*\bauditLogs\s*\)/,
+  // Raw SQL, quoted or schema-qualified or not.
+  /\binsert\s+into\s+(?:"?\w+"?\s*\.\s*)?"?audit_logs\b/i
+]
+
+function insertsIntoAuditLogs(source: string): boolean {
+  return INSERT_PATTERNS.some((pattern) => pattern.test(source))
+}
+
+function collectSourceFiles(directory: string, files: string[]): void {
+  for (const entry of readdirSync(directory, { withFileTypes: true })) {
+    const absolutePath = join(directory, entry.name)
+
+    if (entry.isDirectory()) {
+      if (SKIPPED_DIRECTORIES.has(entry.name) || SKIPPED_PATHS.has(toRepoPath(absolutePath))) {
+        continue
+      }
+
+      collectSourceFiles(absolutePath, files)
+      continue
+    }
+
+    if (SOURCE_FILE.test(entry.name)) files.push(absolutePath)
+  }
+}
+
+function toRepoPath(absolutePath: string): string {
+  return relative(repoRoot, absolutePath).split("\\").join("/")
+}
+
+describe("one audit writer", () => {
+  test("no file outside lib/audit inserts into audit_logs", () => {
+    const files: string[] = []
+
+    for (const root of SCANNED_ROOTS) collectSourceFiles(join(repoRoot, root), files)
+
+    const writers = files
+      .filter((file) => insertsIntoAuditLogs(readFileSync(file, "utf8")))
+      .map(toRepoPath)
+      .filter((path) => !ALLOWED_FILES.has(path))
+
+    expect(files.length).toBeGreaterThan(100)
+    expect(writers).toEqual([])
+  })
+
+  test("recognises an insert into audit_logs however it is spelt", () => {
+    const spellings = [
+      "await database.insert(auditLogs).values(row)",
+      "await tx.insert( schema.auditLogs ).values(row)",
+      "await client`INSERT INTO audit_logs (event) VALUES (${event})`",
+      'await client.unsafe(\'insert into "public"."audit_logs" (event) values ($1)\')',
+      "sql`INSERT INTO public.audit_logs (event) VALUES ('x')`"
+    ]
+
+    expect(spellings.filter((spelling) => !insertsIntoAuditLogs(spelling))).toEqual([])
+  })
+
+  test("leaves reads and other tables alone", () => {
+    const reads = [
+      "await database.select().from(auditLogs)",
+      "await database.insert(activityLogs).values(row)",
+      "SELECT metadata FROM audit_logs WHERE event = 'x'",
+      "INSERT INTO audit_logs_archive (event) VALUES ('x')"
+    ]
+
+    expect(reads.filter(insertsIntoAuditLogs)).toEqual([])
+  })
+})

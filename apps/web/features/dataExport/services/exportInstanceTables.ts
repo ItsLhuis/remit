@@ -131,7 +131,6 @@ export const EXPORT_INSTANCE_TABLES: readonly ExportTableManifest[] = [
     file: "data/audit-logs.json",
     scopes: INSTANCE_ONLY,
     columns: [
-      "id",
       "seq",
       "txId",
       "event",
@@ -142,8 +141,6 @@ export const EXPORT_INSTANCE_TABLES: readonly ExportTableManifest[] = [
       "sessionId",
       "authMethod",
       "actorRoles",
-      "actorUserId",
-      "actorRole",
       "entityId",
       "correlationId",
       "targetEntityType",

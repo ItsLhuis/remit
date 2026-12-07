@@ -7,7 +7,7 @@ import type postgres from "postgres"
 
 import { expect, test } from "vitest"
 
-import { writeAudit } from "@/lib/audit"
+import { writeAuditEntry } from "@/lib/audit"
 
 import { auditLogs } from "@/database/schema"
 
@@ -35,8 +35,6 @@ const NEW_COLUMNS = [
   "correlation_id"
 ]
 
-type ColumnRow = { column_name: string; data_type: string; udt_name: string; is_nullable: string }
-
 type MigratedRow = {
   event: string
   seq: string
@@ -52,24 +50,6 @@ class RollbackProbe extends Error {
     super("Rolled back the expand probe")
   }
 }
-
-test("adds the principal and ordering columns as nullable, with target_entity_id as text", async () => {
-  const columns = await client<ColumnRow[]>`
-    SELECT column_name, data_type, udt_name, is_nullable
-    FROM information_schema.columns
-    WHERE table_schema = 'public' AND table_name = 'audit_logs'
-  `
-  const byName = new Map(columns.map((column) => [column.column_name, column]))
-
-  expect(NEW_COLUMNS.map((name) => [name, byName.get(name)?.is_nullable])).toEqual(
-    NEW_COLUMNS.map((name) => [name, "YES"])
-  )
-  expect(byName.get("actor_type")?.udt_name).toBe("audit_actor_type")
-  expect(byName.get("actor_roles")?.udt_name).toBe("_text")
-  expect(byName.get("tx_id")?.udt_name).toBe("xid8")
-  expect(byName.get("seq")?.data_type).toBe("bigint")
-  expect(byName.get("target_entity_id")?.data_type).toBe("text")
-})
 
 test("keeps legacy rows and fills seq and tx_id for them when the expand migration applies", async () => {
   const statements = (await readFile(EXPAND_MIGRATION, "utf8"))
@@ -143,9 +123,13 @@ test("keeps legacy rows and fills seq and tx_id for them when the expand migrati
 })
 
 test("rejects the statement when an entry written after the expand is updated", async () => {
-  const event = `probe.${randomUUID()}`
+  const event = "invoice.public_link.revoked"
 
-  await writeAudit(event, { targetEntityType: "invoice", targetEntityId: randomUUID() })
+  await writeAuditEntry(database, event, {
+    actor: { type: "system", name: "probe", onBehalfOfUserId: null, authMethod: "none" },
+    target: { type: "invoice", id: randomUUID() },
+    metadata: { projectId: null, clientId: null }
+  })
 
   const [entry] = await database
     .select({ seq: auditLogs.seq, txId: auditLogs.txId })

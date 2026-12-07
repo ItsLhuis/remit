@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm"
 import {
   bigint,
+  check,
   customType,
   index,
   jsonb,
@@ -10,9 +11,6 @@ import {
   timestamp,
   uuid
 } from "drizzle-orm/pg-core"
-
-import { users } from "./auth"
-import { memberRole } from "./enums"
 
 // Every principal type the audit trail will ever name, including `contact`, `service`, `scim` and
 // `operator`, which no writer records yet: the rows are to be hash-chained, and adding an enum value
@@ -38,26 +36,25 @@ const transactionId = customType<{ data: string; driverData: string }>({
   }
 })
 
+// Insert-only, and every id is an id with no foreign key and no referential action, so a row
+// outlives everything it names. The UPDATE, DELETE and TRUNCATE guards, and the trigger that stamps
+// `tx_id` and `created_at` on every insert over whatever a writer passed, are hand-written in
+// migration `0015_reshape_audit_logs.sql`; the defaults below only keep both optional to a writer.
 export const auditLogs = pgTable(
   "audit_logs",
   {
-    id: uuid("id").defaultRandom().primaryKey(),
-    seq: bigint("seq", { mode: "number" }).generatedAlwaysAsIdentity(),
-    txId: transactionId("tx_id").default(sql`pg_current_xact_id()`),
+    seq: bigint("seq", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+    txId: transactionId("tx_id")
+      .notNull()
+      .default(sql`pg_current_xact_id()`),
     event: text("event").notNull(),
-    actorType: auditActorType("actor_type"),
+    actorType: auditActorType("actor_type").notNull(),
     actorId: text("actor_id"),
     onBehalfOfType: auditActorType("on_behalf_of_type"),
     onBehalfOfId: text("on_behalf_of_id"),
     sessionId: text("session_id"),
     authMethod: text("auth_method"),
     actorRoles: text("actor_roles").array(),
-    // Nullable and `set null` rather than cascading: the table is insert-only (`security.md` — no
-    // UPDATE or DELETE ever exists for it, and migration `0001_insert_only_guards.sql` backs that with
-    // UPDATE / DELETE / TRUNCATE triggers), so an entry has to outlive the actor it records, and pre-auth
-    // events such as a failed login have no actor to point at in the first place.
-    actorUserId: uuid("actor_user_id").references(() => users.id, { onDelete: "set null" }),
-    actorRole: memberRole("actor_role"),
     entityId: uuid("entity_id"),
     correlationId: text("correlation_id"),
     targetEntityType: text("target_entity_type"),
@@ -69,7 +66,16 @@ export const auditLogs = pgTable(
   },
   (table) => [
     index("audit_logs_event_created_at_idx").on(table.event, table.createdAt.desc()),
-    index("audit_logs_actor_idx").on(table.actorUserId),
-    index("audit_logs_target_idx").on(table.targetEntityType, table.targetEntityId)
+    index("audit_logs_actor_idx").on(table.actorType, table.actorId),
+    index("audit_logs_target_idx").on(table.targetEntityType, table.targetEntityId),
+    index("audit_logs_tx_id_idx").on(table.txId),
+    check(
+      "chk_audit_logs_actor_id_unless_anonymous",
+      sql`(${table.actorType} = 'anonymous') = (${table.actorId} IS NULL)`
+    ),
+    check(
+      "chk_audit_logs_on_behalf_of_pair",
+      sql`(${table.onBehalfOfType} IS NULL) = (${table.onBehalfOfId} IS NULL)`
+    )
   ]
 )

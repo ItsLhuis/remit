@@ -224,8 +224,7 @@ describe("generation", () => {
         event: "recurring_invoice.generated",
         actorType: "system",
         actorId: "recurring.invoice.generate",
-        onBehalfOfId: null,
-        actorUserId: null
+        onBehalfOfId: null
       })
     ])
   })

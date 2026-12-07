@@ -41,8 +41,8 @@ export type InvitationPreview = {
   sessionEmail: string | null
   isAlreadyMember: boolean
   // A removed member keeps their `users` row — Better Auth's `removeMember` deletes the membership
-  // only, and `audit_logs.actor_user_id` still points at it. Re-inviting that address therefore
-  // reaches somebody who already has credentials, for whom signing up would fail on the unique
-  // email. The form offers sign-in instead of registration when this is set.
+  // only. Re-inviting that address therefore reaches somebody who already has credentials, for whom
+  // signing up would fail on the unique email. The form offers sign-in instead of registration when
+  // this is set.
   hasAccount: boolean
 }

@@ -2,6 +2,8 @@ import { eq } from "drizzle-orm"
 
 import { beforeEach, describe, expect, test, vi } from "vitest"
 
+import { writeAuditEntry } from "@/lib/audit"
+
 import {
   auditLogs,
   clients,
@@ -164,7 +166,9 @@ describe("retention purge", () => {
   test("keeps every audit entry written before it and adds its own", async () => {
     const { runRetentionPurge } = await import("../purge")
 
-    await database.insert(auditLogs).values({ event: "auth.login.succeeded" })
+    await writeAuditEntry(database, "auth.login.succeeded", {
+      actor: { type: "user", userId: ownerId, sessionId: null, roles: null, authMethod: "password" }
+    })
     await makeClient({ deletedAt: OLD })
 
     await runRetentionPurge({ trashDays: 30, financialDays: 30 }, NOW)
