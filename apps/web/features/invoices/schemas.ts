@@ -271,9 +271,9 @@ export type AdjustInvoiceLateFeeValues = z.infer<typeof adjustInvoiceLateFeeSche
 
 // The shape `features/invoices/lateFees.ts` writes into `audit_logs.metadata`, read back by
 // `getInvoiceDetail` so the detail screen can state which terms a fee was charged under. It is a
-// JSONB column typed `unknown`, so it is parsed rather than cast. The percentage is decimal text
-// today and a JSON number in the entries written before it was; `audit_logs` is insert-only, so
-// both forms stay readable. An entry that matches neither yields no origin.
+// JSONB column typed `unknown`, so it is parsed rather than cast. A row holds the percentage as
+// decimal text (`describePolicy` in `lateFees.ts`) or as a JSON number; `audit_logs` is
+// insert-only, so both forms stay readable. An entry that matches neither yields no origin.
 export const lateFeeAuditMetadataSchema = z.object({
   daysLate: z.number().int().nonnegative(),
   policy: z.discriminatedUnion("kind", [

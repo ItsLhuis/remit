@@ -260,8 +260,7 @@ The public writers live in `apps/web/features/proposals/publicResponse.ts`,
 `apps/web/features/contracts/publicSigning.ts` and `apps/web/features/payments/stripeCheckout.ts`.
 `runMcpTool` (`apps/web/features/mcp/runTool.ts`) writes the tool calls that
 `getMcpSettingsPageData` (`apps/web/features/settings/mcp/queries.ts`) lists, and
-`toInvitationAuditId` (`apps/web/features/team/services/invitationAuditId.ts`) names a team
-invitation.
+`toInvitationAuditId` (`apps/web/features/team/services/invitationAuditId.ts`) names an invitation.
 
 Signed-in writers build their entry from their role gate's context (`mutationContext.ts` in the
 document features) through `toSessionAuditEntry` (`apps/web/lib/auth/auditContext.ts`). The
@@ -270,10 +269,11 @@ document features) through `toSessionAuditEntry` (`apps/web/lib/auth/auditContex
 that books a payment or erases a client, so `invoice.paid` and `client.forgotten` commit with it.
 
 Jobs name themselves with `jobAuditActor` (`apps/web/lib/audit/actor.ts`). The `remit:*` commands
-load the database only once their environment is loaded, so `writeOperationalAudit`
-(`apps/web/scripts/core/audit/operationalAudit.ts`) builds their rows with `buildAuditRow` instead
-of importing the writer, and key rotation, which holds only a postgres.js client, inserts the built
-row through `insertAuditRowWithPostgres` (`apps/web/lib/audit/postgresInsert.ts`).
+load the database only after their environment, so they build rows with `buildAuditRow` rather than
+import the writer: `writeOperationalAudit` (`apps/web/scripts/core/audit/operationalAudit.ts`)
+inserts them through `insertAuditRowWithDrizzle` (`apps/web/lib/audit/drizzleInsert.ts`), which
+takes the executor and table as arguments, and key rotation, holding only a postgres.js client,
+through `insertAuditRowWithPostgres` (`apps/web/lib/audit/postgresInsert.ts`).
 
 ## Decisions
 
