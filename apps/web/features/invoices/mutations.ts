@@ -372,12 +372,12 @@ export async function markInvoicePaid(input: unknown): Promise<MarkInvoicePaidRe
 
     if (!transition.allowed) throw new ExpectedInvoiceError(t("invoices.errors.invalidTransition"))
 
-    // The invoice row is not written here any more. `recordInvoiceSettlement` books the outstanding
-    // balance as a payment and moves `amount_paid_cents`, `status` and `paid_at` in the same
-    // transaction as that row, so this action cannot leave an aggregate that disagrees with the
-    // payments behind it. It stays silent on `invoice.paid` and reports the outcome instead, which
-    // is why the emission below is still this action's to make. Its entry is written by the
-    // callback, which runs in that same transaction.
+    // `recordInvoiceSettlement` writes the invoice row: it books the outstanding balance as a
+    // payment and moves `amount_paid_cents`, `status` and `paid_at` in the same transaction as that
+    // payment, so this action cannot leave an aggregate that disagrees with the payments behind it.
+    // It stays silent on `invoice.paid` and reports the outcome instead, which is why the emission
+    // below is this action's to make. The callback writes the `invoice.paid` entry in that same
+    // transaction.
     const settlement = await recordInvoiceSettlement(existing.id, context, (executor, payment) =>
       writeAuditEntry(executor, "invoice.paid", {
         ...toInvoiceAuditEntry(context, existing.id),

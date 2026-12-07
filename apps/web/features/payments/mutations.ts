@@ -249,9 +249,9 @@ export async function softDeletePayment(input: unknown): Promise<PaymentMutation
 // The bridge `markInvoicePaid` calls. The actor arrives already resolved by the invoice-side gate,
 // so this path does not re-gate: it is not reachable from the client, only from a server action that
 // has already proved the caller may record a payment. It stays quiet on `invoice.paid` and reports
-// `settled` instead, leaving the emission to the action the user actually invoked. Its own entry,
-// `invoice.paid`, is the caller's to write through `auditSettlement`, in the transaction that records
-// the payment.
+// `settled` instead, leaving the emission to the action the user actually invoked. It writes
+// `payment.recorded` itself; the caller writes `invoice.paid` through `auditSettlement`, in the
+// same transaction that records the payment.
 export async function recordInvoiceSettlement(
   invoiceId: string,
   actor: PaymentActor,
