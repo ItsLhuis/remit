@@ -82,7 +82,15 @@ test("re-encrypts registered columns and local backup archives", async () => {
     header,
     mode: "verify-only"
   })
-  const auditEvents = await database.select({ event: auditLogs.event }).from(auditLogs)
+  const auditEvents = await database
+    .select({
+      event: auditLogs.event,
+      actorType: auditLogs.actorType,
+      actorId: auditLogs.actorId,
+      authMethod: auditLogs.authMethod,
+      targetEntityType: auditLogs.targetEntityType
+    })
+    .from(auditLogs)
 
   expect(decryptValue(readEncrypted(settingsRow, "payment_iban"), newKey)).toBe("PT500001")
   expect(decryptValue(readEncrypted(settingsRow, "smtp_pass"), newKey)).toBe("smtp-secret")
@@ -99,6 +107,13 @@ test("re-encrypts registered columns and local backup archives", async () => {
       "instance.key_rotation.completed"
     ])
   )
+  expect(
+    new Set(
+      auditEvents.map(
+        (row) => `${row.actorType} ${row.actorId} ${row.authMethod} ${row.targetEntityType}`
+      )
+    )
+  ).toEqual(new Set(["host_cli remit:rotate-encryption-key host_shell instance"]))
 })
 
 test("resumes after a table-level failure from the last completed marker", async () => {

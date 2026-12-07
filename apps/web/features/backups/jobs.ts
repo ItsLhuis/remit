@@ -1,3 +1,5 @@
+import { jobAuditActor } from "@/lib/audit"
+
 import { logger } from "@/lib/logger"
 
 import {
@@ -16,10 +18,10 @@ import { ROTATION_LOCK_ID } from "@/scripts/core/keyRotation/lock"
 
 import { isBackupDue } from "./services"
 
-// Distinguishes a scheduled archive from an operator's in the audit trail. Both write
-// `instance.backup.completed`, so without this the trail cannot answer "did the schedule run, or
-// did somebody run it by hand?" — the question an operator asks first when a backup is missing.
-const SCHEDULED_USER_AGENT = "worker/backup"
+// Distinguishes a scheduled archive from an operator's `remit:backup` in the audit trail. Both
+// write `instance.backup.completed`, so without this the trail cannot answer "did the schedule run,
+// or did somebody run it by hand?" — the question an operator asks first when a backup is missing.
+const SCHEDULED_BACKUP_ACTOR = jobAuditActor("backup.run.sweep")
 
 registerJobHandler("backup.run.sweep", runScheduledBackup)
 
@@ -78,7 +80,7 @@ async function runScheduledBackup(): Promise<void> {
       encryptionKey: Buffer.from(env.REMIT_ENCRYPTION_KEY, "base64"),
       output: null,
       remitDataDir: env.REMIT_DATA_DIR,
-      userAgent: SCHEDULED_USER_AGENT
+      actor: SCHEDULED_BACKUP_ACTOR
     })
 
     logger.info(

@@ -30,7 +30,7 @@ export { parseResetDataArgs }
 type Database = typeof import("@/database").database
 type Schema = typeof import("@/database/schema")
 
-const CLI_USER_AGENT = "cli/reset-data"
+const RESET_DATA_ACTOR = { type: "host_cli", command: "remit:reset-data" } as const
 
 export async function runResetData(
   database: Database,
@@ -75,13 +75,15 @@ export async function runResetData(
           database: transaction,
           schema,
           event: "instance.reset_data.completed",
-          metadata: {
-            deletedCounts: deleted.counts,
-            storageObjects: deleted.storageObjects,
-            numberingRewound,
-            keptTables: keptTableNames()
-          },
-          userAgent: CLI_USER_AGENT
+          entry: {
+            actor: RESET_DATA_ACTOR,
+            metadata: {
+              deletedCounts: deleted.counts,
+              storageObjects: deleted.storageObjects,
+              numberingRewound,
+              keptTables: keptTableNames()
+            }
+          }
         })
 
         return { ...deleted, numberingRewound }

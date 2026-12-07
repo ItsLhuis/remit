@@ -7,6 +7,8 @@ import { auditLogs, invoices, settings } from "@/database/schema"
 import { makeInvoice, makeSettings } from "@/tests/factories"
 import { database } from "@/tests/integration/database"
 
+import { lateFeeAuditMetadataSchema } from "../schemas"
+
 const mocks = vi.hoisted(() => ({
   emit: vi.fn(),
   enqueueJob: vi.fn(),
@@ -244,6 +246,42 @@ describe("late fee application", () => {
     await sweep()
 
     const [entry] = await database
+      .select({
+        metadata: auditLogs.metadata,
+        actorType: auditLogs.actorType,
+        actorId: auditLogs.actorId,
+        authMethod: auditLogs.authMethod
+      })
+      .from(auditLogs)
+      .where(
+        and(
+          eq(auditLogs.event, "invoice.late_fee.applied"),
+          eq(auditLogs.targetEntityId, invoice.id)
+        )
+      )
+
+    expect(entry).toMatchObject({
+      actorType: "system",
+      actorId: "invoice.overdue.sweep",
+      authMethod: "none",
+      metadata: {
+        feeCents: 5_000,
+        daysLate: 17,
+        policy: { kind: "percentage", percentage: "5", graceDays: 3 }
+      }
+    })
+  })
+
+  test("records a fractional rate as text the invoice detail reads back as a number", async () => {
+    await enablePercentagePolicy({ lateFeePercentage: "1.50" })
+
+    const invoice = await makeOverdueInvoice()
+
+    const sweep = await getOverdueSweep()
+
+    await sweep()
+
+    const [entry] = await database
       .select({ metadata: auditLogs.metadata })
       .from(auditLogs)
       .where(
@@ -253,10 +291,9 @@ describe("late fee application", () => {
         )
       )
 
-    expect(entry?.metadata).toMatchObject({
-      feeCents: 5_000,
-      daysLate: 17,
-      policy: { kind: "percentage", percentage: 5, graceDays: 3 }
+    expect(lateFeeAuditMetadataSchema.parse(entry?.metadata).policy).toEqual({
+      kind: "percentage",
+      percentage: 1.5
     })
   })
 

@@ -6,7 +6,7 @@ import { finished } from "node:stream/promises"
 
 import { and, eq } from "drizzle-orm"
 
-import { writeAudit } from "@/lib/audit"
+import { jobAuditActor, type AuditTarget, writeAuditEntryBestEffort } from "@/lib/audit"
 
 import { logger } from "@/lib/logger"
 
@@ -94,19 +94,16 @@ async function assembleDataExport(payload: { exportId: string }): Promise<void> 
     // The second half of the audit trail (`mutations.ts` writes the request). No IP or user-agent:
     // this runs in the worker process with no request behind it, and inventing the requester's last
     // known address would put a value in the audit log that nothing observed.
-    await writeAudit("data_export.completed", {
-      actorUserId: claimed.requestedByUserId,
-      targetEntityType: claimed.scope === "client" ? "client" : "data_export",
-      targetEntityId: claimed.scope === "client" ? claimed.clientId : claimed.id,
+    await writeAuditEntryBestEffort("data_export.completed", {
+      actor: jobAuditActor("data_export.assemble", claimed.requestedByUserId),
+      target: toExportAuditTarget(claimed),
       metadata: {
         exportId: claimed.id,
         scope: claimed.scope,
         clientId: claimed.clientId,
         sizeBytes: archive.sizeBytes,
         entryCount: archive.entryCount
-      },
-      ipAddress: null,
-      userAgent: null
+      }
     })
   } catch (error) {
     await failExport(claimed, error)
@@ -389,12 +386,15 @@ async function failExport(claimed: ClaimedExport, error: unknown): Promise<void>
     .set({ status: "failed", failureReason: reason, completedAt: new Date() })
     .where(eq(dataExports.id, claimed.id))
 
-  await writeAudit("data_export.failed", {
-    actorUserId: claimed.requestedByUserId,
-    targetEntityType: claimed.scope === "client" ? "client" : "data_export",
-    targetEntityId: claimed.scope === "client" ? claimed.clientId : claimed.id,
-    metadata: { exportId: claimed.id, scope: claimed.scope, reason },
-    ipAddress: null,
-    userAgent: null
+  await writeAuditEntryBestEffort("data_export.failed", {
+    actor: jobAuditActor("data_export.assemble", claimed.requestedByUserId),
+    target: toExportAuditTarget(claimed),
+    metadata: { exportId: claimed.id, scope: claimed.scope, reason }
   })
+}
+
+function toExportAuditTarget(claimed: ClaimedExport): AuditTarget {
+  return claimed.scope === "client"
+    ? { type: "client", id: claimed.clientId }
+    : { type: "data_export", id: claimed.id }
 }

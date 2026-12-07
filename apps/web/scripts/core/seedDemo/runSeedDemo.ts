@@ -54,7 +54,7 @@ export type RunSeedDemoResult = {
 
 const INSERT_BATCH_SIZE = 500
 
-const CLI_USER_AGENT = "cli/seed-demo"
+const SEED_DEMO_ACTOR = { type: "host_cli", command: "remit:seed-demo" } as const
 
 export class SeedDemoError extends Error {}
 
@@ -351,8 +351,10 @@ async function advanceNumberingPastSeed(
     database,
     schema,
     event: DEMO_SEED_AUDIT_EVENT,
-    metadata: { seededCounts: counts, numbering: { before, after } },
-    userAgent: CLI_USER_AGENT
+    entry: {
+      actor: SEED_DEMO_ACTOR,
+      metadata: { seededCounts: counts, numbering: { before, after } }
+    }
   })
 }
 

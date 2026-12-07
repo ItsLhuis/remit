@@ -1,6 +1,8 @@
 import { and, inArray, isNotNull, lte } from "drizzle-orm"
 import { type PgColumn, type PgTable } from "drizzle-orm/pg-core"
 
+import { jobAuditActor, writeAuditEntry } from "@/lib/audit"
+
 import {
   drainObjectDeletions,
   readUploadReferences,
@@ -9,7 +11,6 @@ import {
 
 import { database } from "@/database"
 import {
-  auditLogs,
   clientContacts,
   clients,
   contracts,
@@ -146,12 +147,12 @@ export async function runRetentionPurge(
 
       const release = await releaseObjects(transaction, { referencedBefore })
 
-      // Written through the transaction rather than `writeAudit`, which inserts on its own
-      // connection: a rollback must take the entry with the deletes it records, so no entry can
-      // claim a purge that did not happen. Counts only — never a key or a record's content.
-      await transaction.insert(auditLogs).values({
-        event: "retention.purge.completed",
-        targetEntityType: "settings",
+      // Written through the transaction, so a rollback takes the entry with the deletes it
+      // records and no entry can claim a purge that did not happen. Counts only — never a key or
+      // a record's content.
+      await writeAuditEntry(transaction, "retention.purge.completed", {
+        actor: jobAuditActor("retention.purge.sweep"),
+        target: { type: "settings", id: null },
         metadata: {
           retentionTrashDays: policy.trashDays,
           retentionFinancialDays: policy.financialDays,

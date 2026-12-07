@@ -1,6 +1,6 @@
 import { and, eq, isNull } from "drizzle-orm"
 
-import { writeAudit } from "@/lib/audit"
+import { jobAuditActor, writeAuditEntryBestEffort } from "@/lib/audit"
 
 import { logger } from "@/lib/logger"
 
@@ -89,13 +89,10 @@ export async function renderInvoicePdf(payload: {
     .set({ pdfUploadId: uploadId })
     .where(and(eq(invoices.id, payload.invoiceId), isNull(invoices.pdfUploadId)))
 
-  await writeAudit("invoice.pdf_rendered", {
-    actorUserId: null,
-    targetEntityType: "invoice",
-    targetEntityId: payload.invoiceId,
-    metadata: { uploadId },
-    ipAddress: null,
-    userAgent: null
+  await writeAuditEntryBestEffort("invoice.pdf_rendered", {
+    actor: jobAuditActor("invoice.pdf.render"),
+    target: { type: "invoice", id: payload.invoiceId },
+    metadata: { uploadId }
   })
 
   await enqueueInvoiceEmail(payload)
@@ -121,12 +118,9 @@ async function enqueueInvoiceEmail(payload: {
 // failure, and a document with no `pdf_upload_id` is already unambiguous on screen — a parallel
 // status column would only add a second thing to keep true.
 async function writeInvoicePdfFailureAudit(invoiceId: string, reason: string): Promise<void> {
-  await writeAudit("invoice.pdf_render_failed", {
-    actorUserId: null,
-    targetEntityType: "invoice",
-    targetEntityId: invoiceId,
-    metadata: { reason },
-    ipAddress: null,
-    userAgent: null
+  await writeAuditEntryBestEffort("invoice.pdf_render_failed", {
+    actor: jobAuditActor("invoice.pdf.render"),
+    target: { type: "invoice", id: invoiceId },
+    metadata: { reason }
   })
 }

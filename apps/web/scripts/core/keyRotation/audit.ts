@@ -1,35 +1,25 @@
 import type postgres from "postgres"
 
+import { type AuditEventMap } from "@/lib/audit/events"
+import { insertAuditRowWithPostgres } from "@/lib/audit/postgresInsert"
+import { buildAuditRow } from "@/lib/audit/row"
+
 import { type RotationAuditEvent } from "./progress"
 
 type Sql = postgres.Sql
 
-const CLI_USER_AGENT = "cli/rotate-encryption-key"
+const ROTATION_ACTOR = { type: "host_cli", command: "remit:rotate-encryption-key" } as const
 
-export async function writeRotationAudit(
+export async function writeRotationAudit<TEvent extends RotationAuditEvent>(
   client: Sql,
-  event: RotationAuditEvent,
-  metadata: Record<string, unknown>
+  event: TEvent,
+  metadata: AuditEventMap[TEvent]
 ): Promise<void> {
-  await client`
-    INSERT INTO audit_logs (
-      event,
-      actor_user_id,
-      actor_role,
-      target_entity_type,
-      target_entity_id,
-      metadata,
-      ip_address,
-      user_agent
-    ) VALUES (
-      ${event},
-      NULL,
-      NULL,
-      'instance',
-      NULL,
-      ${JSON.stringify(metadata)}::jsonb,
-      NULL,
-      ${CLI_USER_AGENT}
-    )
-  `
+  const row = buildAuditRow<RotationAuditEvent>(event, {
+    actor: ROTATION_ACTOR,
+    target: { type: "instance", id: null },
+    metadata
+  })
+
+  await insertAuditRowWithPostgres(client, row)
 }

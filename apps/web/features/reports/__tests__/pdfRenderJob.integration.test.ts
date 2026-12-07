@@ -97,7 +97,14 @@ describe("renderReportPdf", () => {
     expect(row).toEqual(
       expect.objectContaining({ status: "failed", failureReason: "storageFailed" })
     )
-    expect(entries.map((entry) => entry.event)).toContain("report.pdf_export.failed")
+    expect(entries).toContainEqual(
+      expect.objectContaining({
+        event: "report.pdf_export.failed",
+        actorType: "system",
+        actorId: "report.pdf.render",
+        authMethod: "none"
+      })
+    )
   })
 
   test("fails the row rather than the job when the stored query cannot be read", async () => {

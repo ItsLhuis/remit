@@ -72,6 +72,7 @@ export async function sendInvoiceEmail(payload: {
   await sendDocumentEmail({
     documentType: "invoice",
     documentId: payload.invoiceId,
+    job: "invoice.email.send",
     recipientEmail: document.recipientEmail,
     recipientName: document.recipientName,
     occasion: payload.occasion,

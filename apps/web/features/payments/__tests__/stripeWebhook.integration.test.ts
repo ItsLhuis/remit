@@ -126,6 +126,21 @@ describe("stripe webhook receiver", () => {
 
     expect(Number(updated.amountPaidCents)).toBe(30000)
     expect(updated.status).toBe("paid")
+
+    const entries = await database
+      .select()
+      .from(auditLogs)
+      .where(eq(auditLogs.event, "payment.stripe.recorded"))
+
+    expect(entries).toEqual([
+      expect.objectContaining({
+        actorType: "system",
+        actorId: "stripe.webhook",
+        onBehalfOfId: null,
+        authMethod: "provider_signature",
+        userAgent: "Stripe/1.0"
+      })
+    ])
   })
 
   test("records one payment when the same intent is delivered twice", async () => {
@@ -244,8 +259,9 @@ describe("stripe webhook receiver", () => {
       .from(auditLogs)
       .where(eq(auditLogs.event, "payment.stripe.signature_rejected"))
 
-    expect(entries).toHaveLength(1)
-    expect(entries[0]?.ipAddress).toBe("203.0.113.99")
+    expect(entries).toEqual([
+      expect.objectContaining({ actorType: "anonymous", actorId: null, ipAddress: "203.0.113.99" })
+    ])
   })
 
   test("ignores a verified event Remit does not handle", async () => {
@@ -346,7 +362,13 @@ describe("stripe webhook receiver", () => {
       .from(auditLogs)
       .where(eq(auditLogs.event, "payment.stripe.rejected"))
 
-    expect(entries).toHaveLength(1)
+    expect(entries).toEqual([
+      expect.objectContaining({
+        actorType: "system",
+        actorId: "stripe.webhook",
+        authMethod: "provider_signature"
+      })
+    ])
   })
 
   test("reports the instance as unconfigured when no webhook secret is stored", async () => {

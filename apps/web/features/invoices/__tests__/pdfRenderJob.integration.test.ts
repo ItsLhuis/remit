@@ -2,7 +2,7 @@ import { eq } from "drizzle-orm"
 
 import { beforeEach, expect, test, vi } from "vitest"
 
-import { invoices } from "@/database/schema"
+import { auditLogs, invoices } from "@/database/schema"
 
 import { makeClient, makeInvoice, makeLineItem, makeSettings, makeUpload } from "@/tests/factories"
 import { database } from "@/tests/integration/database"
@@ -59,4 +59,60 @@ test("renders a sent invoice from the built-in layout on an instance with no tem
     { invoiceId: invoice.id, occasion: "sent" },
     expect.anything()
   )
+})
+
+test("records the stored PDF as the render job", async () => {
+  await makeSettings()
+
+  const upload = await makeUpload()
+
+  mocks.storeDocumentPdf.mockResolvedValue(upload.id)
+
+  const invoice = await makeInvoice({ status: "sent" })
+
+  const { renderInvoicePdf } = await import("../pdfRenderJob")
+
+  await renderInvoicePdf({ invoiceId: invoice.id })
+
+  const entries = await database
+    .select()
+    .from(auditLogs)
+    .where(eq(auditLogs.targetEntityId, invoice.id))
+
+  expect(entries).toEqual([
+    expect.objectContaining({
+      event: "invoice.pdf_rendered",
+      actorType: "system",
+      actorId: "invoice.pdf.render",
+      onBehalfOfId: null,
+      authMethod: "none",
+      metadata: { uploadId: upload.id }
+    })
+  ])
+})
+
+test("records a failed render as the render job before the job retries", async () => {
+  await makeSettings()
+
+  mocks.storeDocumentPdf.mockRejectedValue(new Error("bucket unreachable"))
+
+  const invoice = await makeInvoice({ status: "sent" })
+
+  const { renderInvoicePdf } = await import("../pdfRenderJob")
+
+  await expect(renderInvoicePdf({ invoiceId: invoice.id })).rejects.toThrow("bucket unreachable")
+
+  const entries = await database
+    .select()
+    .from(auditLogs)
+    .where(eq(auditLogs.targetEntityId, invoice.id))
+
+  expect(entries).toEqual([
+    expect.objectContaining({
+      event: "invoice.pdf_render_failed",
+      actorType: "system",
+      actorId: "invoice.pdf.render",
+      metadata: { reason: "renderFailed" }
+    })
+  ])
 })

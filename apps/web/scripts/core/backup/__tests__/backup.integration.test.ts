@@ -5,11 +5,13 @@ import path from "node:path"
 import { PassThrough } from "node:stream"
 import { createGunzip } from "node:zlib"
 
+import { eq } from "drizzle-orm"
+
 import { afterEach, beforeEach, expect, test } from "vitest"
 
 import { storage } from "@/lib/storage/s3"
 
-import { settings } from "@/database/schema"
+import { auditLogs, settings } from "@/database/schema"
 
 import { database } from "@/tests/integration/database"
 
@@ -96,6 +98,14 @@ test("writes a decryptable local archive carrying the database and every stored 
   const archivedAvatar = entries.get("objects/public/avatars/user-1/avatar.png")
   const archivedAttachment = entries.get("objects/documents/attachments/a.pdf")
   const [settingsRow] = await database.select().from(settings)
+  const audits = await database
+    .select({
+      actorType: auditLogs.actorType,
+      actorId: auditLogs.actorId,
+      authMethod: auditLogs.authMethod
+    })
+    .from(auditLogs)
+    .where(eq(auditLogs.event, "instance.backup.completed"))
 
   expect(header.archiveFormatVersion).toBe(2)
   expect(manifest.archiveFormatVersion).toBe(2)
@@ -121,6 +131,9 @@ test("writes a decryptable local archive carrying the database and every stored 
   expect(settingsRow?.backupLastSuccessAt).toBeInstanceOf(Date)
   expect(settingsRow?.backupLastFailureAt).toBeNull()
   expect(settingsRow?.backupLastFailureReason).toBeNull()
+  expect(audits).toEqual([
+    { actorType: "host_cli", actorId: "remit:backup", authMethod: "host_shell" }
+  ])
 
   await rm(tempRoot, { recursive: true, force: true })
 })

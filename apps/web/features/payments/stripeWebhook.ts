@@ -2,7 +2,7 @@ import Stripe from "stripe"
 
 import { z } from "zod"
 
-import { writeAudit } from "@/lib/audit"
+import { type AuditActor, writeAuditEntryBestEffort } from "@/lib/audit"
 
 import { logger } from "@/lib/logger"
 
@@ -39,6 +39,15 @@ export type StripeWebhookRequest = {
 
 const STRIPE_API_VERSION = "2026-10-28.endive"
 
+// Only for an event whose signature verified: that signature is what makes the caller Stripe. An
+// event that fails it is recorded as `anonymous`, since nothing about its sender was proven.
+const STRIPE_WEBHOOK_ACTOR: AuditActor = {
+  type: "system",
+  name: "stripe.webhook",
+  onBehalfOfUserId: null,
+  authMethod: "provider_signature"
+}
+
 // The contract with whatever starts a Checkout Session or Payment Intent for a Remit invoice: the
 // invoice id travels in the intent's metadata under this key. It is namespaced because a
 // self-hoster's Stripe account may serve other integrations whose intents reach this same endpoint;
@@ -63,7 +72,8 @@ export async function handleStripeWebhook(
   const event = await verifyStripeEvent(request.payload, request.signature, configuration)
 
   if (!event) {
-    await writeAudit("payment.stripe.signature_rejected", {
+    await writeAuditEntryBestEffort("payment.stripe.signature_rejected", {
+      actor: { type: "anonymous" },
       ipAddress: request.ipAddress,
       userAgent: request.userAgent,
       metadata: { route: "/api/webhooks/stripe" }
@@ -102,9 +112,9 @@ export async function handleStripeWebhook(
       "Stripe payment could not be recorded"
     )
 
-    await writeAudit("payment.stripe.rejected", {
-      targetEntityType: "invoice",
-      targetEntityId: invoiceId,
+    await writeAuditEntryBestEffort("payment.stripe.rejected", {
+      actor: STRIPE_WEBHOOK_ACTOR,
+      target: { type: "invoice", id: invoiceId },
       metadata: {
         reason: result.reason,
         paymentIntentId: parsed.data.id,
@@ -119,9 +129,9 @@ export async function handleStripeWebhook(
 
   const { payment } = result
 
-  await writeAudit("payment.stripe.recorded", {
-    targetEntityType: "payment",
-    targetEntityId: payment.paymentId,
+  await writeAuditEntryBestEffort("payment.stripe.recorded", {
+    actor: STRIPE_WEBHOOK_ACTOR,
+    target: { type: "payment", id: payment.paymentId },
     metadata: {
       invoiceId: payment.invoiceId,
       paymentIntentId: parsed.data.id,

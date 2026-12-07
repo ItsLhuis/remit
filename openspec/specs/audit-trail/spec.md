@@ -33,12 +33,6 @@ SHALL be named by the row that holds its token, never by the token; a host comma
 - THEN `actor_id` is the token's id, the on-behalf-of principal is the `user` who created it, and
   `auth_method` is `api_token`
 
-#### Scenario: A job acts for the user who requested it
-
-- WHEN a `system` actor whose job names a requester writes an entry
-- THEN `actor_id` is the job name and the on-behalf-of principal is that `user`; with no requester,
-  neither on-behalf-of column is set
-
 #### Scenario: An actor reaches past the types
 
 - WHEN a writer passes a non-anonymous actor with no id, or with an empty actor or on-behalf-of id
@@ -187,6 +181,28 @@ size and never by its name, and an expense export SHALL record only whether a se
 <!-- prettier-ignore -->
 Enforced by: `apps/web/features/invoices/__tests__/mutations.integration.test.ts` `apps/web/features/creditNotes/__tests__/mutations.integration.test.ts` `apps/web/features/proposals/__tests__/mutations.integration.test.ts` `apps/web/features/contracts/__tests__/mutations.integration.test.ts` `apps/web/features/payments/__tests__/mutations.integration.test.ts` `apps/web/features/recurringInvoices/__tests__/mutations.integration.test.ts` `apps/web/features/leads/__tests__/mutations.integration.test.ts` `apps/web/features/clients/__tests__/mutations.integration.test.ts` `apps/web/features/clients/__tests__/contactMutations.integration.test.ts` `apps/web/features/clients/__tests__/forget.integration.test.ts` `apps/web/features/projects/__tests__/mutations.integration.test.ts` `apps/web/features/tasks/__tests__/mutations.integration.test.ts` `apps/web/features/timeTracking/__tests__/mutations.integration.test.ts` `apps/web/features/expenses/__tests__/mutations.integration.test.ts` `apps/web/features/attachments/__tests__/mutations.integration.test.ts` `apps/web/features/templates/__tests__/mutations.integration.test.ts` `apps/web/features/activityLog/__tests__/mutations.integration.test.ts` `apps/web/features/trash/__tests__/purge.integration.test.ts` `apps/web/features/dataExport/__tests__/mutations.integration.test.ts` `apps/web/features/reports/__tests__/mutations.integration.test.ts` `apps/web/features/reports/__tests__/pdfExport.integration.test.ts` `apps/web/app/api/exports/[id]/__tests__/route.integration.test.ts` `apps/web/app/api/report-exports/[id]/__tests__/route.integration.test.ts` `apps/web/features/settings/api/__tests__/mutations.integration.test.ts` `apps/web/features/settings/backup/__tests__/mutations.integration.test.ts` `apps/web/features/settings/email/__tests__/mutations.integration.test.ts` `apps/web/features/settings/invoicing/__tests__/mutations.integration.test.ts` `apps/web/features/settings/mcp/__tests__/mutations.integration.test.ts` `apps/web/features/settings/payment/__tests__/mutations.integration.test.ts` `apps/web/features/settings/tax-rates/__tests__/mutations.integration.test.ts` `apps/web/features/settings/webhooks/__tests__/mutations.integration.test.ts`
 
+### Requirement: A job, the Stripe webhook and a host command are named as themselves
+
+The system SHALL write a worker job's entries as a `system` actor named by its `JobMap` name, on
+behalf of the user its own row names as requester; a verified Stripe event's as the `system` actor
+`stripe.webhook` with `provider_signature`, and one whose signature fails as `anonymous`; and a
+`remit:*` command's as its `host_cli` actor with `host_shell`. The retention purge, export expiry,
+reset, seed, host password reset and each table of a key rotation SHALL write their entry in their
+own transaction, and the host password reset SHALL name the user only as its target.
+
+#### Scenario: A requested export finishes
+
+- WHEN the export job completes or fails
+- THEN the entry names `data_export.assemble` acting for the user who requested the export
+
+#### Scenario: A scheduled backup and an operator's
+
+- WHEN the schedule takes an archive and an operator runs `remit:backup`
+- THEN the first entry names the job `backup.run.sweep` and the second the command `remit:backup`
+
+<!-- prettier-ignore -->
+Enforced by: `apps/web/features/dataExport/__tests__/export.integration.test.ts` `apps/web/features/dataExport/__tests__/expiry.integration.test.ts` `apps/web/features/backups/__tests__/scheduledBackup.integration.test.ts` `apps/web/scripts/core/backup/__tests__/backup.integration.test.ts` `apps/web/features/payments/__tests__/stripeWebhook.integration.test.ts` `apps/web/features/invoices/__tests__/pdfRenderJob.integration.test.ts` `apps/web/features/invoices/__tests__/lateFees.integration.test.ts` `apps/web/features/email/__tests__/documentEmail.integration.test.ts` `apps/web/features/recurringInvoices/__tests__/generation.integration.test.ts` `apps/web/features/reports/__tests__/pdfRenderJob.integration.test.ts` `apps/web/features/webhooks/__tests__/delivery.integration.test.ts` `apps/web/features/trash/__tests__/purge.integration.test.ts` `apps/web/scripts/core/restore/__tests__/restore.integration.test.ts` `apps/web/scripts/core/resetData/__tests__/resetData.integration.test.ts` `apps/web/scripts/core/seedDemo/__tests__/seedDemo.integration.test.ts` `apps/web/scripts/core/keyRotation/__tests__/rotateEncryptionKey.integration.test.ts`
+
 ### Requirement: Audit metadata carries ids and closed values only
 
 The system SHALL type the metadata of every audit event in one catalog, and SHALL refuse, before any
@@ -225,47 +241,39 @@ SHALL instead log the failure and count it on `remit_audit_write_failures_total`
 - THEN the caller continues, the failure is logged, and the counter that `/api/metrics` exposes goes
   up by one
 
-Enforced by: `apps/web/lib/audit/__tests__/writeAuditEntry.integration.test.ts`
-`apps/web/lib/audit/__tests__/writeAuditEntry.test.ts`
-`apps/web/lib/metrics/__tests__/handleMetricsRequest.test.ts`
+<!-- prettier-ignore -->
+Enforced by: `apps/web/lib/audit/__tests__/writeAuditEntry.integration.test.ts` `apps/web/lib/audit/__tests__/writeAuditEntry.test.ts` `apps/web/lib/metrics/__tests__/handleMetricsRequest.test.ts`
 
 ## How it works
 
-`apps/web/lib/audit/row.ts` builds every row with `buildAuditRow`: it maps the actor union
+`buildAuditRow` (`apps/web/lib/audit/row.ts`) builds every row: it maps the actor union
 (`apps/web/lib/audit/actor.ts`) to the principal columns, checks the principal, and validates the
-metadata with `parseAuditMetadata` (`apps/web/lib/audit/metadata.ts`). It imports nothing that opens
-a connection, so a command holding only a postgres.js client inserts the same row.
-`apps/web/lib/audit/events.ts` is the catalog, `AuditEventMap`, which maps each event to its
-metadata type.
+metadata with `parseAuditMetadata` (`apps/web/lib/audit/metadata.ts`) against the catalog
+`AuditEventMap` (`apps/web/lib/audit/events.ts`). `writeAuditEntry`
+(`apps/web/lib/audit/writeAuditEntry.ts`) inserts it through the transaction or database it is
+given; `writeAuditEntryBestEffort` logs a failure and increments a Redis counter
+(`apps/web/lib/audit/writeFailures.ts`) that `apps/web/lib/metrics/collectMetrics.ts` reads.
+`writeRateLimitTripAudit` (`apps/web/lib/audit/index.ts`) windows rate-limit trips with
+`countRateLimitTrip` (`apps/web/lib/rateLimit/tripCounter.ts`).
 
-`writeRateLimitTripAudit` (`apps/web/lib/audit/index.ts`) is the one writer of a rate-limit trip; it
-windows the entries with `countRateLimitTrip` (`apps/web/lib/rateLimit/tripCounter.ts`).
+The public writers live in `apps/web/features/proposals/publicResponse.ts`,
+`apps/web/features/contracts/publicSigning.ts` and `apps/web/features/payments/stripeCheckout.ts`.
+`runMcpTool` (`apps/web/features/mcp/runTool.ts`) writes the tool calls that
+`getMcpSettingsPageData` (`apps/web/features/settings/mcp/queries.ts`) lists, and
+`toInvitationAuditId` (`apps/web/features/team/services/invitationAuditId.ts`) names a team
+invitation.
 
-The public writers are `recordProposalResponse` and `writeOtpRequestedAudit`
-(`apps/web/features/proposals/publicResponse.ts`), `recordContractSignature`
-(`apps/web/features/contracts/publicSigning.ts`) and `startInvoiceCheckout`
-(`apps/web/features/payments/stripeCheckout.ts`). `runMcpTool` (`apps/web/features/mcp/runTool.ts`)
-writes the tool calls that `getMcpSettingsPageData` (`apps/web/features/settings/mcp/queries.ts`)
-lists, and `toInvitationAuditId` (`apps/web/features/team/services/invitationAuditId.ts`) names a
-team invitation.
+Signed-in writers build their entry from their role gate's context (`mutationContext.ts` in the
+document features) through `toSessionAuditEntry` (`apps/web/lib/auth/auditContext.ts`). The
+`AppliedPaymentAudit` callback (`apps/web/features/payments/paymentWrites.ts`) and the
+`ForgottenClientAudit` callback (`apps/web/features/clients/forget.ts`) run inside the transaction
+that books a payment or erases a client, so `invoice.paid` and `client.forgotten` commit with it.
 
-The document features' role gates (`mutationContext.ts` in `features/invoices`, `creditNotes`,
-`proposals`, `contracts`, `payments` and `recurringInvoices`) read the session row id with the
-session, and `toSessionAuditEntry` (`apps/web/lib/auth/auditContext.ts`) turns that context into the
-`user` actor and the request metadata. The payment writes in
-`apps/web/features/payments/paymentWrites.ts` take an `AppliedPaymentAudit` callback that runs
-inside the transaction once a payment is applied, which is how `markInvoicePaid` writes
-`invoice.paid` in the transaction that books the payment.
-
-The other signed-in writers build the same entry from their own gate's context through
-`toSessionAuditEntry`. `forgetClientWrite` (`apps/web/features/clients/forget.ts`) takes a
-`ForgottenClientAudit` callback that it runs inside the erasure's transaction, which is how
-`client.forgotten` commits with the erasure.
-
-`writeAuditEntry` (`apps/web/lib/audit/writeAuditEntry.ts`) inserts through the transaction or
-database it is given. `writeAuditEntryBestEffort` writes through the database and, on a failure,
-logs it and increments a Redis counter (`apps/web/lib/audit/writeFailures.ts`), which
-`apps/web/lib/metrics/collectMetrics.ts` reads at scrape time.
+Jobs name themselves with `jobAuditActor` (`apps/web/lib/audit/actor.ts`). The `remit:*` commands
+load the database only once their environment is loaded, so `writeOperationalAudit`
+(`apps/web/scripts/core/audit/operationalAudit.ts`) builds their rows with `buildAuditRow` instead
+of importing the writer, and key rotation, which holds only a postgres.js client, inserts the built
+row through `insertAuditRowWithPostgres` (`apps/web/lib/audit/postgresInsert.ts`).
 
 ## Decisions
 
@@ -287,5 +295,5 @@ Rejected: a counter in process memory, which the scrape cannot see for a failure
 
 - GAP-9: the table has no constraint behind the principal checks yet, and `actor_user_id` still
   holds a foreign key with `ON DELETE SET NULL` on an insert-only table.
-- GAP-88: writers that have not moved to `writeAuditEntry` still use `writeAudit`, which records no
-  principal and still writes emails, names, file names and typed text into metadata.
+- GAP-88: rows written before the writers moved still carry emails, names, file names and typed text
+  in their metadata, and no principal.

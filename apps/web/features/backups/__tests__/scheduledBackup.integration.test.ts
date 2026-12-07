@@ -143,13 +143,22 @@ test("writes an archive and records success when the sweep runs through the queu
   expect(status?.lastFailureAt).toBeNull()
 
   const [audit] = await database
-    .select({ event: auditLogs.event, userAgent: auditLogs.userAgent })
+    .select({
+      event: auditLogs.event,
+      actorType: auditLogs.actorType,
+      actorId: auditLogs.actorId,
+      authMethod: auditLogs.authMethod
+    })
     .from(auditLogs)
     .where(eq(auditLogs.event, "instance.backup.completed"))
 
-  // The user agent is what separates a scheduled archive from an operator's `cli/backup` run in the
+  // The actor is what separates a scheduled archive from an operator's `remit:backup` run in the
   // trail; without it the two are indistinguishable after the fact.
-  expect(audit).toMatchObject({ userAgent: "worker/backup" })
+  expect(audit).toMatchObject({
+    actorType: "system",
+    actorId: "backup.run.sweep",
+    authMethod: "none"
+  })
 })
 
 test("writes no second archive when the sweep runs again inside the cadence", async () => {
@@ -203,10 +212,14 @@ test("records a translated failure and no credential when the destination is mis
   expect(status?.lastFailureReason).toContain("/settings/backup")
 
   const [audit] = await database
-    .select({ metadata: auditLogs.metadata, userAgent: auditLogs.userAgent })
+    .select({
+      metadata: auditLogs.metadata,
+      actorType: auditLogs.actorType,
+      actorId: auditLogs.actorId
+    })
     .from(auditLogs)
     .where(eq(auditLogs.event, "instance.backup.failed"))
 
-  expect(audit).toMatchObject({ userAgent: "worker/backup" })
+  expect(audit).toMatchObject({ actorType: "system", actorId: "backup.run.sweep" })
   expect(JSON.stringify(audit?.metadata)).not.toContain("secretKey")
 })

@@ -1,6 +1,6 @@
 import { and, eq, isNull } from "drizzle-orm"
 
-import { writeAudit } from "@/lib/audit"
+import { jobAuditActor, writeAuditEntryBestEffort } from "@/lib/audit"
 
 import { logger } from "@/lib/logger"
 
@@ -71,13 +71,10 @@ export async function renderCreditNotePdf(payload: { creditNoteId: string }): Pr
     .set({ pdfUploadId: uploadId })
     .where(and(eq(creditNotes.id, payload.creditNoteId), isNull(creditNotes.pdfUploadId)))
 
-  await writeAudit("credit_note.pdf_rendered", {
-    actorUserId: null,
-    targetEntityType: "credit_note",
-    targetEntityId: payload.creditNoteId,
-    metadata: { uploadId },
-    ipAddress: null,
-    userAgent: null
+  await writeAuditEntryBestEffort("credit_note.pdf_rendered", {
+    actor: jobAuditActor("credit_note.pdf.render"),
+    target: { type: "credit_note", id: payload.creditNoteId },
+    metadata: { uploadId }
   })
 }
 
@@ -86,12 +83,9 @@ export async function renderCreditNotePdf(payload: { creditNoteId: string }): Pr
 // already unambiguous on screen — a parallel status column would only add a second thing to keep
 // true.
 async function writeCreditNotePdfFailureAudit(id: string, reason: string): Promise<void> {
-  await writeAudit("credit_note.pdf_render_failed", {
-    actorUserId: null,
-    targetEntityType: "credit_note",
-    targetEntityId: id,
-    metadata: { reason },
-    ipAddress: null,
-    userAgent: null
+  await writeAuditEntryBestEffort("credit_note.pdf_render_failed", {
+    actor: jobAuditActor("credit_note.pdf.render"),
+    target: { type: "credit_note", id: id },
+    metadata: { reason }
   })
 }

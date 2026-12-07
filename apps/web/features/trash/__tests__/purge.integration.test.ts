@@ -169,10 +169,17 @@ describe("retention purge", () => {
 
     await runRetentionPurge({ trashDays: 30, financialDays: 30 }, NOW)
 
-    const events = (await database.select().from(auditLogs)).map((row) => row.event)
+    const entries = await database.select().from(auditLogs)
 
-    expect(events).toContain("auth.login.succeeded")
-    expect(events).toContain("retention.purge.completed")
+    expect(entries.map((row) => row.event)).toContain("auth.login.succeeded")
+    expect(entries).toContainEqual(
+      expect.objectContaining({
+        event: "retention.purge.completed",
+        actorType: "system",
+        actorId: "retention.purge.sweep",
+        targetEntityType: "settings"
+      })
+    )
   })
 
   test("walks the inventory order so a parent is never deleted before its children", async () => {

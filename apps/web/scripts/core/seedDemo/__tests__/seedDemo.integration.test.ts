@@ -1,9 +1,10 @@
-import { count } from "drizzle-orm"
+import { count, eq } from "drizzle-orm"
 
 import { expect, test } from "vitest"
 
 import * as schema from "@/database/schema"
 import {
+  auditLogs,
   clients,
   contractSignatures,
   members,
@@ -107,6 +108,39 @@ test("replaces domain data with reseed even when a contract has been signed", as
   expect(result.wrote).toBe(true)
   expect(await tableCount(contractSignatures)).toBe(0)
   expect(await tableCount(clients)).toBe(6)
+})
+
+test("records the seed as the seed-demo command acting from the host", async () => {
+  await createOwner()
+
+  await runSeedDemo(database, schema, {
+    countOverrides: {},
+    dryRun: false,
+    help: false,
+    reseed: false,
+    seed: 42,
+    size: "small",
+    yes: true
+  })
+
+  const entries = await database
+    .select({
+      actorType: auditLogs.actorType,
+      actorId: auditLogs.actorId,
+      authMethod: auditLogs.authMethod,
+      targetEntityType: auditLogs.targetEntityType
+    })
+    .from(auditLogs)
+    .where(eq(auditLogs.event, "instance.seed_demo.completed"))
+
+  expect(entries).toEqual([
+    {
+      actorType: "host_cli",
+      actorId: "remit:seed-demo",
+      authMethod: "host_shell",
+      targetEntityType: "instance"
+    }
+  ])
 })
 
 async function createOwner(): Promise<void> {

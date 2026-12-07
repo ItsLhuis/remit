@@ -56,8 +56,9 @@ recorded and not retried that night: the sweep stores the reason in
 `settings.backup_last_failure_at` and `settings.backup_last_failure_reason`, writes an
 `instance.backup.failed` audit entry, and ends as completed, so the job metrics do not show it
 (`apps/web/features/backups/jobs.ts`, `apps/web/scripts/core/backup/executeBackup.ts`). A success
-clears the failure and writes `instance.backup.completed`. The audit entry's user agent is
-`worker/backup` for a scheduled run, which tells it apart from an operator's run.
+clears the failure and writes `instance.backup.completed`. The audit entry's actor is the `system`
+job `backup.run.sweep` for a scheduled run and the `host_cli` command `remit:backup` for an
+operator's run, which tells the two apart.
 
 ## The backup lock
 

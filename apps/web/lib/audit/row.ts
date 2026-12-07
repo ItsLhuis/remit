@@ -2,7 +2,7 @@ import { type auditLogs } from "@/database/schema"
 
 import { type AuditActor } from "./actor"
 import { type AuditEventMap, type AuditEventName } from "./events"
-import { parseAuditMetadata } from "./metadata"
+import { parseAuditMetadata, type AuditMetadataObject } from "./metadata"
 
 // What the row is about. `id` is null for a target that names no row (`instance`, `report`), and
 // `type` is one of the targets declared in `database/dataClasses/auditLogs.ts`.
@@ -35,11 +35,10 @@ export type AuditRow = Required<
     | "actorUserId"
     | "targetEntityType"
     | "targetEntityId"
-    | "metadata"
     | "ipAddress"
     | "userAgent"
   >
->
+> & { metadata: AuditMetadataObject | null }
 
 type PrincipalColumns = Pick<
   AuditRow,

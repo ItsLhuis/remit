@@ -5,7 +5,11 @@ import { type ObjectStore } from "@/lib/storage/objectStore"
 
 import pkg from "@/package.json"
 
-import { writeOperationalAudit } from "../audit/operationalAudit"
+import {
+  writeOperationalAudit,
+  type OperationalAuditActor,
+  type WriteOperationalAuditInput
+} from "../audit/operationalAudit"
 import { redactOperationalError } from "../cli/redact"
 import { type BackupDestination, type BackupDestinationAdapter } from "../destination"
 
@@ -53,9 +57,10 @@ export type ExecuteBackupOptions = {
   output: string | null
   remitDataDir: string
   skipStatusUpdate?: boolean
-  // Distinguishes a scheduled run from an operator's in the audit trail; both write the same events
-  // against the same status columns, and this is what tells the two apart when reading the trail.
-  userAgent: string
+  // The audit actor: `remit:backup` from the host, or `backup.run.sweep` on the schedule. Both
+  // write the same events against the same status columns, and this is what tells the two apart
+  // when reading the trail.
+  actor: OperationalAuditActor
 }
 
 // The whole backup, with no presentation and no prompts: plan, dump, archive, upload, prune, record.
@@ -95,11 +100,14 @@ export async function executeBackup(
 
     if (!options.skipStatusUpdate) {
       await updateBackupSuccess(database, schema, settingsRow?.id ?? null)
-      await writeBackupAudit(database, schema, "instance.backup.completed", options.userAgent, {
-        destination: plan.destination,
-        archive: plan.archiveUri,
-        archiveAppVersion: result.manifest.appVersion,
-        schemaMigrationId: result.manifest.schemaMigrationId
+      await writeBackupAudit(database, schema, "instance.backup.completed", {
+        actor: options.actor,
+        metadata: {
+          destination: plan.destination,
+          archive: plan.archiveUri,
+          archiveAppVersion: result.manifest.appVersion,
+          schemaMigrationId: result.manifest.schemaMigrationId
+        }
       })
     }
 
@@ -117,9 +125,12 @@ export async function executeBackup(
         // Status persistence failure on the failure path must not mask the original error.
       }
 
-      await writeBackupAudit(database, schema, "instance.backup.failed", options.userAgent, {
-        destination: options.destinationOverride ?? settingsRow?.backupDestination ?? "local",
-        reason: redactBackupReason(error)
+      await writeBackupAudit(database, schema, "instance.backup.failed", {
+        actor: options.actor,
+        metadata: {
+          destination: options.destinationOverride ?? settingsRow?.backupDestination ?? "local",
+          reason: redactBackupReason(error)
+        }
       })
     }
 
@@ -227,15 +238,16 @@ async function loadRuntimeObjectStore(): Promise<ObjectStore> {
 
 // Swallowed rather than surfaced: the archive is already written and uploaded by the time this runs,
 // and failing the backup over a missing trail entry would discard a good archive.
-async function writeBackupAudit(
+async function writeBackupAudit<
+  TEvent extends "instance.backup.completed" | "instance.backup.failed"
+>(
   database: Database,
   schema: Schema,
-  event: string,
-  userAgent: string,
-  metadata: Record<string, unknown>
+  event: TEvent,
+  entry: WriteOperationalAuditInput<TEvent>["entry"]
 ): Promise<void> {
   try {
-    await writeOperationalAudit({ database, schema, event, userAgent, metadata })
+    await writeOperationalAudit({ database, schema, event, entry })
   } catch (auditError) {
     console.warn(`Failed to write backup audit entry: ${String(auditError)}`)
   }

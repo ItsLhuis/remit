@@ -262,7 +262,12 @@ describe("instance export", () => {
     expect(audit).toEqual(
       expect.objectContaining({
         event: "data_export.completed",
-        actorUserId: ownerId,
+        actorType: "system",
+        actorId: "data_export.assemble",
+        onBehalfOfType: "user",
+        onBehalfOfId: ownerId,
+        authMethod: "none",
+        actorUserId: null,
         targetEntityType: "data_export",
         targetEntityId: row.id,
         ipAddress: null,
@@ -348,7 +353,11 @@ describe("client export", () => {
 
     const [audit] = await database.select().from(auditLogs)
 
-    expect(audit?.event).toBe("data_export.failed")
+    expect(audit).toMatchObject({
+      event: "data_export.failed",
+      actorType: "system",
+      actorId: "data_export.assemble"
+    })
   })
 })
 

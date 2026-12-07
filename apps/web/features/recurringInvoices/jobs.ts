@@ -2,7 +2,7 @@ import { and, eq, isNull, sum } from "drizzle-orm"
 
 import { t } from "@/lib/i18n/server"
 
-import { writeAudit } from "@/lib/audit"
+import { jobAuditActor, writeAuditEntryBestEffort } from "@/lib/audit"
 
 import { logger } from "@/lib/logger"
 
@@ -203,18 +203,15 @@ async function announceGeneration(
   recurringInvoiceId: string,
   outcome: GenerationOutcome
 ): Promise<void> {
-  await writeAudit("recurring_invoice.generated", {
-    actorUserId: null,
-    targetEntityType: "recurring_invoice",
-    targetEntityId: recurringInvoiceId,
+  await writeAuditEntryBestEffort("recurring_invoice.generated", {
+    actor: jobAuditActor("recurring.invoice.generate"),
+    target: { type: "recurring_invoice", id: recurringInvoiceId },
     metadata: {
       invoiceId: outcome.invoiceId,
       invoiceNumber: outcome.invoiceNumber,
       totalCents: outcome.totalCents,
       occurrence: outcome.occurrence
-    },
-    ipAddress: null,
-    userAgent: null
+    }
   })
 
   await emitRecurringInvoiceGenerated({

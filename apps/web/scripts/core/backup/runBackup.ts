@@ -38,7 +38,7 @@ type ListedObjectTotals = {
   unarchivableObjectCount: number
 }
 
-const CLI_USER_AGENT = "cli/backup"
+const BACKUP_ACTOR = { type: "host_cli", command: "remit:backup" } as const
 
 export type RunBackupOptions = BackupCliOptions & {
   databaseUrl: string
@@ -106,7 +106,7 @@ export async function runBackup(
   try {
     const result = await executeBackup(database, schema, {
       ...options,
-      userAgent: CLI_USER_AGENT,
+      actor: BACKUP_ACTOR,
       onPlanned: async (plan) => {
         planSpinner.stop("Backup plan ready.")
         progress.planned = true

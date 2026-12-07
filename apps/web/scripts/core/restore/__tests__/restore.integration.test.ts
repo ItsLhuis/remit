@@ -101,7 +101,12 @@ test("restores a local backup archive and records restore audit events", async (
 
   const [settingsRow] = await database.select().from(settings)
   const auditRows = await database
-    .select({ event: auditLogs.event, metadata: auditLogs.metadata })
+    .select({
+      event: auditLogs.event,
+      metadata: auditLogs.metadata,
+      actorType: auditLogs.actorType,
+      actorId: auditLogs.actorId
+    })
     .from(auditLogs)
   const backupFiles = await readdir(path.join(tempRoot, "backups"))
 
@@ -113,13 +118,16 @@ test("restores a local backup archive and records restore audit events", async (
   await expect(readStoredText("public", "logos/kept.png")).resolves.toBe("archived logo")
   await expect(storage.headObject("public", "avatars/after-backup.png")).resolves.toBeNull()
   expect(backupFiles.some((file) => file.endsWith(".pre-restore.remitbak"))).toBe(true)
-  expect(auditRows.map((row) => row.event)).toEqual(
-    expect.arrayContaining([
-      "instance.restore.started",
-      "instance.restore.snapshot_taken",
-      "instance.restore.completed"
-    ])
-  )
+  expect(
+    auditRows
+      .filter((row) => row.event.startsWith("instance.restore."))
+      .map((row) => `${row.event} ${row.actorType} ${row.actorId}`)
+      .toSorted()
+  ).toEqual([
+    "instance.restore.completed host_cli remit:restore",
+    "instance.restore.snapshot_taken host_cli remit:restore",
+    "instance.restore.started host_cli remit:restore"
+  ])
 })
 
 test("restores every stored file byte for byte, with its type, into an instance whose store is empty", async () => {

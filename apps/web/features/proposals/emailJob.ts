@@ -66,6 +66,7 @@ export async function sendProposalEmail(payload: { proposalId: string }): Promis
   await sendDocumentEmail({
     documentType: "proposal",
     documentId: payload.proposalId,
+    job: "proposal.email.send",
     recipientEmail: document.recipientEmail,
     recipientName: document.recipientName,
     occasion: "sent",

@@ -1,6 +1,6 @@
 import { and, eq, isNull } from "drizzle-orm"
 
-import { writeAudit } from "@/lib/audit"
+import { jobAuditActor, writeAuditEntryBestEffort } from "@/lib/audit"
 
 import { logger } from "@/lib/logger"
 
@@ -48,7 +48,7 @@ export async function renderContractPdf(payload: {
       "Contract PDF skipped: no document to render"
     )
 
-    await writeContractPdfFailureAudit(payload.contractId, "noDocument")
+    await writeContractPdfFailureAudit("contract.pdf.render", payload.contractId, "noDocument")
 
     return
   }
@@ -76,7 +76,7 @@ export async function renderContractPdf(payload: {
       "Contract PDF render failed"
     )
 
-    await writeContractPdfFailureAudit(payload.contractId, "renderFailed")
+    await writeContractPdfFailureAudit("contract.pdf.render", payload.contractId, "renderFailed")
 
     throw error
   }
@@ -86,13 +86,10 @@ export async function renderContractPdf(payload: {
     .set({ pdfUploadId: uploadId })
     .where(and(eq(contracts.id, payload.contractId), isNull(contracts.pdfUploadId)))
 
-  await writeAudit("contract.pdf_rendered", {
-    actorUserId: null,
-    targetEntityType: "contract",
-    targetEntityId: payload.contractId,
-    metadata: { uploadId },
-    ipAddress: null,
-    userAgent: null
+  await writeAuditEntryBestEffort("contract.pdf_rendered", {
+    actor: jobAuditActor("contract.pdf.render"),
+    target: { type: "contract", id: payload.contractId },
+    metadata: { uploadId }
   })
 
   await enqueueDocumentEmail(payload)
@@ -142,7 +139,11 @@ export async function renderSignedContractPdf(payload: {
       "Signed contract PDF skipped: no document to render"
     )
 
-    await writeContractPdfFailureAudit(payload.contractId, "noDocument")
+    await writeContractPdfFailureAudit(
+      "contract.signed_pdf.render",
+      payload.contractId,
+      "noDocument"
+    )
 
     return
   }
@@ -168,7 +169,11 @@ export async function renderSignedContractPdf(payload: {
       "Signed contract PDF render failed"
     )
 
-    await writeContractPdfFailureAudit(payload.contractId, "renderFailed")
+    await writeContractPdfFailureAudit(
+      "contract.signed_pdf.render",
+      payload.contractId,
+      "renderFailed"
+    )
 
     throw error
   }
@@ -183,27 +188,25 @@ export async function renderSignedContractPdf(payload: {
       )
     )
 
-  await writeAudit("contract.signed_pdf_rendered", {
-    actorUserId: null,
-    targetEntityType: "contract",
-    targetEntityId: payload.contractId,
-    metadata: { uploadId, signatureId: payload.signatureId },
-    ipAddress: null,
-    userAgent: null
+  await writeAuditEntryBestEffort("contract.signed_pdf_rendered", {
+    actor: jobAuditActor("contract.signed_pdf.render"),
+    target: { type: "contract", id: payload.contractId },
+    metadata: { uploadId, signatureId: payload.signatureId }
   })
 }
 
 // Failure is recorded in the audit log rather than in a status column. `audit_log` is insert-only so
 // a later success cannot erase the record of a failure, and a document with no pointer is already
 // unambiguous on screen.
-async function writeContractPdfFailureAudit(contractId: string, reason: string): Promise<void> {
-  await writeAudit("contract.pdf_render_failed", {
-    actorUserId: null,
-    targetEntityType: "contract",
-    targetEntityId: contractId,
-    metadata: { reason },
-    ipAddress: null,
-    userAgent: null
+async function writeContractPdfFailureAudit(
+  job: "contract.pdf.render" | "contract.signed_pdf.render",
+  contractId: string,
+  reason: string
+): Promise<void> {
+  await writeAuditEntryBestEffort("contract.pdf_render_failed", {
+    actor: jobAuditActor(job),
+    target: { type: "contract", id: contractId },
+    metadata: { reason }
   })
 }
 

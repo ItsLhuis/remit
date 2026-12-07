@@ -276,7 +276,13 @@ export type AdjustInvoiceLateFeeValues = z.infer<typeof adjustInvoiceLateFeeSche
 export const lateFeeAuditMetadataSchema = z.object({
   daysLate: z.number().int().nonnegative(),
   policy: z.discriminatedUnion("kind", [
-    z.object({ kind: z.literal("percentage"), percentage: z.number() }),
+    z.object({
+      kind: z.literal("percentage"),
+      percentage: z
+        .string()
+        .regex(/^\d+(\.\d+)?$/)
+        .transform(Number)
+    }),
     z.object({ kind: z.literal("fixed"), amountCents: z.number().int() })
   ])
 })

@@ -1,6 +1,6 @@
 import { and, eq, isNull } from "drizzle-orm"
 
-import { writeAudit } from "@/lib/audit"
+import { jobAuditActor, writeAuditEntryBestEffort } from "@/lib/audit"
 
 import { logger } from "@/lib/logger"
 
@@ -84,13 +84,10 @@ export async function renderProposalPdf(payload: {
     .set({ pdfUploadId: uploadId })
     .where(and(eq(proposals.id, payload.proposalId), isNull(proposals.pdfUploadId)))
 
-  await writeAudit("proposal.pdf_rendered", {
-    actorUserId: null,
-    targetEntityType: "proposal",
-    targetEntityId: payload.proposalId,
-    metadata: { uploadId },
-    ipAddress: null,
-    userAgent: null
+  await writeAuditEntryBestEffort("proposal.pdf_rendered", {
+    actor: jobAuditActor("proposal.pdf.render"),
+    target: { type: "proposal", id: payload.proposalId },
+    metadata: { uploadId }
   })
 
   await enqueueDocumentEmail(payload)
@@ -101,13 +98,10 @@ export async function renderProposalPdf(payload: {
 // already unambiguous on screen — a parallel status column would only add a second thing to keep
 // true.
 async function writeProposalPdfFailureAudit(id: string, reason: string): Promise<void> {
-  await writeAudit("proposal.pdf_render_failed", {
-    actorUserId: null,
-    targetEntityType: "proposal",
-    targetEntityId: id,
-    metadata: { reason },
-    ipAddress: null,
-    userAgent: null
+  await writeAuditEntryBestEffort("proposal.pdf_render_failed", {
+    actor: jobAuditActor("proposal.pdf.render"),
+    target: { type: "proposal", id: id },
+    metadata: { reason }
   })
 }
 

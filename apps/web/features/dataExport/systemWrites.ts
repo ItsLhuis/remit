@@ -1,9 +1,11 @@
 import { and, inArray, isNull, lte, or } from "drizzle-orm"
 
+import { jobAuditActor, writeAuditEntry } from "@/lib/audit"
+
 import { drainObjectDeletions, releaseObjects } from "@/lib/storage/objectDeletions"
 
 import { database } from "@/database"
-import { auditLogs, dataExports } from "@/database/schema"
+import { dataExports } from "@/database/schema"
 
 import { getExportArtifactCutoff } from "./services"
 
@@ -17,7 +19,10 @@ export type ExpiredExportArtifacts = {
 type ExpireArtifactsInput = {
   // Deletes the expired rows inside the transaction and returns the object key each one held.
   deleteExpired: (transaction: ExpiryTransaction) => Promise<Array<{ storageKey: string | null }>>
-  audit: { event: string; targetEntityType: string }
+  audit: {
+    event: "data_export.expired" | "report.pdf_export.expired"
+    targetEntityType: "data_export" | "report_export"
+  }
 }
 
 // Removes every finished export older than `EXPORT_ARTIFACT_LIFETIME_DAYS`, and the archive behind
@@ -64,9 +69,9 @@ export async function expireArtifacts({
       )
     })
 
-    await transaction.insert(auditLogs).values({
-      event: audit.event,
-      targetEntityType: audit.targetEntityType,
+    await writeAuditEntry(transaction, audit.event, {
+      actor: jobAuditActor("retention.purge.sweep"),
+      target: { type: audit.targetEntityType, id: null },
       metadata: { expiredCount: expired.length, storageObjects: release.objects }
     })
 

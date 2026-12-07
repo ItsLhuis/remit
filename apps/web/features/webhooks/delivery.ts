@@ -1,6 +1,6 @@
 import { and, eq, lt, ne, sql } from "drizzle-orm"
 
-import { writeAudit } from "@/lib/audit"
+import { jobAuditActor, writeAuditEntryBestEffort } from "@/lib/audit"
 
 import { logger } from "@/lib/logger"
 
@@ -276,9 +276,9 @@ async function reportEndpointDisabled({
     "Webhook endpoint disabled after consecutive failed deliveries"
   )
 
-  await writeAudit("webhook.endpoint.auto_disabled", {
-    targetEntityType: "webhook_endpoint",
-    targetEntityId: endpointId,
+  await writeAuditEntryBestEffort("webhook.endpoint.auto_disabled", {
+    actor: jobAuditActor("webhook.delivery.send"),
+    target: { type: "webhook_endpoint", id: endpointId },
     metadata: { consecutiveFailures }
   })
 }

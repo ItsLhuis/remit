@@ -28,6 +28,7 @@ function makeInput(overrides: Record<string, unknown> = {}) {
   return {
     documentType: "invoice" as const,
     documentId: DOCUMENT_ID,
+    job: "invoice.email.send" as const,
     recipientEmail: "client@example.test",
     recipientName: "Acme",
     occasion: "sent",
@@ -125,6 +126,33 @@ describe("sendDocumentEmail", () => {
     await sendDocumentEmail(makeInput())
 
     expect(await readLog()).toMatchObject({ status: "sent", providerMessageId: null })
+  })
+
+  test("records the sending job as the actor of the sent entry", async () => {
+    const { sendDocumentEmail } = await import("../documentEmail")
+
+    await sendDocumentEmail(makeInput())
+
+    const audits = await database
+      .select({
+        event: auditLogs.event,
+        actorType: auditLogs.actorType,
+        actorId: auditLogs.actorId,
+        onBehalfOfId: auditLogs.onBehalfOfId,
+        authMethod: auditLogs.authMethod
+      })
+      .from(auditLogs)
+      .where(eq(auditLogs.targetEntityId, DOCUMENT_ID))
+
+    expect(audits).toEqual([
+      {
+        event: "invoice.email_sent",
+        actorType: "system",
+        actorId: "invoice.email.send",
+        onBehalfOfId: null,
+        authMethod: "none"
+      }
+    ])
   })
 
   test("sends nothing a second time for the same document and occasion", async () => {

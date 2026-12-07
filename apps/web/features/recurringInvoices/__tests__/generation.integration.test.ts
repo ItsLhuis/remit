@@ -204,7 +204,7 @@ describe("generation", () => {
     )
   })
 
-  test("writes a system audit entry with no actor", async () => {
+  test("writes the audit entry as the generating job", async () => {
     const schedule = await makeRecurringInvoice({
       nextRunAt: new Date(Date.UTC(2026, 7, 5)),
       lineItemsBlueprint: BLUEPRINT
@@ -219,8 +219,15 @@ describe("generation", () => {
       .from(auditLogs)
       .where(eq(auditLogs.targetEntityId, schedule.id))
 
-    expect(entries).toHaveLength(1)
-    expect(entries[0]).toMatchObject({ event: "recurring_invoice.generated", actorUserId: null })
+    expect(entries).toEqual([
+      expect.objectContaining({
+        event: "recurring_invoice.generated",
+        actorType: "system",
+        actorId: "recurring.invoice.generate",
+        onBehalfOfId: null,
+        actorUserId: null
+      })
+    ])
   })
 })
 

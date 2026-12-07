@@ -14,10 +14,11 @@ async function main(): Promise<void> {
 
   // Operational recovery exception: this CLI repairs credential access when
   // email reset is unavailable.
-  const [{ database }, { accounts, auditLogs, users }, { auth }] = await Promise.all([
+  const [{ database }, { accounts, users }, { auth }, { writeAuditEntry }] = await Promise.all([
     import("@/database"),
     import("@/database/schema"),
-    import("@/lib/auth")
+    import("@/lib/auth"),
+    import("@/lib/audit")
   ])
 
   const emailInput = exitOnCancel(
@@ -103,19 +104,10 @@ async function main(): Promise<void> {
 
       await transaction.update(users).set({ mustChangePassword: true }).where(eq(users.id, user.id))
 
-      await transaction.insert(auditLogs).values({
-        event: "auth.password_reset.cli_issued",
-        actorUserId: null,
-        actorRole: null,
-        targetEntityType: "user",
-        targetEntityId: user.id,
-        metadata: {
-          email: user.email,
-          name: user.name,
-          previousMustChangePassword: user.mustChangePassword
-        },
-        ipAddress: null,
-        userAgent: "cli/reset-password"
+      await writeAuditEntry(transaction, "auth.password_reset.cli_issued", {
+        actor: { type: "host_cli", command: "remit:reset-password" },
+        target: { type: "user", id: user.id },
+        metadata: { previousMustChangePassword: user.mustChangePassword }
       })
     })
 

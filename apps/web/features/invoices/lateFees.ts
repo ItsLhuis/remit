@@ -1,6 +1,6 @@
 import { and, eq, isNull, lt, ne, sql } from "drizzle-orm"
 
-import { writeAudit } from "@/lib/audit"
+import { jobAuditActor, type AuditEventMap, writeAuditEntryBestEffort } from "@/lib/audit"
 
 import { enqueueJob } from "@/lib/jobs"
 
@@ -19,6 +19,8 @@ import { assessLateFee, toLateFeePolicy, type LateFeePolicy } from "./services"
 // unpaid, past due, not deleted — so a second schedule would re-run the same query on the same
 // clock for no gain, and two nightly jobs that must agree about which invoices are late is one more
 // thing that can drift apart.
+
+type LateFeeAuditPolicy = AuditEventMap["invoice.late_fee.applied"]["policy"]
 
 type LateFeeCandidateRow = {
   id: string
@@ -48,18 +50,15 @@ export async function applyLateFees(now: Date): Promise<void> {
 
     if (!charged) continue
 
-    await writeAudit("invoice.late_fee.applied", {
-      actorUserId: null,
-      targetEntityType: "invoice",
-      targetEntityId: candidate.id,
+    await writeAuditEntryBestEffort("invoice.late_fee.applied", {
+      actor: jobAuditActor("invoice.overdue.sweep"),
+      target: { type: "invoice", id: candidate.id },
       metadata: {
         clientId: candidate.clientId,
         feeCents: assessment.feeCents,
         daysLate: assessment.daysLate,
         policy: describePolicy(policy)
-      },
-      ipAddress: null,
-      userAgent: null
+      }
     })
 
     await emitInvoiceLateFeeApplied({
@@ -170,12 +169,12 @@ async function getLateFeeCandidates(now: Date): Promise<LateFeeCandidateRow[]> {
 }
 
 // Recorded in the audit entry so the invoice detail can say what was charged and under which terms
-// without re-reading settings that may have changed since.
-function describePolicy(
-  policy: Extract<LateFeePolicy, { enabled: true }>
-): Record<string, unknown> {
+// without re-reading settings that may have changed since. The percentage goes in as decimal text,
+// because audit metadata holds integers only and `numeric(5,2)` admits 1.5;
+// `lateFeeAuditMetadataSchema` in `schemas.ts` reads it back as a number.
+function describePolicy(policy: Extract<LateFeePolicy, { enabled: true }>): LateFeeAuditPolicy {
   return policy.kind === "percentage"
-    ? { kind: "percentage", percentage: policy.percentage, graceDays: policy.graceDays }
+    ? { kind: "percentage", percentage: String(policy.percentage), graceDays: policy.graceDays }
     : { kind: "fixed", amountCents: policy.amountCents, graceDays: policy.graceDays }
 }
 

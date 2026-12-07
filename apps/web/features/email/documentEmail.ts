@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm"
 
-import { writeAudit } from "@/lib/audit"
+import { jobAuditActor, writeAuditEntryBestEffort } from "@/lib/audit"
 
 import { logger } from "@/lib/logger"
 
@@ -38,6 +38,9 @@ export type DocumentEmailAttachment = {
 export type DocumentEmailInput = {
   documentType: "invoice" | "proposal" | "contract"
   documentId: string
+  // The job that sends it, named as the audit entry's `system` actor.
+  job:
+    "invoice.email.send" | "invoice.reminder.send" | "proposal.email.send" | "contract.email.send"
   recipientEmail: string
   recipientName: string
   // The occasion the mail is sent for, and half of the idempotency key. Two different mails about
@@ -122,13 +125,10 @@ export async function sendDocumentEmail(input: DocumentEmailInput): Promise<Docu
       .where(eq(emailLogs.id, log.id))
   }
 
-  await writeAudit(toAuditEvent(input), {
-    actorUserId: null,
-    targetEntityType: input.documentType,
-    targetEntityId: input.documentId,
-    metadata: { occasion: input.occasion, pdfAttached: attachment !== null },
-    ipAddress: null,
-    userAgent: null
+  await writeAuditEntryBestEffort(toAuditEvent(input), {
+    actor: jobAuditActor(input.job),
+    target: { type: input.documentType, id: input.documentId },
+    metadata: { occasion: input.occasion, pdfAttached: attachment !== null }
   })
 
   return "sent"
@@ -163,7 +163,9 @@ function toOccasion(metadata: unknown): string | null {
   return typeof occasion === "string" ? occasion : null
 }
 
-function toAuditEvent(input: DocumentEmailInput): string {
+function toAuditEvent(
+  input: DocumentEmailInput
+): `${DocumentEmailInput["documentType"]}.email_sent` {
   return `${input.documentType}.email_sent`
 }
 

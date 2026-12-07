@@ -1,3 +1,5 @@
+import { type JobName } from "@/lib/jobs"
+
 // How a password sign-in proved itself. Written only on the sign-in events: an ordinary signed-in
 // action records no method until the session carries the one it was established with.
 export type AuditSignInMethod = "password" | "password_totp" | "password_backup_code"
@@ -49,3 +51,12 @@ export type AuditActor =
     }
   | { type: "anonymous" }
   | { type: "host_cli"; command: `remit:${string}` }
+
+// A job's own principal, named by its `JobMap` entry, so a reader can tell which job wrote the row
+// from the same name the scheduler and the queue metrics use.
+export function jobAuditActor(
+  job: JobName,
+  onBehalfOfUserId: string | null = null
+): Extract<AuditActor, { type: "system" }> {
+  return { type: "system", name: job, onBehalfOfUserId, authMethod: "none" }
+}

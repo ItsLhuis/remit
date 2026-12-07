@@ -9,7 +9,12 @@ import { type AuditActor } from "./actor"
 import { type RateLimitTripLocation } from "./events"
 import { writeAuditEntryBestEffort } from "./writeAuditEntry"
 
-export { type AuditActor, type AuditAuthMethod, type AuditSignInMethod } from "./actor"
+export {
+  jobAuditActor,
+  type AuditActor,
+  type AuditAuthMethod,
+  type AuditSignInMethod
+} from "./actor"
 export { type AuditEventMap, type AuditEventName } from "./events"
 export {
   AuditMetadataError,

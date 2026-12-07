@@ -266,7 +266,14 @@ describe("webhook delivery", () => {
 
     expect(row?.active).toBe(false)
     expect(row?.disabledReason).toBe("consecutive_failures")
-    expect(audits).toHaveLength(1)
+    expect(audits).toEqual([
+      expect.objectContaining({
+        actorType: "system",
+        actorId: "webhook.delivery.send",
+        targetEntityType: "webhook_endpoint",
+        targetEntityId: endpoint.id
+      })
+    ])
   })
 
   test("a failed delivery never reads failed before its endpoint's streak counts it", async () => {

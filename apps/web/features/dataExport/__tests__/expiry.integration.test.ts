@@ -63,6 +63,9 @@ test("records the expiry in the audit log by count", async () => {
 
   expect(entry).toMatchObject({
     event: "data_export.expired",
+    actorType: "system",
+    actorId: "retention.purge.sweep",
+    targetEntityType: "data_export",
     metadata: { expiredCount: 1, storageObjects: 0 }
   })
 })

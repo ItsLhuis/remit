@@ -2,7 +2,7 @@ import { Readable } from "node:stream"
 
 import { and, eq } from "drizzle-orm"
 
-import { writeAudit } from "@/lib/audit"
+import { jobAuditActor, writeAuditEntryBestEffort } from "@/lib/audit"
 
 import { logger } from "@/lib/logger"
 
@@ -67,13 +67,10 @@ export async function renderReportPdf(payload: { reportExportId: string }): Prom
     // worker with no request behind it, and inventing the requester's last known address would put a
     // value in the audit log that nothing observed. The row count says how much was rendered; the
     // rows themselves never reach the log.
-    await writeAudit("report.pdf_export.completed", {
-      actorUserId: claimed.requestedByUserId,
-      targetEntityType: "report_export",
-      targetEntityId: claimed.id,
-      metadata: { report: claimed.report, rowCount },
-      ipAddress: null,
-      userAgent: null
+    await writeAuditEntryBestEffort("report.pdf_export.completed", {
+      actor: jobAuditActor("report.pdf.render", claimed.requestedByUserId),
+      target: { type: "report_export", id: claimed.id },
+      metadata: { report: claimed.report, rowCount }
     })
   } catch (error) {
     await failReportExport(claimed, error)
@@ -164,12 +161,9 @@ async function failReportExport(claimed: ClaimedReportExport, error: unknown): P
     .set({ status: "failed", failureReason: reason, completedAt: new Date() })
     .where(eq(reportExports.id, claimed.id))
 
-  await writeAudit("report.pdf_export.failed", {
-    actorUserId: claimed.requestedByUserId,
-    targetEntityType: "report_export",
-    targetEntityId: claimed.id,
-    metadata: { report: claimed.report, reason },
-    ipAddress: null,
-    userAgent: null
+  await writeAuditEntryBestEffort("report.pdf_export.failed", {
+    actor: jobAuditActor("report.pdf.render", claimed.requestedByUserId),
+    target: { type: "report_export", id: claimed.id },
+    metadata: { report: claimed.report, reason }
   })
 }

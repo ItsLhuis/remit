@@ -100,18 +100,19 @@ export async function setBackupState(
 }
 
 // How many archives the audit trail says the schedule has taken, told apart from an operator's by
-// the user agent `features/backups/jobs.ts` writes. A count rather than a time window, so the
+// the `system` actor `features/backups/jobs.ts` writes. A count rather than a time window, so the
 // database's clock and this process's never have to agree.
 export async function countScheduledBackups(): Promise<number> {
   const { database, schema } = await loadAppContext()
 
   const rows = await database
-    .select({ id: schema.auditLogs.id })
+    .select({ event: schema.auditLogs.event })
     .from(schema.auditLogs)
     .where(
       and(
         eq(schema.auditLogs.event, "instance.backup.completed"),
-        eq(schema.auditLogs.userAgent, "worker/backup")
+        eq(schema.auditLogs.actorType, "system"),
+        eq(schema.auditLogs.actorId, "backup.run.sweep")
       )
     )
 

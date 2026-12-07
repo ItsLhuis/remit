@@ -117,9 +117,10 @@ test("writes one audit entry carrying the per-table deleted counts", async () =>
 
   expect(entries).toHaveLength(1)
   expect(entries[0]).toMatchObject({
-    actorUserId: null,
-    targetEntityType: "instance",
-    userAgent: "cli/reset-data"
+    actorType: "host_cli",
+    actorId: "remit:reset-data",
+    authMethod: "host_shell",
+    targetEntityType: "instance"
   })
   expect(entries[0]?.metadata).toMatchObject({
     deletedCounts: { clients: clientsBefore },

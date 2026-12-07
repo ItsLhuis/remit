@@ -117,7 +117,7 @@ passes `pnpm lint` and `pnpm typecheck`. Each task that changes behaviour adds i
   - Verify:
     `pnpm exec vitest run apps/web/features/clients apps/web/features/leads apps/web/features/projects apps/web/features/tasks apps/web/features/timeTracking apps/web/features/expenses apps/web/features/attachments apps/web/features/templates apps/web/features/activityLog apps/web/features/trash apps/web/features/dataExport apps/web/features/reports apps/web/features/settings`
 
-- [ ] 8. Convert system and host writers to one row builder
+- [x] 8. Convert system and host writers to one row builder
   - Do:
     - Jobs and system paths write a `system` actor named by the job, with the requester as
       `on_behalf_of` when the row names one (`data_exports.requested_by_user_id`). This covers every

@@ -4,7 +4,7 @@ import { formatCurrency, formatDay } from "@remit/core"
 
 import { t } from "@/lib/i18n/server"
 
-import { writeAudit } from "@/lib/audit"
+import { jobAuditActor, writeAuditEntryBestEffort } from "@/lib/audit"
 
 import { logger } from "@/lib/logger"
 
@@ -115,13 +115,10 @@ async function announceOverdue(row: OverdueCandidate, now: Date): Promise<void> 
 
   // Audit first, emit second: the audit row is what stops the next sweep announcing this invoice
   // again, so a crash between the two costs a missed subscriber rather than a duplicate every night.
-  await writeAudit("invoice.overdue", {
-    actorUserId: null,
-    targetEntityType: "invoice",
-    targetEntityId: row.id,
-    metadata: { clientId: row.clientId, daysOverdue },
-    ipAddress: null,
-    userAgent: null
+  await writeAuditEntryBestEffort("invoice.overdue", {
+    actor: jobAuditActor("invoice.overdue.sweep"),
+    target: { type: "invoice", id: row.id },
+    metadata: { clientId: row.clientId, daysOverdue }
   })
 
   await emitInvoiceOverdue({ invoiceId: row.id, clientId: row.clientId, daysOverdue })
@@ -231,6 +228,7 @@ async function sendInvoiceReminder(payload: {
   await sendDocumentEmail({
     documentType: "invoice",
     documentId: target.id,
+    job: "invoice.reminder.send",
     recipientEmail: target.recipientEmail,
     recipientName: target.recipientName,
     // The offset and phase are part of the occasion, so a "3 days before" and a "7 days after"
@@ -242,13 +240,10 @@ async function sendInvoiceReminder(payload: {
     attachment: await getInvoicePdfAttachment(target.id)
   })
 
-  await writeAudit("invoice.reminder_sent", {
-    actorUserId: null,
-    targetEntityType: "invoice",
-    targetEntityId: target.id,
-    metadata: { offsetDays: payload.offsetDays, phase: payload.phase },
-    ipAddress: null,
-    userAgent: null
+  await writeAuditEntryBestEffort("invoice.reminder_sent", {
+    actor: jobAuditActor("invoice.reminder.send"),
+    target: { type: "invoice", id: target.id },
+    metadata: { offsetDays: payload.offsetDays, phase: payload.phase }
   })
 
   await emitInvoiceReminderSent({

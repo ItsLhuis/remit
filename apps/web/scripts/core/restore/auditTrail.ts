@@ -2,6 +2,8 @@ import { sql } from "drizzle-orm"
 
 import type postgres from "postgres"
 
+import { type AuditEventMap } from "@/lib/audit/events"
+
 import { releaseBackupLock } from "@/lib/backups/backupLock"
 
 import { writeOperationalAudit } from "../audit/operationalAudit"
@@ -22,7 +24,7 @@ export type RestoreAuditEvent =
 
 export type RestoreAuditRecord = {
   event: RestoreAuditEvent
-  metadata: Record<string, unknown>
+  metadata: AuditEventMap[RestoreAuditEvent]
 }
 
 export type RestoreRuntimeState = {
@@ -37,12 +39,12 @@ export type RestoreRuntimeState = {
   workDir: string | null
 }
 
-const CLI_USER_AGENT = "cli/restore"
+const RESTORE_ACTOR = { type: "host_cli", command: "remit:restore" } as const
 
-export async function writeRestoreAudit(
+export async function writeRestoreAudit<TEvent extends RestoreAuditEvent>(
   state: RestoreRuntimeState,
-  event: RestoreAuditEvent,
-  metadata: Record<string, unknown>
+  event: TEvent,
+  metadata: AuditEventMap[TEvent]
 ): Promise<void> {
   if (!state.database || !state.schema) {
     throw new RestoreCliError(
@@ -55,12 +57,11 @@ export async function writeRestoreAudit(
     state.auditTrail.push({ event, metadata })
   }
 
-  await writeOperationalAudit({
+  await writeOperationalAudit<RestoreAuditEvent>({
     database: state.database,
     schema: state.schema,
     event,
-    metadata,
-    userAgent: CLI_USER_AGENT
+    entry: { actor: RESTORE_ACTOR, metadata }
   })
 }
 
@@ -81,15 +82,14 @@ export async function replayPreRestoreAuditTrail(state: RestoreRuntimeState): Pr
   }
 
   for (const record of state.auditTrail) {
-    await writeOperationalAudit({
+    await writeOperationalAudit<RestoreAuditEvent>({
       database: state.database,
       schema: state.schema,
       event: record.event,
-      metadata: {
-        ...record.metadata,
-        replayedAfterDatabaseRestore: true
-      },
-      userAgent: CLI_USER_AGENT
+      entry: {
+        actor: RESTORE_ACTOR,
+        metadata: { ...record.metadata, replayedAfterDatabaseRestore: true }
+      }
     })
   }
 
