@@ -243,4 +243,29 @@ describe("invoice late fee on the document", () => {
 
     expect(detail?.lateFee?.shownOnDocument).toBe(true)
   })
+
+  test("reads the terms of a fee whose entry stored the percentage as a number", async () => {
+    const { getInvoiceDetail } = await import("../queries")
+
+    const invoice = await makeInvoice({ status: "sent", totalCents: 105_000, lateFeeCents: 5_000 })
+
+    await database.insert(auditLogs).values({
+      event: "invoice.late_fee.applied",
+      targetEntityType: "invoice",
+      targetEntityId: invoice.id,
+      metadata: {
+        clientId: invoice.clientId,
+        feeCents: 5_000,
+        daysLate: 17,
+        policy: { kind: "percentage", percentage: 1.5, graceDays: 3 }
+      }
+    })
+
+    const detail = await getInvoiceDetail({ id: invoice.id })
+
+    expect(detail?.lateFee).toMatchObject({
+      daysLate: 17,
+      policy: { kind: "percentage", percentage: 1.5 }
+    })
+  })
 })

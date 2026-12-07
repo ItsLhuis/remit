@@ -2,11 +2,12 @@ import { type auditLogs } from "@/database/schema"
 
 import { type ColumnKey, type TableDeclaration } from "./types"
 
-// `target_entity_type` is a text column, not an enum, so nothing proves this list complete: it names
-// every value a writer passes to `buildAuditRow` in lib/audit/row.ts, which builds every row, and
-// to the legacy `writeAudit` in lib/audit/index.ts. A writer that passes a new value adds it here. A `team_member` target carries the member's user id;
-// `instance`, `report` and `team_invitation` name no row, the last carrying the digest of an
-// invitation id (`toInvitationAuditId` in features/team/services/invitationAuditId.ts).
+// `target_entity_type` is a text column, not an enum, so nothing proves this list complete: it
+// names every value a writer passes to `buildAuditRow` in lib/audit/row.ts, which builds every
+// row, and to the legacy `writeAudit` in lib/audit/index.ts. A writer that passes a new value adds
+// it here. A `team_member` target carries the member's user id; `instance`, `report` and
+// `team_invitation` name no row, the last carrying the digest of an invitation id
+// (`toInvitationAuditId` in features/team/services/invitationAuditId.ts).
 const targetSubject = {
   polymorphic: {
     typeColumn: "targetEntityType",
