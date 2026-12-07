@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test, vi } from "vitest"
+import { beforeEach, expect, test, vi } from "vitest"
 
 import { attachments, auditLogs, uploads } from "@/database/schema"
 
@@ -77,96 +77,94 @@ const principal = {
   actorRoles: ["owner"]
 }
 
-describe("attachment audit entries", () => {
-  beforeEach(async () => {
-    vi.clearAllMocks()
+beforeEach(async () => {
+  vi.clearAllMocks()
 
-    mocks.headers.mockResolvedValue(new Headers({ "user-agent": "Vitest" }))
-    mocks.getSession.mockResolvedValue({ session: { id: ownerSessionId }, user: { id: ownerId } })
-    mocks.getCurrentRole.mockResolvedValue("owner")
-    mocks.verifyUploadedObject.mockResolvedValue({
-      sizeBytes: 2048,
-      checksumSha256: "d".repeat(64)
-    })
-
-    await makeSettings()
-    await makeUser({ id: ownerId, email: "owner-attachment-audit@example.com" })
+  mocks.headers.mockResolvedValue(new Headers({ "user-agent": "Vitest" }))
+  mocks.getSession.mockResolvedValue({ session: { id: ownerSessionId }, user: { id: ownerId } })
+  mocks.getCurrentRole.mockResolvedValue("owner")
+  mocks.verifyUploadedObject.mockResolvedValue({
+    sizeBytes: 2048,
+    checksumSha256: "d".repeat(64)
   })
 
-  test("records an added file by its id, type and size, never its name", async () => {
-    const { addAttachment } = await import("../mutations")
+  await makeSettings()
+  await makeUser({ id: ownerId, email: "owner-attachment-audit@example.com" })
+})
 
-    const client = await makeClient()
+test("records an added file by its id, type and size, never its name", async () => {
+  const { addAttachment } = await import("../mutations")
 
-    const result = await addAttachment({
-      parentType: "client",
-      parentId: client.id,
-      objectKey: `attachments/${crypto.randomUUID()}.pdf`,
-      filename: "Ada Lovelace medical report.pdf",
-      mimeType: "application/pdf",
-      sizeBytes: 2048
-    })
+  const client = await makeClient()
 
-    if ("error" in result) throw new Error(result.error)
-
-    const [entry] = await database.select().from(auditLogs)
-
-    expect(entry).toMatchObject({
-      event: "attachment.added",
-      ...principal,
-      targetEntityType: "client",
-      targetEntityId: client.id,
-      metadata: { attachmentId: result.data.id, mimeType: "application/pdf", sizeBytes: 2048 }
-    })
-    expect(JSON.stringify(entry?.metadata)).not.toContain("Lovelace")
+  const result = await addAttachment({
+    parentType: "client",
+    parentId: client.id,
+    objectKey: `attachments/${crypto.randomUUID()}.pdf`,
+    filename: "Ada Lovelace medical report.pdf",
+    mimeType: "application/pdf",
+    sizeBytes: 2048
   })
 
-  test("records a removed file by its type and size, never its name", async () => {
-    const { removeAttachment } = await import("../mutations")
+  if ("error" in result) throw new Error(result.error)
 
-    const client = await makeClient()
-    const upload = await makeUpload({
-      bucket: "documents",
-      filename: "Ada Lovelace contract.pdf",
-      mimeType: "application/pdf",
-      sizeBytes: 4096
-    })
-    const attachment = await makeAttachment({ clientId: client.id, uploadId: upload.id })
+  const [entry] = await database.select().from(auditLogs)
 
-    await removeAttachment({ id: attachment.id })
+  expect(entry).toMatchObject({
+    event: "attachment.added",
+    ...principal,
+    targetEntityType: "client",
+    targetEntityId: client.id,
+    metadata: { attachmentId: result.data.id, mimeType: "application/pdf", sizeBytes: 2048 }
+  })
+  expect(JSON.stringify(entry?.metadata)).not.toContain("Lovelace")
+})
 
-    const [entry] = await database.select().from(auditLogs)
+test("records a removed file by its type and size, never its name", async () => {
+  const { removeAttachment } = await import("../mutations")
 
-    expect(entry).toMatchObject({
-      event: "attachment.removed",
-      ...principal,
-      targetEntityType: "attachment",
-      targetEntityId: attachment.id,
-      metadata: { mimeType: "application/pdf", sizeBytes: 4096 }
-    })
-    expect(JSON.stringify(entry?.metadata)).not.toContain("Lovelace")
+  const client = await makeClient()
+  const upload = await makeUpload({
+    bucket: "documents",
+    filename: "Ada Lovelace contract.pdf",
+    mimeType: "application/pdf",
+    sizeBytes: 4096
+  })
+  const attachment = await makeAttachment({ clientId: client.id, uploadId: upload.id })
+
+  await removeAttachment({ id: attachment.id })
+
+  const [entry] = await database.select().from(auditLogs)
+
+  expect(entry).toMatchObject({
+    event: "attachment.removed",
+    ...principal,
+    targetEntityType: "attachment",
+    targetEntityId: attachment.id,
+    metadata: { mimeType: "application/pdf", sizeBytes: 4096 }
+  })
+  expect(JSON.stringify(entry?.metadata)).not.toContain("Lovelace")
+})
+
+test("attaches nothing when the entry of the attachment cannot be written", async () => {
+  const { addAttachment } = await import("../mutations")
+
+  const client = await makeClient()
+
+  mocks.auditInsertFailure.mockImplementationOnce(() => {
+    throw new Error("audit insert refused")
   })
 
-  test("attaches nothing when the entry of the attachment cannot be written", async () => {
-    const { addAttachment } = await import("../mutations")
-
-    const client = await makeClient()
-
-    mocks.auditInsertFailure.mockImplementationOnce(() => {
-      throw new Error("audit insert refused")
-    })
-
-    const result = await addAttachment({
-      parentType: "client",
-      parentId: client.id,
-      objectKey: `attachments/${crypto.randomUUID()}.pdf`,
-      filename: "nda.pdf",
-      mimeType: "application/pdf",
-      sizeBytes: 2048
-    })
-
-    expect(result).toEqual({ error: expect.any(String) })
-    expect(await database.select().from(attachments)).toHaveLength(0)
-    expect(await database.select().from(uploads)).toHaveLength(0)
+  const result = await addAttachment({
+    parentType: "client",
+    parentId: client.id,
+    objectKey: `attachments/${crypto.randomUUID()}.pdf`,
+    filename: "nda.pdf",
+    mimeType: "application/pdf",
+    sizeBytes: 2048
   })
+
+  expect(result).toEqual({ error: expect.any(String) })
+  expect(await database.select().from(attachments)).toHaveLength(0)
+  expect(await database.select().from(uploads)).toHaveLength(0)
 })
