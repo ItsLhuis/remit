@@ -111,8 +111,8 @@ export type AuditEventMap = AuditEventCatalog<{
   "team.invitation.accepted": { role: string }
   "team.invitation.canceled": { role: string }
 
-  "api_token.created": { name: string; scopes: readonly string[]; expiresAt: string | null }
-  "api_token.revoked": { name: string }
+  "api_token.created": { scopes: readonly string[]; expiresAt: string | null }
+  "api_token.revoked": Record<string, never>
   "mcp.tool.called": {
     tool: string
     arguments: AuditMetadataObject

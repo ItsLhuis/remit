@@ -112,6 +112,7 @@ What each GAP-88 event records instead:
 | `proposal.accepted`, `proposal.rejected`                   | `respondentEmail`   | `otpId` (Q5)                                                                                                                                                                               |
 | `attachment.added`, `attachment.removed`                   | `filename`          | Attachment id, MIME type, size                                                                                                                                                             |
 | `expense.exported`                                         | Free-text filter    | `searched: true`, the rule MCP's `toAuditArguments` already follows                                                                                                                        |
+| `api_token.created`, `api_token.revoked`                   | `name`              | The token id as target                                                                                                                                                                     |
 | `instance.restore.aborted`                                 | Unchanged           | Already redacted by `redactRestoreReason`; the plan re-checks it                                                                                                                           |
 
 The data-class registry entry for `audit_logs.metadata` becomes `sensitivity: "normal"`,
@@ -467,6 +468,9 @@ Q1 to Q7 were accepted as recommended.
 - **A42 The sweep on both queues.** `precision: 'second'` is confirmed on the pinned pg-boss 12.40.1
   in the job-queue guard suite. On BullMQ the sweep's jobs are removed on completion and on failure.
   The sweep's job retention on pg-boss is registered as a gap owned by `job-queues`.
+- **A46 Token names leave the audit row.** The owner decided during task 9 that `api_token.created`
+  and `api_token.revoked` drop `name`, the text the token's creator typed, and the copy scrubs it
+  from the legacy rows of both events, so `audit_logs.metadata` carries ids and closed values only.
 
 ## Open questions
 

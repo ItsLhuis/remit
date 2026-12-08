@@ -23,7 +23,8 @@ const REPLAYED_MIGRATIONS = [
   "0013_boring_sabretooth.sql",
   "0015_reshape_audit_logs.sql",
   "0016_pink_lockjaw.sql",
-  "0017_tough_sebastian_shaw.sql"
+  "0017_tough_sebastian_shaw.sql",
+  "0018_stamp_audit_log_inserts.sql"
 ]
 
 const PROBE_SCHEMA = "audit_logs_contract_probe"
@@ -48,6 +49,9 @@ const HISTORY_ORDER = [
   "auth.password_reset.email_requested",
   "auth.password_reset.cli_issued",
   "instance.backup.completed",
+  "instance.restore.completed",
+  "auth.login.failed",
+  "instance.restore.completed",
   "team.member.invited",
   "team.invitation.canceled",
   "contract.signed",
@@ -60,6 +64,8 @@ const HISTORY_ORDER = [
   "attachment.removed",
   "expense.exported",
   "invoice.overdue",
+  "api_token.created",
+  "api_token.revoked",
   "mcp.tool.called",
   "audit.log.reshaped"
 ]
@@ -72,7 +78,9 @@ type ProbeRow = {
   auth_method: string | null
   actor_roles: string[] | null
   metadata: Record<string, unknown> | null
-  written_by_migration: boolean
+  ip_address: string | null
+  user_agent: string | null
+  tx_id_is_copying_transaction: boolean
   created_at: string
 }
 
@@ -101,12 +109,12 @@ class RollbackProbe extends Error {
 }
 
 describe("contracting audit_logs over legacy rows", () => {
-  test("copies every row in history order under the migration's transaction id", async () => {
+  test("copies every row in history order under the copying transaction's id", async () => {
     const { rows, nextSeq } = await replayOverLegacyRows()
 
     expect(rows.map((row) => row.event)).toEqual(HISTORY_ORDER)
     expect(rows.map((row) => Number(row.seq))).toEqual(rows.map((_, index) => index + 1))
-    expect(rows.every((row) => row.written_by_migration)).toBe(true)
+    expect(rows.filter((row) => !row.tx_id_is_copying_transaction)).toEqual([])
     expect(Number(nextSeq)).toBe(rows.length + 1)
   })
 
@@ -123,7 +131,7 @@ describe("contracting audit_logs over legacy rows", () => {
     const actorOf = (event: string) => {
       const row = rows.find((candidate) => candidate.event === event)
 
-      return row && [row.actor_type, row.actor_id, row.auth_method, row.actor_roles]
+      return row && actorFields(row)
     }
 
     expect({
@@ -146,8 +154,27 @@ describe("contracting audit_logs over legacy rows", () => {
       otpRequest: ["public_link", PROPOSAL_ID, "link", null],
       contract: ["public_link", CONTRACT_ID, "link", null],
       checkout: ["public_link", INVOICE_ID, "link", null],
-      other: ["system", "legacy", null, null],
+      other: ["system", "legacy", "none", null],
       typed: ["api_token", TOKEN_ID, "api_token", ["owner"]]
+    })
+  })
+
+  test("names a host command only from a pair its command wrote with no address", async () => {
+    const { rows } = await replayOverLegacyRows()
+    const actorsOf = (event: string, userAgent: string) =>
+      rows
+        .filter((row) => row.event === event && row.user_agent === userAgent)
+        .map((row) => [...actorFields(row), row.ip_address])
+
+    expect({
+      spoofedSignIn: actorsOf("auth.login.failed", "cli/restore"),
+      restore: actorsOf("instance.restore.completed", "cli/restore")
+    }).toEqual({
+      spoofedSignIn: [["anonymous", null, null, null, "203.0.113.7"]],
+      restore: [
+        ["host_cli", "remit:restore", "host_shell", null, null],
+        ["system", "legacy", "none", null, "203.0.113.7"]
+      ]
     })
   })
 
@@ -168,6 +195,8 @@ describe("contracting audit_logs over legacy rows", () => {
       attached: metadataOf("attachment.added"),
       removed: metadataOf("attachment.removed"),
       exported: metadataOf("expense.exported"),
+      tokenCreated: metadataOf("api_token.created"),
+      tokenRevoked: metadataOf("api_token.revoked"),
       untouched: metadataOf("client.created")
     }).toEqual({
       failedSignIn: { stage: "password" },
@@ -182,6 +211,8 @@ describe("contracting audit_logs over legacy rows", () => {
       attached: { mimeType: "application/pdf" },
       removed: {},
       exported: { rowCount: 3, filters: { status: "draft" } },
+      tokenCreated: { scopes: ["clients:read"], expiresAt: null },
+      tokenRevoked: {},
       untouched: { email: "kept@example.com" }
     })
   })
@@ -290,58 +321,72 @@ const LEGACY_TABLE = [
 const LEGACY_ROWS = `
   INSERT INTO audit_logs
     (id, event, actor_user_id, actor_role, target_entity_type, target_entity_id, metadata,
-     user_agent, created_at)
+     ip_address, user_agent, created_at)
   VALUES
     ('00000000-0000-4000-8000-000000000002', 'client.created', '${OWNER_ID}', 'owner', 'client',
-     NULL, '{"email": "kept@example.com"}', NULL, '2026-01-01T09:00:00Z'),
+     NULL, '{"email": "kept@example.com"}', NULL, NULL, '2026-01-01T09:00:00Z'),
     ('00000000-0000-4000-8000-000000000001', 'auth.login.failed', NULL, NULL, NULL, NULL,
-     '{"email": "someone@example.com", "stage": "password"}', NULL, '2026-01-01T09:00:00Z'),
+     '{"email": "someone@example.com", "stage": "password"}', NULL, NULL, '2026-01-01T09:00:00Z'),
     (gen_random_uuid(), 'auth.password_reset.email_requested', NULL, NULL, NULL, NULL,
-     '{"email": "someone@example.com"}', NULL, '2026-01-02T09:00:00Z'),
+     '{"email": "someone@example.com"}', NULL, NULL, '2026-01-02T09:00:00Z'),
     (gen_random_uuid(), 'auth.password_reset.cli_issued', NULL, NULL, 'user', '${OWNER_ID}',
      '{"email": "o@example.com", "name": "Owner", "previousMustChangePassword": false}',
-     'cli/reset-password', '2026-01-03T09:00:00Z'),
+     NULL, 'cli/reset-password', '2026-01-03T09:00:00Z'),
     (gen_random_uuid(), 'instance.backup.completed', NULL, NULL, 'instance', NULL, '{}',
-     'worker/backup', '2026-01-04T09:00:00Z'),
+     NULL, 'worker/backup', '2026-01-04T09:00:00Z'),
+    (gen_random_uuid(), 'instance.restore.completed', NULL, NULL, 'instance', NULL, '{}',
+     NULL, 'cli/restore', '2026-01-04T10:00:00Z'),
+    (gen_random_uuid(), 'auth.login.failed', NULL, NULL, NULL, NULL, '{"stage": "password"}',
+     '203.0.113.7', 'cli/restore', '2026-01-04T11:00:00Z'),
+    (gen_random_uuid(), 'instance.restore.completed', NULL, NULL, 'instance', NULL, '{}',
+     '203.0.113.7', 'cli/restore', '2026-01-04T12:00:00Z'),
     (gen_random_uuid(), 'team.member.invited', '${OWNER_ID}', 'owner', 'team_invitation', NULL,
-     '{"email": "new@example.com", "role": "accountant"}', NULL, '2026-01-05T09:00:00Z'),
+     '{"email": "new@example.com", "role": "accountant"}', NULL, NULL, '2026-01-05T09:00:00Z'),
     (gen_random_uuid(), 'team.invitation.canceled', '${OWNER_ID}', 'owner', 'team_invitation', NULL,
-     '{"email": "new@example.com", "role": "accountant"}', NULL, '2026-01-06T09:00:00Z'),
+     '{"email": "new@example.com", "role": "accountant"}', NULL, NULL, '2026-01-06T09:00:00Z'),
     (gen_random_uuid(), 'contract.signed', NULL, NULL, 'contract', '${CONTRACT_ID}',
-     '{"signatureId": "signature-1", "signerEmail": "c@example.com"}', NULL,
+     '{"signatureId": "signature-1", "signerEmail": "c@example.com"}', NULL, NULL,
      '2026-01-07T09:00:00Z'),
     (gen_random_uuid(), 'contract.terminated', '${OWNER_ID}', 'owner', 'contract', '${CONTRACT_ID}',
-     '{"previousStatus": "signed", "terminationReason": "Typed by a person"}', NULL,
+     '{"previousStatus": "signed", "terminationReason": "Typed by a person"}', NULL, NULL,
      '2026-01-08T09:00:00Z'),
-    (gen_random_uuid(), 'proposal.otp.requested', NULL, NULL, 'proposal', '${PROPOSAL_ID}', '{}', NULL,
-     '2026-01-09T09:00:00Z'),
+    (gen_random_uuid(), 'proposal.otp.requested', NULL, NULL, 'proposal', '${PROPOSAL_ID}', '{}',
+     NULL, NULL, '2026-01-09T09:00:00Z'),
     (gen_random_uuid(), 'proposal.accepted', NULL, NULL, 'proposal', '${PROPOSAL_ID}',
-     '{"action": "accept", "otpId": "otp-1", "respondentEmail": "c@example.com"}', NULL,
+     '{"action": "accept", "otpId": "otp-1", "respondentEmail": "c@example.com"}', NULL, NULL,
      '2026-01-10T09:00:00Z'),
     (gen_random_uuid(), 'proposal.rejected', NULL, NULL, 'proposal', '${PROPOSAL_ID}',
-     '{"action": "reject", "otpId": "otp-2", "respondentEmail": "c@example.com"}', NULL,
+     '{"action": "reject", "otpId": "otp-2", "respondentEmail": "c@example.com"}', NULL, NULL,
      '2026-01-11T09:00:00Z'),
     (gen_random_uuid(), 'payment.stripe.checkout_started', NULL, NULL, 'invoice', '${INVOICE_ID}',
-     '{}', NULL, '2026-01-12T09:00:00Z'),
+     '{}', NULL, NULL, '2026-01-12T09:00:00Z'),
     (gen_random_uuid(), 'attachment.added', '${OWNER_ID}', 'owner', 'client', NULL,
-     '{"filename": "passport.pdf", "mimeType": "application/pdf"}', NULL, '2026-01-13T09:00:00Z'),
+     '{"filename": "passport.pdf", "mimeType": "application/pdf"}', NULL, NULL, '2026-01-13T09:00:00Z'),
     (gen_random_uuid(), 'attachment.removed', '${OWNER_ID}', 'owner', 'attachment', NULL,
-     '{"filename": "passport.pdf"}', NULL, '2026-01-14T09:00:00Z'),
+     '{"filename": "passport.pdf"}', NULL, NULL, '2026-01-14T09:00:00Z'),
     (gen_random_uuid(), 'expense.exported', '${OWNER_ID}', 'owner', NULL, NULL,
-     '{"rowCount": 3, "filters": {"search": "typed text", "status": "draft"}}', NULL,
+     '{"rowCount": 3, "filters": {"search": "typed text", "status": "draft"}}', NULL, NULL,
      '2026-01-15T09:00:00Z'),
-    (gen_random_uuid(), 'invoice.overdue', NULL, NULL, 'invoice', '${INVOICE_ID}', '{}', NULL,
-     '2026-01-16T09:00:00Z')
+    (gen_random_uuid(), 'invoice.overdue', NULL, NULL, 'invoice', '${INVOICE_ID}', '{}', NULL, NULL,
+     '2026-01-16T09:00:00Z'),
+    (gen_random_uuid(), 'api_token.created', '${OWNER_ID}', 'owner', 'api_token', '${TOKEN_ID}',
+     '{"name": "Script", "scopes": ["clients:read"], "expiresAt": null}', NULL, NULL,
+     '2026-01-17T09:00:00Z'),
+    (gen_random_uuid(), 'api_token.revoked', '${OWNER_ID}', 'owner', 'api_token', '${TOKEN_ID}',
+     '{"name": "Script"}', NULL, NULL, '2026-01-18T09:00:00Z')
 `
 
-// A row written between the expand and the contract, already carrying its principal.
+// A row written between the expand and the contract, already carrying its principal. Every other
+// probe row is written in the probe's own transaction, the one that also runs the copy, so this
+// row's `tx_id` is the only one a copy that kept `tx_id` would leave behind. No trigger overwrites
+// it yet: the stamping trigger comes after the copy.
 const TYPED_ROW = `
   INSERT INTO audit_logs
     (event, actor_type, actor_id, on_behalf_of_type, on_behalf_of_id, auth_method, actor_roles,
-     created_at)
+     tx_id, created_at)
   VALUES
     ('mcp.tool.called', 'api_token', '${TOKEN_ID}', 'user', '${OWNER_ID}', 'api_token',
-     ARRAY['owner'], '${INSTANT}')
+     ARRAY['owner'], '1'::xid8, '${INSTANT}')
 `
 
 async function replayOverLegacyRows(): Promise<ProbeResult> {
@@ -373,7 +418,8 @@ async function replayOverLegacyRows(): Promise<ProbeResult> {
 
     const rows = await transaction.unsafe<ProbeRow[]>(`
       SELECT seq::text AS seq, metadata, event, actor_type::text AS actor_type, actor_id,
-        auth_method, actor_roles, tx_id = pg_current_xact_id() AS written_by_migration,
+        auth_method, actor_roles, ip_address, user_agent,
+        tx_id = pg_current_xact_id() AS tx_id_is_copying_transaction,
         to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS created_at
       FROM audit_logs
       ORDER BY audit_logs.seq
@@ -395,6 +441,10 @@ async function replayOverLegacyRows(): Promise<ProbeResult> {
       refusals
     }
   })
+}
+
+function actorFields(row: ProbeRow) {
+  return [row.actor_type, row.actor_id, row.auth_method, row.actor_roles]
 }
 
 async function readCatalog(sql: postgres.Sql | postgres.TransactionSql, schema: string) {

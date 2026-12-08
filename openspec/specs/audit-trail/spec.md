@@ -124,17 +124,24 @@ Enforced by: `apps/web/lib/audit/__tests__/singleWriter.test.ts`
 
 The system SHALL have copied every entry written before the principal shape into it in the history
 order of their time and id, under the migration's own transaction id, naming as its actor the user
-it recorded, the host command or the scheduled backup its user agent names, `anonymous` for a
-sign-in event with no actor, the document of a public link's entry, or else the `system` actor
-`legacy`. The copy SHALL remove the metadata keys that named a person or carried typed text, and
-SHALL be recorded as one `audit.log.reshaped` entry with the number of rows copied and the keys
-removed.
+it recorded, the host command or the scheduled backup that wrote it, `anonymous` for a sign-in event
+with no actor, the document of a public link's entry, or else the `system` actor `legacy` with the
+auth method `none`. An entry SHALL count as a host command's or the scheduled backup's only when its
+user agent and event are a pair that command or the backup wrote and it records no address. The copy
+SHALL remove the metadata keys that named a person or carried typed text, and SHALL be recorded as
+one `audit.log.reshaped` entry with the number of rows copied and the keys removed.
 
 #### Scenario: An instance upgrades with a history of entries
 
 - WHEN the migration runs over entries written by the earlier writers
 - THEN each keeps its time, takes a `seq` in history order and its mapped actor, and carries no
   email, name, file name, termination reason or expense search term
+
+#### Scenario: A request claimed a host command's user agent
+
+- WHEN an entry a request wrote carries a host command's user agent, such as a failed sign-in sent
+  with `cli/restore`
+- THEN it is mapped by its other fields, here as `anonymous`, never as the host command
 
 #### Scenario: The rewrite is on the record
 
@@ -164,9 +171,10 @@ rotation, holding only a postgres.js client, through `insertAuditRowWithPostgres
 `openspec/specs/audit-actors/spec.md`.
 
 `apps/web/database/schema/auditLogs.ts` declares the table, its indexes and the two principal
-checks. `apps/web/drizzle/migrations/0015_reshape_audit_logs.sql` rebuilt it from the earlier shape
-and holds the UPDATE, DELETE and TRUNCATE guards (on `insert_only_guard()` from
-`0001_insert_only_guards.sql`) and the `audit_logs_stamp_insert` trigger.
+checks. `apps/web/drizzle/migrations/0001_insert_only_guards.sql` holds the UPDATE, DELETE and
+TRUNCATE guards, `0015_reshape_audit_logs.sql` rebuilt the table from the earlier shape and
+re-created them on it, and `0018_stamp_audit_log_inserts.sql` holds the `audit_logs_stamp_insert`
+trigger.
 
 ## Decisions
 
@@ -187,18 +195,19 @@ Rejected: a counter in process memory, which the scrape cannot see for a failure
 ### D3: The table was rebuilt by copy and swap, never by lifting its guards
 
 The earlier rows needed a `seq`, a principal and scrubbed metadata, which in place is an UPDATE the
-guard refuses. The migration copies every row into a table made `LIKE` the old one, drops the old
-one (DDL fires no row or TRUNCATE trigger), renames the copy and its indexes, key and sequence to
-the old names, and only then adds the guards and the stamping trigger, so the copies keep their
-times. It ran before any row was sealed, the one point where rows could still change. Drizzle-kit
-keeps the previous snapshot for a hand-written migration, so the generated migrations after it drop
-the old columns, and only then make `seq` the key: in a single migration drizzle-kit adds the new
-key before dropping the old one, which Postgres refuses. Rejected: `DISABLE TRIGGER` or
+guard refuses. The migration locks the table against inserts, copies every row into a table made
+`LIKE` the old one, drops the old one (DDL fires no row or TRUNCATE trigger), renames the copy and
+its indexes, key and sequence to the old names, and only then re-creates the guards; the stamping
+trigger follows in its own migration, so the copies keep their times. The copy is a one-time data
+reshape the squash drops, and the trigger reads only the final columns, so the squash keeps it
+unchanged. It ran before any row was sealed, the one point where rows could still change.
+Drizzle-kit keeps the previous snapshot for a hand-written migration, so the generated migrations
+after it drop the old columns, and only then make `seq` the key: in a single migration drizzle-kit
+adds the new key before dropping the old one, which Postgres refuses. Rejected: `DISABLE TRIGGER` or
 `session_replication_role`, which switch off the guarantee the table exists for; dropping and
 recreating it under the same name in one generated migration, which drizzle-kit can only do through
 an interactive rename prompt.
 
 ## Known limits
 
-- GAP-129: `api_token.created` and `api_token.revoked` still record the token's name, which its
-  creator typed.
+None.

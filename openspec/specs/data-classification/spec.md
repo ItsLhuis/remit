@@ -244,12 +244,13 @@ is free text: `projects.name`, `recurring_invoices.name`, `templates.name`, `api
 `tax_rates.name`, `expenses.category`, `leads.source`, `client_contacts.role`, `line_items.unit` and
 `uploads.filename`, beside the notes, reasons, titles and descriptions. `activity_logs.message_args`
 is free text because some entries copy typed text into it, and `audit_logs.metadata` is not, because
-its catalog holds ids, counts, flags and closed values (`openspec/specs/audit-trail/spec.md`; the
-token name is GAP-129). A person's or a business's own identity fields, and the business's own bank
-name (`settings.payment_bank_name`), are not: they are `personal` or `sensitive` already. A value
-with a technical format is not free text either: the document number prefixes, the SMTP, S3 backup
-and Stripe publishable-key settings, and `webhook_endpoints.url`. Rejected: flagging only long-form
-text such as notes, under which a project named after a person escapes the flag.
+its catalog holds ids, counts, flags and closed values (`openspec/specs/audit-trail/spec.md`): an
+entry names a row whose name a person typed, such as an API token, by its id, never by that name. A
+person's or a business's own identity fields, and the business's own bank name
+(`settings.payment_bank_name`), are not: they are `personal` or `sensitive` already. A value with a
+technical format is not free text either: the document number prefixes, the SMTP, S3 backup and
+Stripe publishable-key settings, and `webhook_endpoints.url`. Rejected: flagging only long-form text
+such as notes, under which a project named after a person escapes the flag.
 
 ## Known limits
 

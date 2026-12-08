@@ -85,6 +85,45 @@ describe("API token settings", () => {
     expect(JSON.stringify(entry)).not.toContain(result.data.secret)
   })
 
+  test("audits creation and revocation by the token's id, without the name its creator typed", async () => {
+    const { createApiToken, revokeApiToken } = await import("../mutations")
+
+    const created = await createApiToken({
+      name: "Script",
+      scopes: ["clients:read"],
+      expiry: "never"
+    })
+
+    if ("error" in created) throw new Error(created.error)
+
+    await revokeApiToken({ tokenId: created.data.token.id })
+
+    const entries = await database
+      .select({
+        event: auditLogs.event,
+        targetEntityType: auditLogs.targetEntityType,
+        targetEntityId: auditLogs.targetEntityId,
+        metadata: auditLogs.metadata
+      })
+      .from(auditLogs)
+      .orderBy(auditLogs.seq)
+
+    expect(entries).toEqual([
+      {
+        event: "api_token.created",
+        targetEntityType: "api_token",
+        targetEntityId: created.data.token.id,
+        metadata: { scopes: ["clients:read"], expiresAt: null }
+      },
+      {
+        event: "api_token.revoked",
+        targetEntityType: "api_token",
+        targetEntityId: created.data.token.id,
+        metadata: {}
+      }
+    ])
+  })
+
   test("refuses a role other than the owner and mints nothing", async () => {
     mocks.getCurrentRole.mockResolvedValue("accountant")
 

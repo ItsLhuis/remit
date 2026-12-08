@@ -37,9 +37,10 @@ const transactionId = customType<{ data: string; driverData: string }>({
 })
 
 // Insert-only, and every id is an id with no foreign key and no referential action, so a row
-// outlives everything it names. The UPDATE, DELETE and TRUNCATE guards, and the trigger that stamps
-// `tx_id` and `created_at` on every insert over whatever a writer passed, are hand-written in
-// migration `0015_reshape_audit_logs.sql`; the defaults below only keep both optional to a writer.
+// outlives everything it names. The UPDATE, DELETE and TRUNCATE guards
+// (`0001_insert_only_guards.sql`) and the trigger that stamps `tx_id` and `created_at` on every
+// insert over whatever a writer passed (`0018_stamp_audit_log_inserts.sql`) are hand-written
+// migrations; the defaults below only keep both optional to a writer.
 export const auditLogs = pgTable(
   "audit_logs",
   {

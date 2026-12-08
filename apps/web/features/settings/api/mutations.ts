@@ -81,7 +81,6 @@ export async function createApiToken(input: unknown): Promise<CreateApiTokenResu
     await writeAuditEntryBestEffort("api_token.created", {
       ...toApiTokenAuditEntry(context, row.id),
       metadata: {
-        name,
         scopes,
         expiresAt: row.expiresAt?.toISOString() ?? null
       }
@@ -133,7 +132,7 @@ export async function revokeApiToken(input: unknown): Promise<RevokeApiTokenResu
 
     await writeAuditEntryBestEffort("api_token.revoked", {
       ...toApiTokenAuditEntry(context, revoked.id),
-      metadata: { name: revoked.name }
+      metadata: {}
     })
 
     revalidatePath(apiSettingsPath)

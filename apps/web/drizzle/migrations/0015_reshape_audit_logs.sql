@@ -1,7 +1,10 @@
 -- Rebuilds `audit_logs` into its principal shape by copy and swap, in this migration's transaction.
 --
 -- Written by hand because Drizzle cannot express any of it: a data copy, the triggers, and a rename
--- of a table, its indexes, its primary key and its identity sequence. Drizzle-kit keeps the previous
+-- of a table, its indexes, its primary key and its identity sequence. It is a one-time data reshape
+-- that reads the columns of the earlier shape, so the squash before the schema freeze drops it: the
+-- generated baseline creates the table in its final shape, `0001_insert_only_guards.sql` guards it,
+-- and `0018_stamp_audit_log_inserts.sql` stamps its inserts. Drizzle-kit keeps the previous
 -- snapshot for a custom migration, so this file must leave the table exactly as that snapshot
 -- describes it, under the same names (the old columns, the `actor_user_id` foreign key included):
 -- the generated migration after it diffs from that snapshot and drops what this one still carries.
@@ -19,17 +22,25 @@
 -- - `tx_id` is this migration's own transaction id, which makes every copied row sealable once it
 --   commits.
 -- - A row written with a typed actor keeps its principal. Any other row is mapped once by
---   `legacy_actor` below, in this order: a user id makes it that `user`; a `cli/<command>` user agent
---   the `host_cli` actor `remit:<command>`; the `worker/backup` user agent the `system` actor
+--   `legacy_actor` below, in this order: a user id makes it that `user`; a row a host command wrote
+--   the `host_cli` actor `remit:<command>`; a row the scheduled backup wrote the `system` actor
 --   `backup.run.sweep`; an `auth.*` event with no actor `anonymous`; an event written by a public
 --   token route a `public_link` actor holding its target, the document whose link was used; anything
 --   else the `system` actor `legacy`.
 -- - The keys that named a person or carried typed text leave `metadata`, each only on the events
 --   that carried it.
 --
--- The guards and the stamping trigger are created after the copy, so the copied rows keep their
--- `created_at`. Last, one `audit.log.reshaped` row records how many rows were copied and which keys
--- were removed, so the one-time rewrite is itself on the record.
+-- The guards are re-created after the copy, on the table that replaces the guarded one; the
+-- stamping trigger comes in `0018_stamp_audit_log_inserts.sql`, after the copy, so the copied rows
+-- keep their `created_at`. Last, one `audit.log.reshaped` row records how many rows were copied and
+-- which keys were removed, so the one-time rewrite is itself on the record.
+--
+-- Taken before the copy reads a row: a row another session committed after the copy's snapshot
+-- would not be copied, and the DROP TABLE below would discard it. EXCLUSIVE conflicts with the ROW
+-- EXCLUSIVE lock every insert takes and lets plain reads through, so inserts wait for the swap to
+-- commit.
+LOCK TABLE audit_logs IN EXCLUSIVE MODE;
+--> statement-breakpoint
 CREATE TABLE audit_logs_reshaped (LIKE audit_logs INCLUDING ALL);
 --> statement-breakpoint
 INSERT INTO audit_logs_reshaped (
@@ -71,6 +82,7 @@ SELECT
     -- link alone.
     WHEN 'public_link' THEN
       CASE WHEN event IN ('proposal.accepted', 'proposal.rejected') THEN 'link_otp' ELSE 'link' END
+    WHEN 'legacy' THEN 'none'
   END,
   CASE legacy_actor
     WHEN 'typed' THEN actor_roles
@@ -91,6 +103,7 @@ SELECT
     WHEN event IN ('proposal.accepted', 'proposal.rejected') THEN metadata - 'respondentEmail'
     WHEN event IN ('attachment.added', 'attachment.removed') THEN metadata - 'filename'
     WHEN event = 'expense.exported' THEN metadata #- '{filters,search}'
+    WHEN event IN ('api_token.created', 'api_token.revoked') THEN metadata - 'name'
     ELSE metadata
   END,
   ip_address,
@@ -102,8 +115,37 @@ FROM (
     CASE
       WHEN actor_type IS NOT NULL THEN 'typed'
       WHEN actor_user_id IS NOT NULL THEN 'user'
-      WHEN user_agent LIKE 'cli/%' THEN 'host_cli'
-      WHEN user_agent = 'worker/backup' THEN 'backup'
+      -- A request's row stores the User-Agent its client sent, so a user agent alone proves
+      -- nothing. A row is a host command's or the scheduled backup's only when it is one of the
+      -- exact (user agent, event) pairs those writers produced, which no request writes, with no
+      -- address, which they never recorded: `apps/web/scripts/` (`cli/<command>`) and
+      -- `features/backups/jobs.ts` (`worker/backup`) before the principal shape. A request that
+      -- claimed one falls through to the branches below.
+      WHEN ip_address IS NULL AND (
+        (user_agent = 'cli/backup' AND event IN (
+          'instance.backup.completed',
+          'instance.backup.failed'
+        ))
+        OR (user_agent = 'cli/restore' AND event IN (
+          'instance.restore.started',
+          'instance.restore.snapshot_taken',
+          'instance.restore.completed',
+          'instance.restore.aborted'
+        ))
+        OR (user_agent = 'cli/reset-password' AND event = 'auth.password_reset.cli_issued')
+        OR (user_agent = 'cli/reset-data' AND event = 'instance.reset_data.completed')
+        OR (user_agent = 'cli/seed-demo' AND event = 'instance.seed_demo.completed')
+        OR (user_agent = 'cli/rotate-encryption-key' AND event IN (
+          'instance.key_rotation.started',
+          'instance.key_rotation.table_completed',
+          'instance.key_rotation.backup_reencrypted',
+          'instance.key_rotation.completed',
+          'instance.key_rotation.aborted'
+        ))
+      ) THEN 'host_cli'
+      WHEN ip_address IS NULL
+        AND user_agent = 'worker/backup'
+        AND event IN ('instance.backup.completed', 'instance.backup.failed') THEN 'backup'
       WHEN event LIKE 'auth.%' THEN 'anonymous'
       -- The events the public token routes wrote with no actor: `/p` (`features/proposals/
       -- publicResponse.ts`), `/c` (`features/contracts/publicSigning.ts`) and `/i`
@@ -149,22 +191,6 @@ FOR EACH ROW EXECUTE FUNCTION insert_only_guard();
 CREATE TRIGGER audit_logs_no_truncate
 BEFORE TRUNCATE ON audit_logs
 FOR EACH STATEMENT EXECUTE FUNCTION insert_only_guard();
---> statement-breakpoint
--- A writer cannot choose either value: the sealer trusts `tx_id` to say which transaction wrote a
--- row, and `created_at` to say when.
-CREATE OR REPLACE FUNCTION audit_logs_stamp_insert()
-RETURNS trigger LANGUAGE plpgsql AS $$
-BEGIN
-  NEW.tx_id := pg_current_xact_id();
-  NEW.created_at := now();
-
-  RETURN NEW;
-END;
-$$;
---> statement-breakpoint
-CREATE TRIGGER audit_logs_stamp_insert
-BEFORE INSERT ON audit_logs
-FOR EACH ROW EXECUTE FUNCTION audit_logs_stamp_insert();
 --> statement-breakpoint
 INSERT INTO audit_logs (event, actor_type, actor_id, auth_method, metadata)
 SELECT

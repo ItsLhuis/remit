@@ -127,6 +127,13 @@
       "when": 1796685213677,
       "tag": "0017_tough_sebastian_shaw",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1796742133463,
+      "tag": "0018_stamp_audit_log_inserts",
+      "breakpoints": true
     }
   ]
 }
