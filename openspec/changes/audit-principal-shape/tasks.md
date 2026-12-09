@@ -167,7 +167,7 @@ passes `pnpm lint` and `pnpm typecheck`. Each task that changes behaviour adds i
     `IT lib/audit/__tests__/contractMigration.integration.test.ts lib/audit` and
     `pnpm exec vitest run apps/web/lib/audit apps/web/database`
 
-- [ ] 10. Canonical encoding and chain hashes (pure)
+- [x] 10. Canonical encoding and chain hashes (pure)
   - Do:
     - In `apps/web/features/auditChain/services/`, add `encoding.ts`: encoding v1, with type-tagged,
       length-prefixed fields, timestamps in microseconds, decimal `seq` and `tx_id`, and JCS

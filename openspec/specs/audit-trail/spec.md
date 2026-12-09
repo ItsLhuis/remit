@@ -152,6 +152,28 @@ one `audit.log.reshaped` entry with the number of rows copied and the keys remov
 
 Enforced by: `apps/web/lib/audit/__tests__/contractMigration.integration.test.ts`
 
+### Requirement: An audit row keeps the hash of the encoding it was sealed under
+
+The system SHALL hash an audit row with SHA-256 over a versioned encoding that type-tags and
+length-prefixes every field, writes times as integer microseconds, `seq` and `tx_id` as decimal
+strings and metadata as RFC 8785 JCS, so that SQL NULL, an empty string, an empty array and JSON
+`null` hash apart, and a version hashes only its own columns. Every `audit_logs` column SHALL be
+encoded by the current version or listed as excluded.
+
+#### Scenario: A null field becomes empty
+
+- WHEN a row's null text, roles or metadata becomes an empty string, an empty array, `{}` or `null`
+- THEN the row's hash changes
+
+#### Scenario: The table gains a column
+
+- WHEN a row read from `audit_logs` carries a column v1 does not list
+- THEN its v1 hash is unchanged, and the coverage test fails until a version encodes the column or
+  lists it as excluded
+
+<!-- prettier-ignore -->
+Enforced by: `apps/web/features/auditChain/services/__tests__/encoding.test.ts` `apps/web/features/auditChain/services/__tests__/chain.test.ts` `apps/web/features/auditChain/__tests__/encodingCoverage.test.ts`
+
 ## How it works
 
 `buildAuditRow` (`apps/web/lib/audit/row.ts`) builds every row: it maps the actor union
@@ -177,6 +199,12 @@ checks. `apps/web/drizzle/migrations/0001_insert_only_guards.sql` holds the UPDA
 TRUNCATE guards, `0015_reshape_audit_logs.sql` rebuilt the table from the earlier shape and
 re-created them on it, and `0018_stamp_audit_log_inserts.sql` holds the `audit_logs_stamp_insert`
 trigger.
+
+`apps/web/features/auditChain/services/` holds the pure hashing, pinned by fixed vectors:
+`encoding.ts` encodes a row by version and serializes JSON under JCS; `chain.ts` derives row hashes,
+a seal's `rows_digest` and `chain_hash`, and the genesis hash from a 32-byte nonce; `checkpoint.ts`
+canonicalizes the checkpoint body, frames what a key signs, and builds and checks the hash-linked
+anchor-log lines.
 
 ## Decisions
 
@@ -209,6 +237,13 @@ adds the new key before dropping the old one, which Postgres refuses. Rejected: 
 `session_replication_role`, which switch off the guarantee the table exists for; dropping and
 recreating it under the same name in one generated migration, which drizzle-kit can only do through
 an interactive rename prompt.
+
+### D4: A seal's chain hash covers its evidence, not the sealer's watermark
+
+`chain_hash` covers the previous chain hash and the seal's number, epoch, horizon, first and last
+`seq`, row count, `rows_digest` and time. The watermark only spares a pass from re-reading sealed
+rows, and verification decides what is sealed from the per-row seal records, so hashing it would tie
+the chain format to a sealer optimization and protect nothing verification reads.
 
 ## Known limits
 
