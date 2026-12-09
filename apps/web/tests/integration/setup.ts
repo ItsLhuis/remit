@@ -4,12 +4,12 @@ import { afterAll, beforeEach } from "vitest"
 
 import { client, database } from "./database"
 
-// The two `DISABLE TRIGGER` statements below are the only sanctioned place in the repository where
-// the insert-only guards are switched off. Migration 0001 puts BEFORE UPDATE / DELETE / TRUNCATE
-// triggers on `audit_logs` and `contract_signatures` that raise instead of applying the statement,
-// so a per-test truncation aborts without them. A third insert-only table added to the schema has
-// to be named here too, or every integration test starts failing on this reset rather than on
-// anything it asserts.
+// The `DISABLE TRIGGER` statements below are the only sanctioned place in the repository where the
+// insert-only guards are switched off. Migrations 0001 and 0020 put BEFORE UPDATE / DELETE /
+// TRUNCATE triggers on `audit_logs`, `contract_signatures`, `audit_seals` and `audit_sealed_rows`
+// that raise instead of applying the statement, so a per-test truncation aborts without them.
+// Another insert-only table added to the schema has to be named here too, or every integration test
+// starts failing on this reset rather than on anything it asserts.
 beforeEach(async () => {
   await database.execute(sql`
     DO $$ DECLARE
@@ -26,11 +26,15 @@ beforeEach(async () => {
       END IF;
 
       ALTER TABLE audit_logs DISABLE TRIGGER audit_logs_no_truncate;
+      ALTER TABLE audit_seals DISABLE TRIGGER audit_seals_no_truncate;
+      ALTER TABLE audit_sealed_rows DISABLE TRIGGER audit_sealed_rows_no_truncate;
       ALTER TABLE contract_signatures DISABLE TRIGGER contract_signatures_no_truncate;
 
       EXECUTE 'TRUNCATE TABLE ' || table_names || ' RESTART IDENTITY CASCADE';
 
       ALTER TABLE audit_logs ENABLE TRIGGER audit_logs_no_truncate;
+      ALTER TABLE audit_seals ENABLE TRIGGER audit_seals_no_truncate;
+      ALTER TABLE audit_sealed_rows ENABLE TRIGGER audit_sealed_rows_no_truncate;
       ALTER TABLE contract_signatures ENABLE TRIGGER contract_signatures_no_truncate;
     END $$
   `)

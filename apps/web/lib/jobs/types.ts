@@ -87,6 +87,10 @@ export type JobMap = {
   // the queue itself, so it carries nothing; the immediate drain after each delete is the first
   // attempt and this is every later one.
   "storage.deletion.sweep": Record<string, never>
+  // One pass of the audit log's sealer (`features/auditChain/systemWrites.ts`). The pass reads what
+  // is due from the seal tables under its own advisory lock, so a tick that finds another pass
+  // running returns, and the next tick is the retry.
+  "audit.seal.sweep": Record<string, never>
   "invoice.reminder.send": {
     invoiceId: string
     // Days relative to the due date, always positive; `phase` carries the direction. Splitting them
@@ -129,6 +133,7 @@ const JOB_NAME_KEYS: Record<JobName, true> = {
   "retention.purge.sweep": true,
   "storage.deletion.sweep": true,
   "backup.run.sweep": true,
+  "audit.seal.sweep": true,
   "webhook.delivery.send": true
 }
 

@@ -182,7 +182,7 @@ passes `pnpm lint` and `pnpm typecheck`. Each task that changes behaviour adds i
     still hashes the same after a column is added to the table.
   - Verify: `pnpm exec vitest run apps/web/features/auditChain/services`
 
-- [ ] 11. The sealer and its seal tables
+- [x] 11. The sealer and its seal tables
   - Do:
     - Add the `audit_seals` (with `epoch`, `horizon` and the contiguous `watermark`, A45) and
       `audit_sealed_rows` (`seq` as its primary key, A44) schemas with `pnpm database:generate`, and

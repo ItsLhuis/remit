@@ -2,7 +2,6 @@ import { sql } from "drizzle-orm"
 import {
   bigint,
   check,
-  customType,
   index,
   jsonb,
   pgEnum,
@@ -11,6 +10,8 @@ import {
   timestamp,
   uuid
 } from "drizzle-orm/pg-core"
+
+import { transactionId } from "./transactionId"
 
 // Every principal type the audit trail will ever name, including `contact`, `service`, `scim` and
 // `operator`, which no writer records yet: the rows are to be hash-chained, and adding an enum value
@@ -27,14 +28,6 @@ export const auditActorType = pgEnum("audit_actor_type", [
   "scim",
   "operator"
 ])
-
-// Drizzle has no `xid8` builder. postgres.js has no parser for its OID either and returns the
-// decimal text, which is the form a transaction id keeps: it can exceed a safe integer.
-const transactionId = customType<{ data: string; driverData: string }>({
-  dataType() {
-    return "xid8"
-  }
-})
 
 // Insert-only, and every id is an id with no foreign key and no referential action, so a row
 // outlives everything it names. The UPDATE, DELETE and TRUNCATE guards

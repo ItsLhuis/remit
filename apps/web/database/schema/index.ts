@@ -1,6 +1,7 @@
 export * from "./activityLogs"
 export * from "./attachments"
 export * from "./auditLogs"
+export * from "./auditSeals"
 export * from "./auth"
 export * from "./clientContacts"
 export * from "./clients"

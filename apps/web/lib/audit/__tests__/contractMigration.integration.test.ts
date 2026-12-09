@@ -18,13 +18,15 @@ const MIGRATIONS = new URL("../../../drizzle/migrations/", import.meta.url)
 
 // The suite's database is migrated before any row exists, so the copy is proven by replaying the
 // migrations from the expand onwards over legacy rows, in a scratch schema of a transaction that is
-// always rolled back. `0014` touches only `proposals` and is left out.
+// always rolled back. `0014` touches only `proposals`, and `0019` and `0020` only the seal tables, so
+// they are left out.
 const REPLAYED_MIGRATIONS = [
   "0013_boring_sabretooth.sql",
   "0015_reshape_audit_logs.sql",
   "0016_pink_lockjaw.sql",
   "0017_tough_sebastian_shaw.sql",
-  "0018_stamp_audit_log_inserts.sql"
+  "0018_stamp_audit_log_inserts.sql",
+  "0021_hold_audit_log_transaction_id.sql"
 ]
 
 const PROBE_SCHEMA = "audit_logs_contract_probe"
@@ -549,6 +551,7 @@ async function readSnapshotCatalog(): Promise<Catalog> {
     foreignKeys: Object.keys(table.foreignKeys).sort(),
     sequence: columns.flatMap((column) => column.identity?.name ?? [])[0] ?? null,
     triggers: [
+      "audit_logs_hold_transaction_id",
       "audit_logs_no_delete",
       "audit_logs_no_truncate",
       "audit_logs_no_update",

@@ -153,6 +153,37 @@ export const EXPORT_INSTANCE_TABLES: readonly ExportTableManifest[] = [
     excludedColumns: []
   },
   {
+    // Beside the log they seal, so a recipient can recompute each row hash and seal from the rows.
+    // The watermark columns are the sealer's bookkeeping and no hash covers them.
+    table: "audit_seals",
+    file: "data/audit-seals.json",
+    scopes: INSTANCE_ONLY,
+    columns: [
+      "sealNo",
+      "epoch",
+      "horizon",
+      "firstSeq",
+      "lastSeq",
+      "rowCount",
+      "rowsDigest",
+      "chainHash",
+      "genesisNonce",
+      "sealedAt"
+    ],
+    excludedColumns: [
+      { column: "watermark", reason: "internal" },
+      { column: "watermarkCandidateSeq", reason: "internal" },
+      { column: "watermarkCandidateXid", reason: "internal" }
+    ]
+  },
+  {
+    table: "audit_sealed_rows",
+    file: "data/audit-sealed-rows.json",
+    scopes: INSTANCE_ONLY,
+    columns: ["seq", "sealNo", "encodingVersion", "rowHash"],
+    excludedColumns: []
+  },
+  {
     table: "data_exports",
     file: "data/data-exports.json",
     scopes: INSTANCE_ONLY,

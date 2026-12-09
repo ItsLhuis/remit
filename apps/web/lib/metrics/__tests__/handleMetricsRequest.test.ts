@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   readQueueJobCounts: vi.fn(),
   readScheduledJobStats: vi.fn(),
   readAuditWriteFailureCount: vi.fn(),
+  readAuditSealerStatus: vi.fn(),
   writeAudit: vi.fn(async (..._args: unknown[]) => undefined),
   matchesPublicToken: vi.fn(),
   logger: { error: vi.fn(), warn: vi.fn(), info: vi.fn() }
@@ -22,6 +23,7 @@ vi.mock("@/lib/logger", () => ({ logger: mocks.logger }))
 vi.mock("@/lib/audit", () => ({
   writeAudit: mocks.writeAudit,
   readAuditWriteFailureCount: mocks.readAuditWriteFailureCount,
+  readAuditSealerStatus: mocks.readAuditSealerStatus,
   // Forwards to the mocked `writeAudit`, so these assertions read the entry a refusal produces; the
   // one-entry-per-window counting itself is covered by `lib/rateLimit/__tests__/tripWindow.test.ts`.
   writeRateLimitTripAudit: (_trip: unknown, options: unknown) =>
@@ -56,6 +58,9 @@ const ALLOWED_METRICS = [
   "remit_scheduled_job_runs_total",
   "remit_scheduled_job_last_success_timestamp_seconds",
   "remit_audit_write_failures_total",
+  "remit_audit_unsealed_rows",
+  "remit_audit_seal_lag_seconds",
+  "remit_audit_sealer_stalled",
   "remit_metrics_collector_up"
 ]
 
@@ -64,7 +69,7 @@ const ALLOWED_METRICS = [
 const ALLOWED_LABEL_VALUES: Record<string, RegExp> = {
   version: /^\d+\.\d+\.\d+/,
   state: /^(waiting|active|delayed|prioritized|waiting-children|failed)$/,
-  job: /^(backup\.run|recurring\.schedule|invoice\.overdue|invoice\.reminder|retention\.purge)\.sweep$/,
+  job: /^(backup\.run|recurring\.schedule|invoice\.overdue|invoice\.reminder|retention\.purge|audit\.seal)\.sweep$/,
   outcome: /^(completed|failed)$/,
   collector: /^(queue|scheduled_jobs|audit)$/
 }
@@ -161,9 +166,15 @@ beforeEach(() => {
   })
   mocks.readScheduledJobStats.mockResolvedValue([
     { job: "backup.run.sweep", completed: 4, failed: 1, lastSuccessAt: 1_789_000_000 },
-    { job: "recurring.schedule.sweep", completed: 0, failed: 0, lastSuccessAt: null }
+    { job: "recurring.schedule.sweep", completed: 0, failed: 0, lastSuccessAt: null },
+    { job: "audit.seal.sweep", completed: 12, failed: 0, lastSuccessAt: 1_789_000_100 }
   ])
   mocks.readAuditWriteFailureCount.mockResolvedValue(2)
+  mocks.readAuditSealerStatus.mockResolvedValue({
+    unsealedRows: 3,
+    oldestUnsealedAt: 1_789_000_000,
+    stalled: false
+  })
 })
 
 afterEach(() => {
@@ -246,6 +257,43 @@ describe("handleMetricsRequest", () => {
       labels: {},
       value: "2"
     })
+  })
+
+  test("reports the sealer's lag as the age of the oldest unsealed entry at scrape time", async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date(1_789_000_090 * 1000))
+
+    const parsed = parseExposition(
+      (
+        await readResponse(
+          await handleMetricsRequest(makeRequest({ authorization: `Bearer ${TOKEN}` }))
+        )
+      ).body
+    )
+
+    expect(parsed.series.filter((entry) => entry.name.startsWith("remit_audit_seal"))).toEqual([
+      { name: "remit_audit_seal_lag_seconds", labels: {}, value: "90" },
+      { name: "remit_audit_sealer_stalled", labels: {}, value: "0" }
+    ])
+    expect(parsed.series).toContainEqual({
+      name: "remit_audit_unsealed_rows",
+      labels: {},
+      value: "3"
+    })
+  })
+
+  test("reports no sealer sample before the sealer has recorded a pass", async () => {
+    mocks.readAuditSealerStatus.mockResolvedValueOnce(null)
+
+    const parsed = parseExposition(
+      (
+        await readResponse(
+          await handleMetricsRequest(makeRequest({ authorization: `Bearer ${TOKEN}` }))
+        )
+      ).body
+    )
+
+    expect(parsed.series.filter((entry) => entry.name.startsWith("remit_audit_seal"))).toEqual([])
   })
 
   test("exposes no metric outside the allowlist", async () => {

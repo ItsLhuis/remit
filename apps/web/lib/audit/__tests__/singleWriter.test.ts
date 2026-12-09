@@ -13,12 +13,17 @@ const SKIPPED_PATHS = new Set(["apps/web/lib/audit", "apps/web/drizzle"])
 
 const SKIPPED_DIRECTORIES = new Set(["node_modules", ".next", "dist", "coverage", ".tmp"])
 
-// The one file allowed to insert into `audit_logs` outside `lib/audit`, and why. A hardcoded list
+// The test files allowed to insert into `audit_logs` outside `lib/audit`, and why. A hardcoded list
 // because it is the guard: anything added here is a second writer a reviewer has to accept.
 const ALLOWED_FILES = new Set([
   // Inserts rows shaped as they were before `0013_boring_sabretooth.sql` into a scratch schema it
   // always rolls back, to replay that migration over them.
-  "apps/web/database/__tests__/auditLogsExpand.integration.test.ts"
+  "apps/web/database/__tests__/auditLogsExpand.integration.test.ts",
+  // Inserts 100,000 rows in one statement through the table's triggers, which the writer's one row
+  // per call cannot do in a test's time; rows in transactions it holds open on connections of their
+  // own, which the writer's Drizzle executor cannot back; and rows the writer cannot produce:
+  // metadata the encoding refuses, and values computed while the row is built.
+  "apps/web/features/auditChain/__tests__/sealer.integration.test.ts"
 ])
 
 const SOURCE_FILE = /\.(?:[cm]?[jt]s|tsx|jsx)$/

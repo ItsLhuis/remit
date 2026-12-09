@@ -1,4 +1,4 @@
-import { readAuditWriteFailureCount } from "@/lib/audit"
+import { readAuditSealerStatus, readAuditWriteFailureCount } from "@/lib/audit"
 
 import { logger } from "@/lib/logger"
 
@@ -153,13 +153,44 @@ async function collectScheduledJobMetrics(): Promise<MetricFamily[]> {
   ]
 }
 
+// The sealer families carry no sample, and so are not exposed, until the sealer has recorded a
+// pass. The lag is taken at
+// scrape time from the oldest unsealed entry's time, so it keeps growing while the worker is down.
+// `remit_audit_unsealed_rows` counts entries waiting to be sealed, normally none or a handful, not
+// the log's size.
 async function collectAuditMetrics(): Promise<MetricFamily[]> {
+  const [writeFailures, sealer] = await Promise.all([
+    readAuditWriteFailureCount(),
+    readAuditSealerStatus()
+  ])
+  const nowSeconds = Math.floor(Date.now() / 1000)
+  const oldestUnsealedAt = sealer?.oldestUnsealedAt ?? null
+  const lagSeconds = oldestUnsealedAt === null ? 0 : Math.max(0, nowSeconds - oldestUnsealedAt)
+
   return [
     {
       name: "remit_audit_write_failures_total",
       help: "Audit log entries a best-effort writer failed to insert.",
       type: "counter",
-      samples: [{ value: await readAuditWriteFailureCount() }]
+      samples: [{ value: writeFailures }]
+    },
+    {
+      name: "remit_audit_unsealed_rows",
+      help: "Audit log entries the sealer's last pass left unsealed.",
+      type: "gauge",
+      samples: sealer ? [{ value: sealer.unsealedRows }] : []
+    },
+    {
+      name: "remit_audit_seal_lag_seconds",
+      help: "Age of the oldest audit log entry the sealer's last pass left unsealed; 0 when it left none.",
+      type: "gauge",
+      samples: sealer ? [{ value: lagSeconds }] : []
+    },
+    {
+      name: "remit_audit_sealer_stalled",
+      help: "Whether the sealer's last pass stopped on what it cannot seal past (1): a horizon below the current epoch's last seal, or an entry it cannot encode.",
+      type: "gauge",
+      samples: sealer ? [{ value: sealer.stalled ? 1 : 0 }] : []
     }
   ]
 }

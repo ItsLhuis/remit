@@ -134,6 +134,27 @@
       "when": 1796742133463,
       "tag": "0018_stamp_audit_log_inserts",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1796848844154,
+      "tag": "0019_unique_demogoblin",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1796848845554,
+      "tag": "0020_guard_audit_seals",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1796848846970,
+      "tag": "0021_hold_audit_log_transaction_id",
+      "breakpoints": true
     }
   ]
 }

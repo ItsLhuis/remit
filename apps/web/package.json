@@ -10,6 +10,7 @@
   "exports": {
     "./database": "./database/index.ts",
     "./features/activityLog/events": "./features/activityLog/events/index.ts",
+    "./features/auditChain/jobs": "./features/auditChain/jobs.ts",
     "./features/backups/jobs": "./features/backups/jobs.ts",
     "./features/contracts/jobs": "./features/contracts/jobs.ts",
     "./features/creditNotes/jobs": "./features/creditNotes/jobs.ts",

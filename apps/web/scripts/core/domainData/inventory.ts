@@ -345,6 +345,26 @@ export const DOMAIN_DATA_INVENTORY = [
     reason: "insert-only operational trail; a reset writes to it and never from it"
   },
   {
+    key: "auditSeals",
+    table: "audit_seals",
+    seed: "skip",
+    reseed: "keep",
+    reset: "keep",
+    trash: "none",
+    retention: null,
+    reason: "insert-only hash chain over audit_logs; it seals the rows a reset writes"
+  },
+  {
+    key: "auditSealedRows",
+    table: "audit_sealed_rows",
+    seed: "skip",
+    reseed: "keep",
+    reset: "keep",
+    trash: "none",
+    retention: null,
+    reason: "insert-only per-row seal records of audit_logs, kept with the chain"
+  },
+  {
     key: "users",
     table: "users",
     seed: "skip",

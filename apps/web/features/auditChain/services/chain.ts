@@ -17,9 +17,9 @@ const CHAIN_FORMAT_VERSION = "1"
 
 const HASH_INPUT_BYTES = 32
 
-// What `chain_hash` covers of a seal. The sealer's contiguous watermark is not here: it only lets
-// a pass skip rows it already sealed, and verification decides what is sealed from the per-row
-// seal records, never from it. Integers are decimal strings, as in `encoding.ts`, and
+// What `chain_hash` covers of a seal. The sealer's contiguous watermark, and the candidate it moves
+// by, are not here: they only let a pass skip rows it already sealed, and verification decides what
+// is sealed from the per-row seal records, never from them. Integers are decimal strings, as in `encoding.ts`, and
 // `sealedAtMicros` is integer microseconds since the epoch, UTC. An empty seal has no first or
 // last `seq`.
 export type AuditSealHeader = {

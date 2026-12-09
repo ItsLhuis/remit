@@ -205,7 +205,7 @@ trigger.
 `encoding.ts` encodes a row by version and serializes JSON under JCS; `chain.ts` derives row hashes,
 a seal's `rows_digest` and `chain_hash`, and the genesis hash from a 32-byte nonce; `checkpoint.ts`
 canonicalizes the checkpoint body, frames what a key signs, and builds and checks the hash-linked
-anchor-log lines.
+anchor-log lines. The sealer that writes the seals is `openspec/specs/audit-sealing/spec.md`.
 
 ## Decisions
 
@@ -242,9 +242,10 @@ an interactive rename prompt.
 ### D4: A seal's chain hash covers its evidence, not the sealer's watermark
 
 `chain_hash` covers the previous chain hash and the seal's number, epoch, horizon, first and last
-`seq`, row count, `rows_digest` and time. The watermark only spares a pass from re-reading sealed
-rows, and verification decides what is sealed from the per-row seal records, so hashing it would tie
-the chain format to a sealer optimization and protect nothing verification reads.
+`seq`, row count, `rows_digest` and time. The contiguous watermark and the candidate it moves by
+(`openspec/specs/audit-sealing/spec.md`, D1) only spare a pass from re-reading sealed rows, and
+verification decides what is sealed from the per-row seal records, so hashing them would tie the
+chain format to a sealer optimization and protect nothing verification reads.
 
 ## Known limits
 

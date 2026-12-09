@@ -18,6 +18,11 @@ export {
   type AuditMetadataValue
 } from "./metadata"
 export { buildAuditRow, type AuditEntryInput, type AuditRow, type AuditTarget } from "./row"
+export {
+  readAuditSealerStatus,
+  recordAuditSealerStatus,
+  type AuditSealerStatus
+} from "./sealerStatus"
 export { writeAuditEntry, writeAuditEntryBestEffort, type AuditExecutor } from "./writeAuditEntry"
 export { readAuditWriteFailureCount } from "./writeFailures"
 

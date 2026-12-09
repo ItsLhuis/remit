@@ -27,6 +27,7 @@ export async function loadWorkerFeatureModules(): Promise<void> {
     import("@remit/web/features/trash/jobs"),
     import("@remit/web/features/backups/jobs"),
     import("@remit/web/features/webhooks/jobs"),
+    import("@remit/web/features/auditChain/jobs"),
     import("@remit/web/features/activityLog/events"),
     import("@remit/web/features/webhooks/events")
   ])

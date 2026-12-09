@@ -15,6 +15,7 @@ export async function loadJobModules(): Promise<void> {
     import("@/features/trash/jobs"),
     import("@/features/backups/jobs"),
     import("@/features/webhooks/jobs"),
+    import("@/features/auditChain/jobs"),
     import("@/features/activityLog/events"),
     import("@/features/webhooks/events")
   ])

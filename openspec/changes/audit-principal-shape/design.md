@@ -68,22 +68,49 @@ table changes in three steps:
 
 Each pass:
 
-1. Takes `pg_try_advisory_xact_lock` under a fixed key in a REPEATABLE READ transaction. A busy lock
-   means another sealer or a restore is running, so the job returns.
-2. Reads the horizon, `pg_snapshot_xmin(pg_current_snapshot())`.
-3. Compares it with the current epoch's last seal (A40). A lower horizon stops the job, logs an
-   error and sets the stalled-epoch metric.
+1. Reads `L`, the identity sequence's last value (`audit_logs_seq_seq`), before it opens its
+   transaction.
+2. Opens a REPEATABLE READ transaction whose first statement takes `pg_try_advisory_xact_lock` under
+   a fixed key, the horizon `h = pg_snapshot_xmin(pg_current_snapshot())` and the pass's own
+   transaction id `X` (`pg_current_xact_id()`), in that order. A busy lock means another sealer or a
+   restore is running, so the job returns. Holding the lock, it reads the last seal number outside
+   its snapshot; a newer one than the snapshot shows means another pass committed between this
+   pass's snapshot and its lock, so it returns too.
+3. Compares `h` with the current epoch's last seal (A40). A lower horizon stops the job, logs an
+   error and sets the stalled metric.
 4. Reads the current epoch's last seal's watermark (A45).
-5. Selects up to 5,000 unsealed rows above the watermark and below the horizon in `seq` order,
-   hashes them, inserts the seal records and loops. The handler runs at most 4 seconds per tick, so
-   ticks do not pile up.
+5. Selects up to 5,000 unsealed rows above the watermark with `tx_id < h` in `seq` order, hashes
+   them, inserts the seal records and loops. The handler runs at most 4 seconds per tick, so ticks
+   do not pile up. A row the encoding refuses stops the pass after the rows before it are sealed;
+   the error names its `seq`, never its value, and sets the stalled metric.
 
-Each seal stores a contiguous watermark: every row with `seq` at or below it is sealed. A pass reads
-only rows above it, by an index range on `seq`, so it never scans the whole of `audit_logs` (A45). A
-late row whose `seq` is below some sealed rows but above the watermark is still found.
+Each seal stores a contiguous watermark: every row that will ever exist with `seq` at or below it is
+sealed. A pass reads only rows above it, by an index range on `seq`, so it never scans the whole of
+`audit_logs` (A45). A late row whose `seq` is below some sealed rows but above the watermark is
+still found.
 
-`audit_sealed_rows` has `seq` as its primary key, so a row can never be sealed twice, whatever the
-advisory lock does (A44).
+The watermark cannot be the highest sealed `seq`, because a lower one can belong to a transaction
+still open. It moves as follows.
+
+- `0021_hold_audit_log_transaction_id.sql` adds a BEFORE INSERT ... FOR EACH STATEMENT trigger on
+  `audit_logs` that calls `pg_current_xact_id()`. Postgres evaluates the identity's `nextval` while
+  it builds each row, after the statement triggers fire, so every transaction holds its id before it
+  takes a `seq`. The identity has CACHE 1, so the sequence's last value is the last `seq` handed
+  out.
+- Every transaction that took a `seq` up to `L` therefore holds an id below `X`. Each seal stores
+  `(L, X)` as its watermark candidate. A pass whose horizon is at or above a candidate's `X` knows
+  every such transaction ended before its snapshot, which sees what they committed, so every row up
+  to `L` is sealed or never will exist. The bound `B` is the largest such `L` among the pass's own
+  candidate and the current epoch's last seal's, and never below the stored watermark.
+- The new watermark is `min(B, s - 1)`, where `s` is the smallest unsealed visible `seq` above the
+  stored watermark and at or below `B`, and never below the stored watermark.
+- `X` is the pass's own id, not the snapshot's `xmax`. Postgres sets `xmax` one past the latest
+  completed transaction, so a younger transaction still open can sit at or above it, missing from
+  the snapshot's in-progress list, and a horizon equal to `xmax` would not wait for it. In an idle
+  database `h` equals `X`, so a pass cashes its own candidate at once, and the next pass with
+  nothing new reads an empty index range.
+- A pass that seals nothing writes no seal, so the watermark it could have stored waits for the next
+  seal. The range it reads in the meantime holds only rows already sealed.
 
 Checkpoints follow Q3: 15 minutes or 5,000 sealed rows since the last checkpoint. Taking one inserts
 an `evidence_checkpoints` row and appends an anchor line.

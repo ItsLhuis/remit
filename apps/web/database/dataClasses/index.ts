@@ -2,6 +2,7 @@ import { activityLogsDataClasses } from "./activityLogs"
 import { apiTokensDataClasses } from "./apiTokens"
 import { attachmentsDataClasses } from "./attachments"
 import { auditLogsDataClasses } from "./auditLogs"
+import { auditSealsDataClasses } from "./auditSeals"
 import { authDataClasses } from "./auth"
 import { clientContactsDataClasses } from "./clientContacts"
 import { clientsDataClasses } from "./clients"
@@ -41,6 +42,7 @@ export const dataClassRegistry: DataClassRegistry = {
   ...apiTokensDataClasses,
   ...attachmentsDataClasses,
   ...auditLogsDataClasses,
+  ...auditSealsDataClasses,
   ...authDataClasses,
   ...clientContactsDataClasses,
   ...clientsDataClasses,
