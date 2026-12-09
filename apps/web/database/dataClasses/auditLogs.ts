@@ -87,8 +87,9 @@ export const auditLogsDataClasses = {
       correlationId: { sensitivity: "normal", freeText: false },
       targetEntityType: { subject: targetSubject, sensitivity: "normal", freeText: false },
       targetEntityId: { subject: targetSubject, sensitivity: "normal", freeText: false },
-      // Ids, counts, flags and closed values only (`AuditEventMap` in lib/audit/events.ts), checked
-      // at write; the ids may name anyone.
+      // Ids, counts, flags, closed values and technical values such as host paths (`AuditEventMap`
+      // in lib/audit/events.ts, `data-classification` D11), checked at write; the ids may name
+      // anyone.
       metadata: { subject: { kind: "indirect" }, sensitivity: "normal", freeText: false },
       ipAddress: { sensitivity: "personal", freeText: false },
       userAgent: { sensitivity: "personal", freeText: false },

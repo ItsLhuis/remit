@@ -89,9 +89,10 @@ type Replayable<TMetadata extends AuditMetadataObject> =
   TMetadata | (TMetadata & { replayedAfterDatabaseRestore: true })
 
 // The typed catalog of every audit event and the metadata it carries, mirroring `JobMap` in
-// `lib/jobs/types.ts`. `null` is an event that carries none. Metadata holds ids, counts, flags and
-// closed values only: never an email, a name, a file name or text a person typed, because an
-// insert-only row cannot be pseudonymized when the person it names is erased.
+// `lib/jobs/types.ts`. `null` is an event that carries none. Metadata holds ids, counts, flags,
+// closed values and technical values such as the host paths a host command records
+// (`data-classification` D11): never an email, a name, an uploaded file's name or text a person
+// typed, because an insert-only row cannot be pseudonymized when the person it names is erased.
 export type AuditEventMap = AuditEventCatalog<{
   "auth.login.password_verified": null
   "auth.login.succeeded": null
@@ -397,8 +398,8 @@ export type AuditEventMap = AuditEventCatalog<{
   }
   "instance.key_rotation.aborted": KeyRotationOperation & Failure
 
-  // Written once, by migration `0015_reshape_audit_logs.sql` and never by a writer here: the rows it
-  // copied and the metadata keys it removed from them.
+  // Written once, by migration `0015_reshape_audit_logs.sql` and never by a writer here: the rows
+  // it copied and the metadata keys it removed from them.
   "audit.log.reshaped": { copiedRows: number; removedKeys: readonly string[] }
 }>
 
