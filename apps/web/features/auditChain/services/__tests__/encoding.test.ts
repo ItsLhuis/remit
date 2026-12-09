@@ -187,6 +187,28 @@ describe("row encoding", () => {
   test("it should refuse metadata text that is not JSON", () => {
     expect(() => encodeAuditRow({ ...row, metadataJson: "{" }, 1)).toThrow(AuditEncodingError)
   })
+
+  test("it should keep integers in their canonical spelling when the metadata holds them", () => {
+    const encoded = encodeAuditRow({ ...row, metadataJson: '{"a": 1, "b": -5, "c": 0}' }, 1)
+
+    expect(encoded.includes(framed(0x04, '{"a":1,"b":-5,"c":0}'))).toBe(true)
+  })
+
+  test("it should refuse a metadata number spelled other than as its canonical integer", () => {
+    for (const spelling of ["1.0", "1.00", "1e0", "-0", "01", "9007199254740992"]) {
+      expect(() => encodeAuditRow({ ...row, metadataJson: `{"a": ${spelling}}` }, 1)).toThrow(
+        AuditEncodingError
+      )
+    }
+  })
+
+  test("it should name where a non-canonical metadata number sits and never its spelling", () => {
+    const metadataJson = '{"lines": [{"quantity": 1}, {"quantity": 2.0}]}'
+
+    expect(() => encodeAuditRow({ ...row, metadataJson }, 1)).toThrow(
+      'Audit encoding refused a value that spells a number non-canonically at ["lines","1","quantity"]'
+    )
+  })
 })
 
 // Written apart from `encoding.ts`'s own framing, so the row layout is checked against a second

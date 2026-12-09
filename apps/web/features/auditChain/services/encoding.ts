@@ -131,16 +131,27 @@ export function encodeBytes(value: Uint8Array): Buffer {
 }
 
 // The jsonb text form is not a published stable format, so the value is parsed and re-serialized
-// under JCS rather than hashed as Postgres printed it.
+// under JCS rather than hashed as Postgres printed it. jsonb keeps a number as it was written, and
+// `1`, `1.0` and `1e0` all parse to the same value, so a number whose text is not the canonical
+// spelling of a safe integer is refused rather than hashed: otherwise a sealed `1` rewritten as
+// `1.0` would still verify. `apps/web/lib/audit/metadata.ts` stores only safe integers, which
+// jsonb prints in that spelling.
 function encodeJsonText(value: string | null): Buffer {
   if (value === null) return NULL_ITEM
 
   let parsed: unknown
 
   try {
-    parsed = JSON.parse(value)
+    parsed = JSON.parse(value, markNonCanonicalNumber)
   } catch {
     throw new AuditEncodingError("is not JSON")
+  }
+
+  if (parsed instanceof NonCanonicalNumber) {
+    // The first path segment is the empty key `JSON.parse` gives the root.
+    const path = JSON.stringify(parsed.path.slice(1))
+
+    throw new AuditEncodingError(`spells a number non-canonically at ${path}`)
   }
 
   return frame(ITEM_TYPE.json, toUtf8(canonicalizeJson(parsed)))
@@ -148,8 +159,9 @@ function encodeJsonText(value: string | null): Buffer {
 
 // RFC 8785 (JCS) for the values audit metadata may hold (`apps/web/lib/audit/metadata.ts`): object
 // keys sorted by UTF-16 code units, which is what `<` compares, and strings and integers serialized
-// as ECMAScript's `JSON.stringify` does, which is the serialization JCS adopts. A fraction is
-// refused rather than given JCS's number form, because no audit writer can store one.
+// as ECMAScript's `JSON.stringify` does, which is the serialization JCS adopts. Any number that is
+// not a safe integer is refused rather than given JCS's number form, because no audit writer can
+// store one.
 export function canonicalizeJson(value: unknown): string {
   if (value === null) return "null"
 
@@ -192,6 +204,36 @@ function toUtf8(value: string): Buffer {
   assertWellFormed(value)
 
   return Buffer.from(value, "utf8")
+}
+
+class NonCanonicalNumber {
+  constructor(readonly path: readonly string[]) {}
+}
+
+// A `JSON.parse` reviver, which runs leaves first and sees each number's source text. A refused
+// number comes back as a marker, and every enclosing value hands the marker up with its own key
+// prepended, so the root receives the whole path.
+function markNonCanonicalNumber(
+  key: string,
+  value: unknown,
+  context?: { source?: string }
+): unknown {
+  if (typeof value === "number") {
+    const source = context?.source ?? ""
+
+    if (CANONICAL_INTEGER.test(source) && Number.isSafeInteger(value)) return value
+
+    return new NonCanonicalNumber([key])
+  }
+
+  if (typeof value !== "object" || value === null) return value
+
+  const children: unknown[] = Object.values(value)
+  const marker = children.find((child) => child instanceof NonCanonicalNumber)
+
+  if (!(marker instanceof NonCanonicalNumber)) return value
+
+  return new NonCanonicalNumber([key, ...marker.path])
 }
 
 function assertWellFormed(value: string): void {

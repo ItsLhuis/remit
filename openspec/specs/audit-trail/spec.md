@@ -158,7 +158,8 @@ The system SHALL hash an audit row with SHA-256 over a versioned encoding that t
 length-prefixes every field, writes times as integer microseconds, `seq` and `tx_id` as decimal
 strings and metadata as RFC 8785 JCS, so that SQL NULL, an empty string, an empty array and JSON
 `null` hash apart, and a version hashes only its own columns. Every `audit_logs` column SHALL be
-encoded by the current version or listed as excluded.
+encoded by the current version or listed as excluded. A metadata number whose stored text is not the
+canonical spelling of a safe integer SHALL be refused, so `1.0` cannot hash as `1`.
 
 #### Scenario: A null field becomes empty
 
