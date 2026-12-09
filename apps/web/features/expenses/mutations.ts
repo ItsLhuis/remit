@@ -574,10 +574,10 @@ async function discardReceiptUpload(
 function toFilterSnapshot(query: ExpenseListQuery): AuditEventMap["expense.exported"]["filters"] {
   return {
     searched: query.search.length > 0,
+    filteredByCategory: query.categories.length > 0,
     status: query.status,
     projectIds: query.projectIds,
     clientIds: query.clientIds,
-    categories: query.categories,
     currencies: query.currencies,
     rebillable: query.rebillable,
     invoiced: query.invoiced,

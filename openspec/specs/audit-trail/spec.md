@@ -45,7 +45,9 @@ Enforced by: `apps/web/lib/audit/__tests__/buildAuditRow.test.ts`
 
 The system SHALL type the metadata of every audit event in one catalog, and SHALL refuse, before any
 insert, metadata that is not a plain object of strings, safe integers, booleans, null, and arrays
-and plain objects of those. The refusal SHALL name where the value sits and never the value.
+and plain objects of those. The refusal SHALL name where the value sits and never the value. A
+filesystem path or archive location a host command records, such as a restore's archive or a key
+rotation's backup, is a technical value the catalog carries, not typed text.
 
 #### Scenario: A value that would not survive the round trip
 
@@ -135,12 +137,12 @@ one `audit.log.reshaped` entry with the number of rows copied and the keys remov
 
 - WHEN the migration runs over entries written by the earlier writers
 - THEN each keeps its time, takes a `seq` in history order and its mapped actor, and carries no
-  email, name, file name, termination reason or expense search term
+  email, name, file name, termination reason, expense search term or expense category
 
 #### Scenario: A request claimed a host command's user agent
 
 - WHEN an entry a request wrote carries a host command's user agent, such as a failed sign-in sent
-  with `cli/restore`
+  with `cli/restore`, with or without an address
 - THEN it is mapped by its other fields, here as `anonymous`, never as the host command
 
 #### Scenario: The rewrite is on the record

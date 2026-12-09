@@ -64,13 +64,14 @@ type ReportFilters = {
 }
 
 // A search the user typed is recorded only as having been made, the rule `toAuditArguments` in
-// `features/mcp/services/toolAudit.ts` follows for the assistant.
+// `features/mcp/services/toolAudit.ts` follows for the assistant, and a category filter only as
+// having been set: a category is typed text too (`expenses.category`).
 type ExpenseFilters = {
   searched: boolean
+  filteredByCategory: boolean
   status: string | null
   projectIds: readonly string[]
   clientIds: readonly string[]
-  categories: readonly string[]
   currencies: readonly string[]
   rebillable: readonly string[]
   invoiced: readonly string[]

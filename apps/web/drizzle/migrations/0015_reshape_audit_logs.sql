@@ -102,7 +102,7 @@ SELECT
     WHEN event = 'contract.terminated' THEN metadata - 'terminationReason'
     WHEN event IN ('proposal.accepted', 'proposal.rejected') THEN metadata - 'respondentEmail'
     WHEN event IN ('attachment.added', 'attachment.removed') THEN metadata - 'filename'
-    WHEN event = 'expense.exported' THEN metadata #- '{filters,search}'
+    WHEN event = 'expense.exported' THEN metadata #- '{filters,search}' #- '{filters,categories}'
     WHEN event IN ('api_token.created', 'api_token.revoked') THEN metadata - 'name'
     ELSE metadata
   END,
@@ -201,8 +201,8 @@ SELECT
   jsonb_build_object(
     'copiedRows', count(*),
     'removedKeys', jsonb_build_array(
-      'email', 'filename', 'filters.search', 'name', 'respondentEmail', 'signerEmail',
-      'terminationReason'
+      'email', 'filename', 'filters.categories', 'filters.search', 'name', 'respondentEmail',
+      'signerEmail', 'terminationReason'
     )
   )
 FROM audit_logs;

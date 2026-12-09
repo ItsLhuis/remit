@@ -245,12 +245,15 @@ is free text: `projects.name`, `recurring_invoices.name`, `templates.name`, `api
 `uploads.filename`, beside the notes, reasons, titles and descriptions. `activity_logs.message_args`
 is free text because some entries copy typed text into it, and `audit_logs.metadata` is not, because
 its catalog holds ids, counts, flags and closed values (`openspec/specs/audit-trail/spec.md`): an
-entry names a row whose name a person typed, such as an API token, by its id, never by that name. A
-person's or a business's own identity fields, and the business's own bank name
-(`settings.payment_bank_name`), are not: they are `personal` or `sensitive` already. A value with a
-technical format is not free text either: the document number prefixes, the SMTP, S3 backup and
-Stripe publishable-key settings, and `webhook_endpoints.url`. Rejected: flagging only long-form text
-such as notes, under which a project named after a person escapes the flag.
+entry names a row whose name a person typed, such as an API token, by its id, never by that name,
+and records an expense category filter only as set. A person's or a business's own identity fields,
+and the business's own bank name (`settings.payment_bank_name`), are not: they are `personal` or
+`sensitive` already. A value with a technical format is not free text either: the document number
+prefixes, the SMTP, S3 backup and Stripe publishable-key settings, `webhook_endpoints.url`, and the
+filesystem paths and archive locations a host command records, which `audit_logs.metadata` keeps (a
+restore's `archivePath` and `snapshotPath`, a backup's `archive`, a key rotation's `backupPath`).
+Rejected: flagging only long-form text such as notes, under which a project named after a person
+escapes the flag.
 
 ## Known limits
 

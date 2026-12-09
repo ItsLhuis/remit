@@ -111,7 +111,7 @@ What each GAP-88 event records instead:
 | `contract.terminated`                                      | `terminationReason` | Contract id; the reason stays on `contracts`                                                                                                                                               |
 | `proposal.accepted`, `proposal.rejected`                   | `respondentEmail`   | `otpId` (Q5)                                                                                                                                                                               |
 | `attachment.added`, `attachment.removed`                   | `filename`          | Attachment id, MIME type, size                                                                                                                                                             |
-| `expense.exported`                                         | Free-text filter    | `searched: true`, the rule MCP's `toAuditArguments` already follows                                                                                                                        |
+| `expense.exported`                                         | Free-text filters   | `searched: true`, the rule MCP's `toAuditArguments` already follows, and `filteredByCategory` instead of the category values, which are typed too (A47)                                    |
 | `api_token.created`, `api_token.revoked`                   | `name`              | The token id as target                                                                                                                                                                     |
 | `instance.restore.aborted`                                 | Unchanged           | Already redacted by `redactRestoreReason`; the plan re-checks it                                                                                                                           |
 
@@ -471,6 +471,16 @@ Q1 to Q7 were accepted as recommended.
 - **A46 Token names leave the audit row.** The owner decided during task 9 that `api_token.created`
   and `api_token.revoked` drop `name`, the text the token's creator typed, and the copy scrubs it
   from the legacy rows of both events, so `audit_logs.metadata` carries ids and closed values only.
+- **A47 Expense category filters leave the audit row.** The owner decided during task 9 that
+  `expense.exported` stops recording `filters.categories`: categories are free text a person types
+  (`expenses.category`), so the entry records `filteredByCategory: true|false`, the rule `searched`
+  follows, and the copy scrubs `filters.categories` from the legacy rows and lists it among the
+  removed keys.
+- **A48 Host paths are technical values.** The owner decided during task 9 that the filesystem paths
+  and archive locations a host command records (`instance.restore.*` `archivePath` and
+  `snapshotPath`, `instance.backup.completed` and `instance.key_rotation.backup_reencrypted`
+  `archive`, `instance.key_rotation.*` `backupPath`) stay in metadata as technical-format values,
+  not typed text, as `data-classification` states for other technical values.
 
 ## Open questions
 

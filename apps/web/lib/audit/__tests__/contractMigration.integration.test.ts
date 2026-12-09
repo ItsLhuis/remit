@@ -32,6 +32,7 @@ const PROBE_SCHEMA = "audit_logs_contract_probe"
 const REMOVED_KEYS = [
   "email",
   "filename",
+  "filters.categories",
   "filters.search",
   "name",
   "respondentEmail",
@@ -52,6 +53,8 @@ const HISTORY_ORDER = [
   "instance.restore.completed",
   "auth.login.failed",
   "instance.restore.completed",
+  "auth.login.failed",
+  "instance.reset_data.completed",
   "team.member.invited",
   "team.invitation.canceled",
   "contract.signed",
@@ -159,23 +162,21 @@ describe("contracting audit_logs over legacy rows", () => {
     })
   })
 
+  // A request records no address when it sends no forwarding header to an instance without a proxy,
+  // so the rows without one prove that the (user agent, event) pair, not the address, decides.
   test("names a host command only from a pair its command wrote with no address", async () => {
     const { rows } = await replayOverLegacyRows()
-    const actorsOf = (event: string, userAgent: string) =>
-      rows
-        .filter((row) => row.event === event && row.user_agent === userAgent)
-        .map((row) => [...actorFields(row), row.ip_address])
+    const restoreAgentRows = rows
+      .filter((row) => row.user_agent === "cli/restore")
+      .map((row) => [row.event, row.ip_address, ...actorFields(row)])
 
-    expect({
-      spoofedSignIn: actorsOf("auth.login.failed", "cli/restore"),
-      restore: actorsOf("instance.restore.completed", "cli/restore")
-    }).toEqual({
-      spoofedSignIn: [["anonymous", null, null, null, "203.0.113.7"]],
-      restore: [
-        ["host_cli", "remit:restore", "host_shell", null, null],
-        ["system", "legacy", "none", null, "203.0.113.7"]
-      ]
-    })
+    expect(restoreAgentRows).toEqual([
+      ["instance.restore.completed", null, "host_cli", "remit:restore", "host_shell", null],
+      ["auth.login.failed", "203.0.113.7", "anonymous", null, null, null],
+      ["instance.restore.completed", "203.0.113.7", "system", "legacy", "none", null],
+      ["auth.login.failed", null, "anonymous", null, null, null],
+      ["instance.reset_data.completed", null, "system", "legacy", "none", null]
+    ])
   })
 
   test("removes the keys that named a person or carried typed text, and keeps the rest", async () => {
@@ -340,6 +341,10 @@ const LEGACY_ROWS = `
      '203.0.113.7', 'cli/restore', '2026-01-04T11:00:00Z'),
     (gen_random_uuid(), 'instance.restore.completed', NULL, NULL, 'instance', NULL, '{}',
      '203.0.113.7', 'cli/restore', '2026-01-04T12:00:00Z'),
+    (gen_random_uuid(), 'auth.login.failed', NULL, NULL, NULL, NULL, '{"stage": "password"}',
+     NULL, 'cli/restore', '2026-01-04T13:00:00Z'),
+    (gen_random_uuid(), 'instance.reset_data.completed', NULL, NULL, 'instance', NULL, '{}',
+     NULL, 'cli/restore', '2026-01-04T14:00:00Z'),
     (gen_random_uuid(), 'team.member.invited', '${OWNER_ID}', 'owner', 'team_invitation', NULL,
      '{"email": "new@example.com", "role": "accountant"}', NULL, NULL, '2026-01-05T09:00:00Z'),
     (gen_random_uuid(), 'team.invitation.canceled', '${OWNER_ID}', 'owner', 'team_invitation', NULL,
@@ -365,8 +370,8 @@ const LEGACY_ROWS = `
     (gen_random_uuid(), 'attachment.removed', '${OWNER_ID}', 'owner', 'attachment', NULL,
      '{"filename": "passport.pdf"}', NULL, NULL, '2026-01-14T09:00:00Z'),
     (gen_random_uuid(), 'expense.exported', '${OWNER_ID}', 'owner', NULL, NULL,
-     '{"rowCount": 3, "filters": {"search": "typed text", "status": "draft"}}', NULL, NULL,
-     '2026-01-15T09:00:00Z'),
+     '{"rowCount": 3, "filters": {"search": "typed text", "categories": ["Travel"],
+       "status": "draft"}}', NULL, NULL, '2026-01-15T09:00:00Z'),
     (gen_random_uuid(), 'invoice.overdue', NULL, NULL, 'invoice', '${INVOICE_ID}', '{}', NULL, NULL,
      '2026-01-16T09:00:00Z'),
     (gen_random_uuid(), 'api_token.created', '${OWNER_ID}', 'owner', 'api_token', '${TOKEN_ID}',

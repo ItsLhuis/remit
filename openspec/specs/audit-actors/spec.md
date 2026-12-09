@@ -116,7 +116,8 @@ downloads, as a `user` actor with the session's row id and the role the action w
 Where the action's write already runs in a transaction, the entry SHALL be written in that
 transaction; elsewhere it SHALL be written best-effort after the write. `contract.terminated` SHALL
 NOT carry the termination reason, an attachment entry SHALL name the file by its id, MIME type and
-size and never by its name, and an expense export SHALL record only whether a search was made.
+size and never by its name, and an expense export SHALL record whether a search was made and whether
+a category filter was set, never the term or the categories.
 
 #### Scenario: The owner creates and sends an invoice
 
@@ -146,8 +147,9 @@ size and never by its name, and an expense export SHALL record only whether a se
 
 #### Scenario: Searched expenses are exported
 
-- WHEN expenses are exported with a search term
-- THEN the entry records `searched: true` in its filters and not the term
+- WHEN expenses are exported with a search term and a category filter
+- THEN the entry records `searched: true` and `filteredByCategory: true` in its filters, and neither
+  the term nor a category
 
 <!-- prettier-ignore -->
 Enforced by: `apps/web/features/invoices/__tests__/mutations.integration.test.ts` `apps/web/features/creditNotes/__tests__/mutations.integration.test.ts` `apps/web/features/proposals/__tests__/mutations.integration.test.ts` `apps/web/features/contracts/__tests__/mutations.integration.test.ts` `apps/web/features/payments/__tests__/mutations.integration.test.ts` `apps/web/features/recurringInvoices/__tests__/mutations.integration.test.ts` `apps/web/features/leads/__tests__/mutations.integration.test.ts` `apps/web/features/clients/__tests__/mutations.integration.test.ts` `apps/web/features/clients/__tests__/contactMutations.integration.test.ts` `apps/web/features/clients/__tests__/forget.integration.test.ts` `apps/web/features/projects/__tests__/mutations.integration.test.ts` `apps/web/features/tasks/__tests__/mutations.integration.test.ts` `apps/web/features/timeTracking/__tests__/mutations.integration.test.ts` `apps/web/features/expenses/__tests__/mutations.integration.test.ts` `apps/web/features/attachments/__tests__/mutations.integration.test.ts` `apps/web/features/templates/__tests__/mutations.integration.test.ts` `apps/web/features/activityLog/__tests__/mutations.integration.test.ts` `apps/web/features/trash/__tests__/purge.integration.test.ts` `apps/web/features/dataExport/__tests__/mutations.integration.test.ts` `apps/web/features/reports/__tests__/mutations.integration.test.ts` `apps/web/features/reports/__tests__/pdfExport.integration.test.ts` `apps/web/app/api/exports/[id]/__tests__/route.integration.test.ts` `apps/web/app/api/report-exports/[id]/__tests__/route.integration.test.ts` `apps/web/features/settings/api/__tests__/mutations.integration.test.ts` `apps/web/features/settings/backup/__tests__/mutations.integration.test.ts` `apps/web/features/settings/email/__tests__/mutations.integration.test.ts` `apps/web/features/settings/invoicing/__tests__/mutations.integration.test.ts` `apps/web/features/settings/mcp/__tests__/mutations.integration.test.ts` `apps/web/features/settings/payment/__tests__/mutations.integration.test.ts` `apps/web/features/settings/tax-rates/__tests__/mutations.integration.test.ts` `apps/web/features/settings/webhooks/__tests__/mutations.integration.test.ts`

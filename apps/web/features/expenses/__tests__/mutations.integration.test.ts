@@ -431,8 +431,23 @@ describe("exportExpensesCsv", () => {
     })
     expect(entry?.metadata).toMatchObject({
       rowCount: 1,
-      filters: { searched: false, categories: ["Travel"], rebillable: ["rebillable"] }
+      filters: { searched: false, filteredByCategory: true, rebillable: ["rebillable"] }
     })
+  })
+
+  test("records that a category filter was set and never the categories chosen", async () => {
+    const { exportExpensesCsv } = await import("../mutations")
+
+    await makeExpense({ category: "Client lunch with Ana" })
+
+    await exportExpensesCsv(parseExpenseListQuery({ category: "Client lunch with Ana" }))
+    const [entry] = await database
+      .select()
+      .from(auditLogs)
+      .where(eq(auditLogs.event, "expense.exported"))
+
+    expect(entry?.metadata).toMatchObject({ filters: { filteredByCategory: true } })
+    expect(JSON.stringify(entry?.metadata)).not.toContain("Ana")
   })
 
   test("records that a search was made and never what was typed", async () => {
@@ -446,7 +461,9 @@ describe("exportExpensesCsv", () => {
       .from(auditLogs)
       .where(eq(auditLogs.event, "expense.exported"))
 
-    expect(entry?.metadata).toMatchObject({ filters: { searched: true } })
+    expect(entry?.metadata).toMatchObject({
+      filters: { searched: true, filteredByCategory: false }
+    })
     expect(JSON.stringify(entry?.metadata)).not.toContain("airport")
   })
 
