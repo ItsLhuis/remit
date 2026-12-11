@@ -3,9 +3,8 @@
 The worker seals the audit log into a hash chain within seconds of each entry's commit, so an
 operator or an auditor can later prove that no sealed entry was edited, removed or slipped in. Each
 entry is sealed exactly once, in `seq` order within a seal, and the sealer stops and says so rather
-than guess when it meets what it cannot seal past. The worker signs the chain's head into
-checkpoints with a key the web server never holds, and anchors each one in a log outside the
-database.
+than guess past what it cannot seal. The worker signs the chain's head into checkpoints with a key
+the web server never holds, and anchors each in a log outside the database.
 
 ## Status
 
@@ -46,8 +45,7 @@ SHALL let only one sealing pass build on the chain at a time.
 #### Scenario: Two passes run at once
 
 - WHEN two sealing passes start together over forty unsealed entries
-- THEN every entry is sealed exactly once, and a second sealed-row record for a sealed `seq` is
-  refused
+- THEN every entry is sealed exactly once, and a second sealed-row record for its `seq` is refused
 
 Enforced by: `apps/web/features/auditChain/__tests__/sealer.integration.test.ts`
 
@@ -144,12 +142,12 @@ Enforced by: `apps/web/lib/auditChain/__tests__/anchorLog.test.ts` `apps/web/fea
 
 The system SHALL read the 32-byte Ed25519 seed, base64, from the file `REMIT_AUDIT_SIGNING_KEY_FILE`
 names, and the web server's environment schema SHALL declare neither that variable nor the key. The
-worker SHALL refuse to start without a readable key, naming the variable and
-`pnpm remit:generate-audit-signing-key`. Only the sealer's job module, the auditChain server door
-and the commands SHALL import the key loader. `remit:generate-audit-signing-key` SHALL never
-overwrite a key file. In Compose only the `worker` service SHALL receive the key, as a file secret;
-the installer and the upgrade SHALL create a missing key file, readable only by the image's user,
-before they start the stack, and never replace one.
+worker SHALL refuse to start without a readable key, naming `pnpm remit:generate-audit-signing-key`
+and the variable. Only the sealer's job module, the auditChain server door and the commands SHALL
+import the key loader. Nothing SHALL overwrite a key file. In Compose only `worker` SHALL receive
+the key, as a file secret. Before they start the stack, the installer and the upgrade SHALL create
+the file at the path Compose resolves when missing, make it readable only by the image's user, and
+refuse a path that is not a regular file or lies inside the data directory `app` mounts.
 
 #### Scenario: The worker starts without a key
 
@@ -161,19 +159,19 @@ before they start the stack, and never replace one.
 - WHEN `scripts/host/upgrade.sh` runs and the key file is missing
 - THEN it creates a base64 32-byte seed after the pull and before `docker compose up -d`
 
-#### Scenario: A route imports the key loader
+#### Scenario: The key path cannot hold the worker's key
 
-- WHEN a file under `apps/web/app` imports `lib/auditChain/signingKey.ts`
-- THEN lint fails
+- WHEN the key path is a directory, or lies inside `REMIT_DATA_DIR`
+- THEN the host scripts stop, naming the path, and write no key
 
-#### Scenario: The schema declares the key
+#### Scenario: The web server reaches for the key
 
-- WHEN `apps/web/lib/config/envSchema.ts` declares `REMIT_AUDIT_SIGNING_KEY` or
-  `REMIT_AUDIT_SIGNING_KEY_FILE`
-- THEN its test fails
+- WHEN a file under `apps/web/app` imports `lib/auditChain/signingKey.ts`, or
+  `apps/web/lib/config/envSchema.ts` declares `REMIT_AUDIT_SIGNING_KEY` or its `_FILE` variable
+- THEN lint fails, or the schema's test does
 
 <!-- prettier-ignore -->
-Enforced by: `apps/web/lib/auditChain/__tests__/signingKey.test.ts` `apps/web/lib/auditChain/__tests__/signingKeyBoundary.test.ts` `apps/web/lib/config/__tests__/envSchema.test.ts` `apps/worker/core/__tests__/signingKeyRefusal.integration.test.ts` `tests/docs/packaging.test.ts` `scripts/host/__tests__/upgrade.test.ts`
+Enforced by: `apps/web/lib/auditChain/__tests__/signingKey.test.ts` `apps/web/lib/auditChain/__tests__/signingKeyBoundary.test.ts` `apps/web/lib/config/__tests__/envSchema.test.ts` `apps/worker/core/__tests__/signingKeyRefusal.integration.test.ts` `tests/docs/packaging.test.ts` `scripts/host/__tests__/upgrade.test.ts` `scripts/host/__tests__/createAuditSigningKey.test.ts`
 
 ### Requirement: Seals cannot be rewritten
 
@@ -240,8 +238,8 @@ commits, appends the line through `appendAnchorLine` (`apps/web/lib/auditChain/a
 releases the lock. `verifyCheckpointSignature` checks a checkpoint against the key it names.
 `evidenceCheckpoints.ts` in `apps/web/database/schema/` declares the two tables and
 `0023_guard_evidence_checkpoints.sql` their guards. `signingKeyBoundary` (`eslint.config.mjs`)
-fences the key loader; `apps/web/scripts/generate-audit-signing-key.ts` and, for Compose,
-`scripts/host/_create-audit-signing-key.sh` write a key file.
+fences the key loader. `apps/web/scripts/generate-audit-signing-key.ts` and
+`scripts/host/_create-audit-signing-key.sh` write a key file, the latter where Compose mounts it.
 
 ## Decisions
 
@@ -281,19 +279,21 @@ the next anchored checkpoint covers it, since its chain hash covers every earlie
 in `checkpoint_no` order: every writer holds the anchor session lock from before it numbers a
 checkpoint until its line is synced. The sealer's lock is held only for the insert, so a slow sync
 never holds up sealing. Rejected: appending inside the transaction, which could anchor a rolled-back
-checkpoint; taking the anchor lock only after the commit, which let a later checkpoint's line land
-first; re-anchoring every unanchored checkpoint from the database, which would let a rewritten
+checkpoint; taking the anchor lock only after the commit, which would let a later checkpoint's line
+land first; re-anchoring every unanchored checkpoint from the database, which would let a rewritten
 database fill a lost log with its own history.
 
 ### D5: The key is a file only the worker reads, never an environment variable
 
 The web process validates `lib/config/envSchema.ts` and reads the root `.env` in development, so the
-key is a file whose path the worker and the commands read, and the schema the web process validates
-never declares it. A key file is never overwritten, because a replaced key signs checkpoints no
-earlier key endorsed. Rejected: deriving the key from `REMIT_ENCRYPTION_KEY`, which a rotation would
-orphan and whose leak would grant both decryption and forgery; the key in `.env`.
+key is a file whose path only the worker and the commands read, and that schema never declares it. A
+key file is never overwritten, because a replaced key signs checkpoints no earlier key endorsed.
+Rejected: deriving the key from `REMIT_ENCRYPTION_KEY`, which a rotation would orphan and whose leak
+would grant both decryption and forgery; the key in `.env`.
 
 ## Known limits
 
 - GAP-128: on pg-boss the sweep's finished jobs are kept for an age only, not removed on completion
   and failure as BullMQ's template does (owner: see `openspec/backlog.md`)
+- A checkpoint writer whose connection drops between its commit and its synced line loses the anchor
+  lock with the session, so the next checkpoint's line can land first (`checkpointWrites.ts`)

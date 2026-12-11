@@ -25,10 +25,16 @@ const BACKUP_COMMAND = "compose exec -T app pnpm remit:backup --yes"
 const PULL_COMMAND = "compose pull"
 const RESTART_COMMAND = "compose up -d"
 const HEALTH_COMMAND = "compose ps -q app"
-// The start of the one-off container that hands a new audit signing key to the image's user; the
+// The start of the one-off container that hands the audit signing key to the image's user; the
 // key's host path follows it.
 const KEY_OWNER_COMMAND =
-  "compose run --rm --no-deps --pull missing --user root --entrypoint chown --volume "
+  "compose run --rm --no-deps --pull missing --user root --entrypoint sh --volume "
+
+// The key script asks Compose where the secret's file is, so `compose config` goes to the real
+// Docker CLI, which resolves it without a daemon.
+const realDocker = spawnSync("bash", ["-c", "command -v docker"], {
+  encoding: "utf8"
+}).stdout.trim()
 
 const PREVIOUS_ARCHIVE = "/app/data/backups/remit-previous.remitbak"
 const NEW_ARCHIVE = "/app/data/backups/remit-new.remitbak"
@@ -44,7 +50,8 @@ const checkouts: string[] = []
 // A `docker` that records every invocation and answers each one the script makes the way a healthy
 // host with a running stack would. The backup command appends a new archive to the archive list the
 // in-container `ls` reads, which is what lets the script tell a fresh snapshot from an older one.
-// `STUB_FAIL` names one invocation that exits non-zero instead.
+// `compose config` goes to the real CLI. `STUB_FAIL` names one invocation that exits non-zero
+// instead.
 function makeCheckout(): Checkout {
   const directory = mkdtempSync(join(tmpdir(), "remit-upgrade-"))
   const binDirectory = join(directory, "stub-bin")
@@ -65,6 +72,7 @@ function makeCheckout(): Checkout {
       'printf "%s\\n" "$*" >> "$log"',
       'if [ -n "${STUB_FAIL:-}" ] && [ "$*" = "$STUB_FAIL" ]; then exit 3; fi',
       'if [ -n "${STUB_FAIL_PREFIX:-}" ] && [[ "$*" == "$STUB_FAIL_PREFIX"* ]]; then exit 3; fi',
+      `if [ "$1 $2" = "compose config" ]; then exec "${realDocker}" "$@"; fi`,
       'case "$*" in',
       '  "--version") echo "Docker version 27.3.1, build ce12230" ;;',
       '  "compose version") echo "Docker Compose version v2.29.7" ;;',
@@ -95,16 +103,22 @@ function runUpgrade(
   environment: Record<string, string> = {}
 ): SpawnSyncReturns<string> {
   const pathKey = Object.keys(process.env).find((key) => key.toLowerCase() === "path") ?? "PATH"
+  // Left out rather than emptied: Compose prefers a variable the shell sets, even to nothing, over
+  // the one in .env, which one case here writes.
+  const {
+    REMIT_AUDIT_SIGNING_KEY_PATH: _keyPath,
+    REMIT_DATA_DIR: _dataDirectory,
+    ...inherited
+  } = process.env
 
   return spawnSync("bash", ["scripts/host/upgrade.sh", ...args], {
     cwd: checkout.directory,
     encoding: "utf8",
     input: "",
     env: {
-      ...process.env,
+      ...inherited,
       [pathKey]: `${checkout.binDirectory}${delimiter}${process.env[pathKey] ?? ""}`,
       REMIT_ALLOW_UPGRADE_WITHOUT_BACKUP: "",
-      REMIT_AUDIT_SIGNING_KEY_PATH: "",
       ...environment
     }
   })
@@ -284,24 +298,27 @@ describe("upgrade.sh audit signing key", () => {
     expect(result.status, result.stderr).toBe(0)
     expect(Buffer.from(seed, "base64")).toHaveLength(32)
     expect(Buffer.from(seed, "base64").toString("base64")).toBe(seed)
-    expect(commands[handOver]).toMatch(/ app nextjs:nodejs \/run\/remit-audit-signing-key$/)
+    expect(commands[handOver]).toMatch(
+      / app -c chown nextjs:nodejs \/run\/remit-audit-signing-key && chmod 600 \/run\/remit-audit-signing-key$/
+    )
     expect(handOver).toBeGreaterThan(commands.indexOf(PULL_COMMAND))
     expect(handOver).toBeLessThan(commands.indexOf(RESTART_COMMAND))
   })
 
-  test("never replaces an existing key and starts no container for it", () => {
+  test("never replaces an existing key, and hands it to the image's user before the restart", () => {
     const checkout = makeCheckout()
 
     mkdirSync(join(checkout.directory, "secrets"))
     writeFileSync(keyPath(checkout), "the existing key\n")
 
     const result = runUpgrade(checkout, [])
+    const commands = readCommands(checkout)
+    const handOver = commands.findIndex((command) => command.startsWith(KEY_OWNER_COMMAND))
 
     expect(result.status, result.stderr).toBe(0)
     expect(readFileSync(keyPath(checkout), "utf8")).toBe("the existing key\n")
-    expect(readCommands(checkout).some((command) => command.startsWith(KEY_OWNER_COMMAND))).toBe(
-      false
-    )
+    expect(handOver).toBeGreaterThan(commands.indexOf(PULL_COMMAND))
+    expect(handOver).toBeLessThan(commands.indexOf(RESTART_COMMAND))
   })
 
   test("creates the key at REMIT_AUDIT_SIGNING_KEY_PATH from .env", () => {

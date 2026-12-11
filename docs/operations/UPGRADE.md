@@ -61,10 +61,13 @@ sequence from the compose project directory:
 The worker signs the audit log's checkpoints with a key Compose mounts into it alone, as the
 `remit_audit_signing_key` secret, from `REMIT_AUDIT_SIGNING_KEY_PATH` (default
 `./secrets/audit-signing.key`, outside the data directory). An instance upgrading to the release
-that added it has no such file yet, so step 3 creates it when it is missing, before
+that adds it has no such file yet, so step 3 creates it when it is missing, before
 `docker compose up -d` starts the new worker: a base64 32-byte seed, mode `0600`, handed to the
-image's `nextjs` user by a one-off `chown` in the app image. An existing key is never replaced.
-`--dry-run` prints the step.
+image's `nextjs` user by a one-off `chown` in the app image. An existing key is never replaced; step
+3 only gives it that owner and mode again. The step reads the path from `docker compose config`, so
+it is the file Compose mounts, and stops without writing anything when that path is inside the data
+directory or is a directory, which Compose leaves behind when `docker compose up` ran before the key
+existed: remove that directory and run the upgrade again. `--dry-run` prints the step.
 
 The backup is mandatory. The only escape hatch is a double opt-in:
 

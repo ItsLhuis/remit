@@ -1,0 +1,216 @@
+import { spawnSync, type SpawnSyncReturns } from "node:child_process"
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync
+} from "node:fs"
+import { tmpdir } from "node:os"
+import { delimiter, join } from "node:path"
+import { fileURLToPath } from "node:url"
+
+import { afterEach, describe, expect, test, vi } from "vitest"
+
+// Each case runs the real script through `bash` and the real `docker compose config`; on Windows
+// every one of those is another MSYS process, which under a parallel suite outlasts the default
+// five-second budget on process creation alone, as `install.test.ts` measured.
+vi.setConfig({ testTimeout: 20_000 })
+
+const repoRoot = fileURLToPath(new URL("../../../", import.meta.url))
+
+// The start of the one-off container that hands the key to the image's user; the key's host path
+// follows it.
+const KEY_OWNER_COMMAND =
+  "compose run --rm --no-deps --pull missing --user root --entrypoint sh --volume "
+
+// The path Compose mounts is the one under test, so `compose config` goes to the real Docker CLI,
+// which resolves it without a daemon.
+const realDocker = spawnSync("bash", ["-c", "command -v docker"], {
+  encoding: "utf8"
+}).stdout.trim()
+
+type Checkout = {
+  directory: string
+  binDirectory: string
+  commandLog: string
+}
+
+const checkouts: string[] = []
+
+// A `docker` that records every invocation, hands `compose config` to the real CLI and answers the
+// rest as a host that runs them would. `STUB_FAIL_PREFIX` names invocations that exit non-zero.
+function makeCheckout(): Checkout {
+  const directory = mkdtempSync(join(tmpdir(), "remit-audit-key-"))
+  const binDirectory = join(directory, "stub-bin")
+  const commandLog = join(directory, "docker-commands.log")
+
+  cpSync(join(repoRoot, "scripts", "host"), join(directory, "scripts", "host"), { recursive: true })
+  cpSync(join(repoRoot, "docker-compose.yml"), join(directory, "docker-compose.yml"))
+  mkdirSync(binDirectory)
+
+  writeFileSync(
+    join(binDirectory, "docker"),
+    [
+      "#!/usr/bin/env bash",
+      `printf "%s\\n" "$*" >> "${toPosixPath(commandLog)}"`,
+      'if [ -n "${STUB_FAIL_PREFIX:-}" ] && [[ "$*" == "$STUB_FAIL_PREFIX"* ]]; then exit 3; fi',
+      `if [ "$1 $2" = "compose config" ]; then exec "${realDocker}" "$@"; fi`,
+      "exit 0",
+      ""
+    ].join("\n"),
+    { mode: 0o755 }
+  )
+
+  checkouts.push(directory)
+
+  return { directory, binDirectory, commandLog }
+}
+
+function toPosixPath(path: string): string {
+  return path.replace(/\\/g, "/")
+}
+
+function runScript(
+  checkout: Checkout,
+  environment: Record<string, string> = {}
+): SpawnSyncReturns<string> {
+  const pathKey = Object.keys(process.env).find((key) => key.toLowerCase() === "path") ?? "PATH"
+  // Left out rather than emptied: Compose prefers a variable the shell sets, even to nothing, over
+  // the one in .env, which several cases here write.
+  const {
+    REMIT_AUDIT_SIGNING_KEY_PATH: _keyPath,
+    REMIT_DATA_DIR: _dataDirectory,
+    ...inherited
+  } = process.env
+
+  return spawnSync("bash", ["scripts/host/_create-audit-signing-key.sh"], {
+    cwd: checkout.directory,
+    encoding: "utf8",
+    input: "",
+    env: {
+      ...inherited,
+      [pathKey]: `${checkout.binDirectory}${delimiter}${process.env[pathKey] ?? ""}`,
+      ...environment
+    }
+  })
+}
+
+function defaultKeyPath(checkout: Checkout): string {
+  return join(checkout.directory, "secrets", "audit-signing.key")
+}
+
+function readOwnerCommands(checkout: Checkout): string[] {
+  if (!existsSync(checkout.commandLog)) return []
+
+  return readFileSync(checkout.commandLog, "utf8")
+    .split("\n")
+    .filter((command) => command.startsWith(KEY_OWNER_COMMAND))
+}
+
+afterEach(() => {
+  for (const directory of checkouts.splice(0)) {
+    rmSync(directory, { recursive: true, force: true })
+  }
+})
+
+describe("_create-audit-signing-key.sh", () => {
+  test("creates the key where Compose resolves REMIT_AUDIT_SIGNING_KEY_PATH from .env", () => {
+    const checkout = makeCheckout()
+
+    writeFileSync(
+      join(checkout.directory, ".env"),
+      [
+        "KEY_DIRECTORY=./keys\r",
+        'export REMIT_AUDIT_SIGNING_KEY_PATH="${KEY_DIRECTORY}/signing.key" # the worker\'s key\r',
+        ""
+      ].join("\n")
+    )
+
+    const result = runScript(checkout)
+    const seed = readFileSync(join(checkout.directory, "keys", "signing.key"), "utf8").trim()
+
+    expect(result.status, result.stderr).toBe(0)
+    expect(Buffer.from(seed, "base64")).toHaveLength(32)
+    expect(existsSync(defaultKeyPath(checkout))).toBe(false)
+    expect(readOwnerCommands(checkout)).toHaveLength(1)
+  })
+
+  // Docker Compose creates a directory at a missing secret's path when `docker compose up` runs, and
+  // a directory mounted as the secret is no key the worker can read.
+  test("refuses a directory at the key path, naming it, and starts no container", () => {
+    const checkout = makeCheckout()
+
+    mkdirSync(defaultKeyPath(checkout), { recursive: true })
+
+    const result = runScript(checkout)
+
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain("secrets")
+    expect(result.stderr).toContain("is not a regular file")
+    expect(result.stderr).toContain("rmdir")
+    expect(readOwnerCommands(checkout)).toEqual([])
+  })
+
+  test("hands an existing key to the image's user again without changing its content", () => {
+    const checkout = makeCheckout()
+
+    mkdirSync(join(checkout.directory, "secrets"))
+    writeFileSync(defaultKeyPath(checkout), "the existing key\n")
+
+    const result = runScript(checkout)
+    const [ownerCommand] = readOwnerCommands(checkout)
+
+    expect(result.status, result.stderr).toBe(0)
+    expect(readFileSync(defaultKeyPath(checkout), "utf8")).toBe("the existing key\n")
+    expect(ownerCommand).toContain("audit-signing.key:/run/remit-audit-signing-key app -c ")
+    expect(ownerCommand).toMatch(
+      /chown nextjs:nodejs \/run\/remit-audit-signing-key && chmod 600 \/run\/remit-audit-signing-key$/
+    )
+  })
+
+  test("leaves an existing key in place when the image cannot take it over", () => {
+    const checkout = makeCheckout()
+
+    mkdirSync(join(checkout.directory, "secrets"))
+    writeFileSync(defaultKeyPath(checkout), "the existing key\n")
+
+    const result = runScript(checkout, { STUB_FAIL_PREFIX: KEY_OWNER_COMMAND })
+
+    expect(result.status).toBe(1)
+    expect(readFileSync(defaultKeyPath(checkout), "utf8")).toBe("the existing key\n")
+  })
+
+  // The app service mounts the data directory, so a key inside it would reach the web server.
+  test.each([
+    ["under the default data directory", "REMIT_AUDIT_SIGNING_KEY_PATH=./data/audit-signing.key\n"],
+    [
+      "under a data directory from .env, spelled another way",
+      "REMIT_DATA_DIR=./state/ # instance data\nREMIT_AUDIT_SIGNING_KEY_PATH=./state/../state/keys/audit.key\n"
+    ]
+  ])("refuses a key path %s and writes nothing", (_where, envFile) => {
+    const checkout = makeCheckout()
+
+    writeFileSync(join(checkout.directory, ".env"), envFile)
+
+    const result = runScript(checkout)
+
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain("inside the data directory")
+    expect(existsSync(join(checkout.directory, "data"))).toBe(false)
+    expect(existsSync(join(checkout.directory, "state"))).toBe(false)
+    expect(readOwnerCommands(checkout)).toEqual([])
+  })
+
+  test("refuses to guess the key path when Compose cannot read the configuration", () => {
+    const checkout = makeCheckout()
+
+    const result = runScript(checkout, { STUB_FAIL_PREFIX: "compose config" })
+
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain("docker compose config")
+    expect(existsSync(join(checkout.directory, "secrets"))).toBe(false)
+  })
+})

@@ -1,5 +1,7 @@
 import { sql } from "drizzle-orm"
 
+import { logger } from "@/lib/logger"
+
 import { anchorLogPath, appendAnchorLine } from "@/lib/auditChain/anchorLog"
 import { env } from "@/lib/config/env"
 
@@ -19,7 +21,7 @@ import {
 // its line is on disk, apart from the sealer's lock so a slow fsync never holds up sealing. Every
 // append reads the last line to link to it, and two appends that read the same one would both link
 // to it.
-const ANCHOR_LOG_LOCK_ID = "6973348332483266872"
+export const ANCHOR_LOG_LOCK_ID = "6973348332483266872"
 
 type HeadSeal = {
   seal_no: string
@@ -61,6 +63,11 @@ type CheckpointTransaction = ReturnType<typeof onReservedConnection>
 // The transaction runs on the connection holding the lock, so a writer waiting for it never needs a
 // second pooled connection that waiters could exhaust. The sealer's lock is taken inside, by try,
 // and held only for the insert, never across the file write.
+//
+// The ordering holds only while that connection lives. If it drops after COMMIT and before the line
+// is synced, Postgres ends the session and releases the anchor lock with it, so another writer can
+// number and append the next checkpoint first, and this line then links after that one's. The
+// limit is recorded in `openspec/specs/audit-sealing/spec.md` ("Known limits").
 export async function takeDueAuditCheckpoint(
   signer: CheckpointSigner,
   options: AuditCheckpointOptions = {}
@@ -82,10 +89,24 @@ export async function takeDueAuditCheckpoint(
 
       return { status: "taken", checkpointNo: inserted.checkpointNo, anchorLine }
     } finally {
-      await connection`SELECT pg_advisory_unlock(${ANCHOR_LOG_LOCK_ID}::bigint)`
+      await releaseAnchorLock(connection)
     }
   } finally {
     connection.release()
+  }
+}
+
+// An unlock fails when the connection is gone, and Postgres released the session lock with it. The
+// checkpoint's outcome, a stored checkpoint with its line synced or the append's own error, is what
+// the job reports, so the unlock's failure is logged and never replaces it.
+async function releaseAnchorLock(connection: ReservedConnection): Promise<void> {
+  try {
+    await connection`SELECT pg_advisory_unlock(${ANCHOR_LOG_LOCK_ID}::bigint)`
+  } catch (error) {
+    logger.error(
+      { action: "audit.checkpoint.unlock", err: error },
+      "Releasing the anchor log lock failed"
+    )
   }
 }
 

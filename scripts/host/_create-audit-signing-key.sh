@@ -2,8 +2,9 @@
 set -euo pipefail
 
 # Git Bash and MSYS2 rewrite any argument that looks like a POSIX path into a Windows one before
-# calling a native program, which would turn the container path in the `chown` below into a host
-# path. Every path this script hands Docker after `:` is a container path, so the rewrite is off.
+# calling a native program, which would turn the container path in the owner command below into a
+# host path. Every path this script hands Docker after `:` is a container path, so the rewrite is
+# off.
 export MSYS_NO_PATHCONV=1
 export MSYS2_ARG_CONV_EXCL="*"
 
@@ -11,17 +12,24 @@ dry_run=0
 pull_policy=missing
 key_temp_file=""
 
+# Root inside the app's own image names the `nextjs` user without this script knowing its uid, and
+# needs no sudo on the host. The mode is set there too: an existing key may already belong to that
+# user, and the host account running this script could not change it then.
+key_owner_script='chown nextjs:nodejs /run/remit-audit-signing-key && chmod 600 /run/remit-audit-signing-key'
+
 show_help() {
   cat <<'USAGE'
 Usage: bash scripts/host/_create-audit-signing-key.sh [--pull missing|never] [--dry-run] [--help]
 
 Creates the audit signing key docker-compose.yml hands the worker as the remit_audit_signing_key
-secret, when the file does not exist yet. An existing key is never replaced: checkpoints it signed
-are verified against it.
+secret, when the file does not exist yet, and makes an existing one readable only by the image's
+`nextjs` user again. An existing key's content is never replaced: checkpoints it signed are verified
+against it.
 
-The file is REMIT_AUDIT_SIGNING_KEY_PATH, from the environment or else from .env, as Compose reads
-it, and ./secrets/audit-signing.key otherwise; a relative path is under the current directory. It
-holds a 32-byte seed, base64, and is made readable only by the image's `nextjs` user.
+The file is the one `docker compose config` names for the secret, from REMIT_AUDIT_SIGNING_KEY_PATH
+(default ./secrets/audit-signing.key) as Compose resolves it from the environment and .env. It holds
+a 32-byte seed, base64. A key path inside the data directory the app service mounts is refused, and
+so is a path that exists but is not a regular file.
 
 Options:
   --pull POLICY   Compose pull policy for the container that sets the owner (default: missing).
@@ -89,25 +97,91 @@ cleanup() {
 
 trap cleanup EXIT
 
-# The precedence Compose gives the variable it interpolates into the secret's `file`: the shell's
-# value first, then the last assignment in .env, then the default in docker-compose.yml.
-configured_key_path() {
-  local from_env_file=""
+# Prints the secret's file and the app's /app/data source from `docker compose config --format
+# json`, one per line. Compose has already applied the shell environment, .env (comments, quotes,
+# `export`, CRLF, `${VAR}`) and the defaults, so these are the paths it mounts. No JSON tool is
+# assumed on the host: Compose prints the document indented by two spaces per level, as
+# `project_name` in install.sh also relies on, and each wanted value is a string on its own line.
+# Only the `\\`, `\"` and `\/` escapes are decoded; a path that needs any other prints nothing, so
+# the caller refuses it rather than use a wrong path.
+compose_paths() {
+  awk '
+    function decode(text,    out, i, character) {
+      out = ""
 
-  if [ -n "${REMIT_AUDIT_SIGNING_KEY_PATH:-}" ]; then
-    printf '%s' "$REMIT_AUDIT_SIGNING_KEY_PATH"
-    return 0
+      for (i = 1; i <= length(text); i++) {
+        character = substr(text, i, 1)
+
+        if (character == "\\") {
+          i++
+          character = substr(text, i, 1)
+
+          if (character != "\\" && character != "\"" && character != "/") unreadable = 1
+        }
+
+        out = out character
+      }
+
+      return out
+    }
+
+    function string_value(line) {
+      sub(/^ *"[a-z]+": "/, "", line)
+      sub(/",?$/, "", line)
+
+      return decode(line)
+    }
+
+    /^  [}\]]/ { section = "" }
+    /^  "secrets": \{$/ { section = "secrets" }
+    /^  "services": \{$/ { section = "services" }
+    /^    [}\]]/ { in_key = 0; in_app = 0 }
+    section == "secrets" && /^    "remit_audit_signing_key": \{$/ { in_key = 1 }
+    section == "services" && /^    "app": \{$/ { in_app = 1 }
+    in_key && /^      "file": "/ { key_file = string_value($0) }
+    in_app && /^          "source": "/ { source = string_value($0) }
+    in_app && /^          "target": "\/app\/data",?$/ { data_source = source }
+
+    END {
+      if (unreadable) exit 0
+
+      print key_file
+      print data_source
+    }
+  '
+}
+
+# Compose on Windows answers with drive paths; Git Bash reads them through `cygpath`.
+to_host_path() {
+  case "$1" in
+    [A-Za-z]:[\\/]*)
+      if command -v cygpath >/dev/null 2>&1; then
+        cygpath -u "$1"
+        return 0
+      fi
+      ;;
+  esac
+
+  printf '%s' "$1"
+}
+
+# The path with every symbolic link resolved, for a path whose last parts may not exist yet: the
+# nearest existing directory is resolved and the rest appended as written, which Compose has already
+# made absolute and free of `.` and `..`.
+real_path() {
+  local path=$1
+  local missing=""
+
+  if [ -L "$path" ]; then
+    path=$(readlink -f -- "$path")
   fi
 
-  if [ -f .env ]; then
-    from_env_file=$(sed -n 's/^REMIT_AUDIT_SIGNING_KEY_PATH=//p' .env | tail -n 1)
-    from_env_file=${from_env_file%\"}
-    from_env_file=${from_env_file#\"}
-    from_env_file=${from_env_file%\'}
-    from_env_file=${from_env_file#\'}
-  fi
+  while [ ! -d "$path" ]; do
+    missing="/$(basename -- "$path")$missing"
+    path=$(dirname -- "$path")
+  done
 
-  printf '%s' "${from_env_file:-./secrets/audit-signing.key}"
+  printf '%s%s' "$(CDPATH='' cd -P -- "$path" && pwd -P)" "$missing"
 }
 
 # The format `apps/web/lib/auditChain/signingKey.ts` reads: 32 bytes in base64, 43 characters and
@@ -129,24 +203,72 @@ random_seed() {
   printf '%s' "$value"
 }
 
-key_path=$(configured_key_path)
+key_owner_command() {
+  docker compose run --rm --no-deps --pull "$pull_policy" --user root --entrypoint sh \
+    --volume "$1:/run/remit-audit-signing-key" app -c "$key_owner_script"
+}
 
-case "$key_path" in
-  /*) ;;
-  *) key_path="$PWD/${key_path#./}" ;;
-esac
-
-if [ -e "$key_path" ]; then
-  say "keeping the existing audit signing key at $key_path."
+if [ "$dry_run" = "1" ]; then
+  say "dry run: docker compose config --format json, for the key path and REMIT_DATA_DIR as Compose resolves them"
+  say "dry run: generate the audit signing key at that path unless a file is there (openssl rand -base64 32, mode 0600)"
+  say "dry run: docker compose run --rm --no-deps --pull $pull_policy --user root --entrypoint sh --volume <key path>:/run/remit-audit-signing-key app -c '$key_owner_script'"
   exit 0
 fi
 
-chown_command=(docker compose run --rm --no-deps --pull "$pull_policy" --user root --entrypoint chown
-  --volume "$key_path:/run/remit-audit-signing-key" app nextjs:nodejs /run/remit-audit-signing-key)
+# The JSON holds every interpolated secret in .env, so it stays in this pipe and is never printed.
+if ! compose_output=$(docker compose config --format json 2>/dev/null | compose_paths); then
+  compose_output=""
+fi
 
-if [ "$dry_run" = "1" ]; then
-  say "dry run: generate the audit signing key at $key_path (openssl rand -base64 32, mode 0600)"
-  say "dry run: ${chown_command[*]}"
+key_path=$(to_host_path "$(printf '%s\n' "$compose_output" | sed -n 1p)")
+data_path=$(to_host_path "$(printf '%s\n' "$compose_output" | sed -n 2p)")
+
+case "$key_path" in
+  /*) ;;
+  *)
+    fail "Could not read the path of the remit_audit_signing_key secret from docker compose config." \
+      "Run docker compose config --quiet to see why, and set REMIT_AUDIT_SIGNING_KEY_PATH to a plain path."
+    ;;
+esac
+
+# `app` mounts the data directory, and the web server must never hold the key. A data directory
+# that is a named volume rather than a host path holds no host file, so there is nothing to compare.
+case "$data_path" in
+  /*)
+    key_real_path=$(real_path "$key_path")
+    data_real_path=$(real_path "$data_path")
+
+    case "$key_real_path" in
+      "$data_real_path" | "$data_real_path"/*)
+        fail "The audit signing key path $key_path is inside the data directory $data_path." \
+          "The app service mounts that directory, and only the worker may hold the key." \
+          "Set REMIT_AUDIT_SIGNING_KEY_PATH outside REMIT_DATA_DIR and run this again."
+        ;;
+    esac
+    ;;
+esac
+
+if [ -e "$key_path" ] && [ ! -f "$key_path" ]; then
+  fail "$key_path exists but is not a regular file, so it cannot be the audit signing key." \
+    "It is most likely the directory Docker Compose creates when docker compose up runs before the key exists." \
+    "Remove it (rmdir \"$key_path\") and run this again."
+fi
+
+# A key made by hand, with `pnpm remit:generate-audit-signing-key --output`, or by a run that was
+# interrupted before its owner command keeps the owner of whoever made it, which the worker may not
+# be able to read. Its content is never touched.
+if [ -f "$key_path" ]; then
+  set +e
+  key_owner_command "$key_path"
+  owner_status=$?
+  set -e
+
+  if [ "$owner_status" -ne 0 ]; then
+    fail "Could not give the existing audit signing key at $key_path to the image's nextjs user (exit code $owner_status)." \
+      "The key was left as it was; fix the cause and run this again."
+  fi
+
+  say "kept the existing audit signing key at $key_path, readable only by the worker's user."
   exit 0
 fi
 
@@ -173,17 +295,16 @@ rm -f "$key_temp_file"
 key_temp_file=""
 
 # The worker reads the secret as the image's unprivileged user, and a file secret keeps its host
-# owner and mode. Running chown inside the app's own image names that user without this script
-# knowing its uid, and needs no sudo on the host. A key the worker cannot read is removed again, so
-# the next run creates it afresh instead of keeping a file no container can use.
+# owner and mode. A new key the worker cannot read is removed again, so the next run creates it
+# afresh instead of keeping a file no container can use.
 set +e
-"${chown_command[@]}"
-chown_status=$?
+key_owner_command "$key_path"
+owner_status=$?
 set -e
 
-if [ "$chown_status" -ne 0 ]; then
+if [ "$owner_status" -ne 0 ]; then
   rm -f "$key_path"
-  fail "Could not give the audit signing key to the image's nextjs user (exit code $chown_status)." \
+  fail "Could not give the audit signing key to the image's nextjs user (exit code $owner_status)." \
     "The key was removed again; fix the cause and run this again."
 fi
 

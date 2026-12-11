@@ -12,7 +12,7 @@ import { appendAnchorLine } from "@/lib/auditChain/anchorLog"
 import { client, database } from "@/tests/integration/database"
 
 import { AUDIT_SEALER_LOCK_ID } from "../chainTransaction"
-import { takeDueAuditCheckpoint } from "../checkpointWrites"
+import { ANCHOR_LOG_LOCK_ID, takeDueAuditCheckpoint } from "../checkpointWrites"
 import { computeGenesisHash } from "../services/chain"
 import {
   type CheckpointBody,
@@ -241,6 +241,35 @@ test("a checkpoint stays stored when its anchor line cannot be written", async (
 
   await expect(takeDueAuditCheckpoint(signer, { logPath })).rejects.toThrow()
   expect(await readCheckpoints()).toHaveLength(1)
+})
+
+// The session holding the anchor lock ends once the line is synced, so the unlock has no connection
+// left to run on; the checkpoint is stored and anchored all the same.
+test("a checkpoint whose line is synced is taken even when the anchor lock's connection is gone", async () => {
+  const { appendAnchorLine: append } = await vi.importActual<
+    typeof import("@/lib/auditChain/anchorLog")
+  >("@/lib/auditChain/anchorLog")
+
+  vi.mocked(appendAnchorLine).mockImplementationOnce(async (...args) => {
+    const line = await append(...args)
+
+    await client`
+      SELECT pg_terminate_backend(pid)
+      FROM pg_locks
+      WHERE locktype = 'advisory' AND granted AND objsubid = 1
+        AND ((classid::int8 << 32) | objid::int8) = ${ANCHOR_LOG_LOCK_ID}::bigint
+    `
+
+    return line
+  })
+  await writeEntries(1)
+  await sealAll()
+
+  const result = await takeDueAuditCheckpoint(signer, { logPath })
+
+  expect(result).toMatchObject({ status: "taken", checkpointNo: "0" })
+  expect(await readCheckpoints()).toHaveLength(1)
+  expect(await readAnchorLines()).toHaveLength(1)
 })
 
 // The first taker is held between its commit and its line. A second taker that could commit the
