@@ -20,7 +20,7 @@ export function anchorLogPath(dataDirectory: string): string {
 
 // Appends the line `buildLine` makes from the log's last line (null for an empty log), and returns
 // it. The file is only ever opened to append, never to rewrite, and the line is on disk when this
-// returns. The caller serializes appends across processes (`appendAnchorEntry` in
+// returns. The caller serializes appends across processes (`takeDueAuditCheckpoint` in
 // `features/auditChain/checkpointWrites.ts` holds an advisory lock): two appends that read the same
 // last line would both link to it.
 //

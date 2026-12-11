@@ -25,6 +25,10 @@ const BACKUP_COMMAND = "compose exec -T app pnpm remit:backup --yes"
 const PULL_COMMAND = "compose pull"
 const RESTART_COMMAND = "compose up -d"
 const HEALTH_COMMAND = "compose ps -q app"
+// The start of the one-off container that hands a new audit signing key to the image's user; the
+// key's host path follows it.
+const KEY_OWNER_COMMAND =
+  "compose run --rm --no-deps --pull missing --user root --entrypoint chown --volume "
 
 const PREVIOUS_ARCHIVE = "/app/data/backups/remit-previous.remitbak"
 const NEW_ARCHIVE = "/app/data/backups/remit-new.remitbak"
@@ -60,6 +64,7 @@ function makeCheckout(): Checkout {
       `archives="${toPosixPath(archiveList)}"`,
       'printf "%s\\n" "$*" >> "$log"',
       'if [ -n "${STUB_FAIL:-}" ] && [ "$*" = "$STUB_FAIL" ]; then exit 3; fi',
+      'if [ -n "${STUB_FAIL_PREFIX:-}" ] && [[ "$*" == "$STUB_FAIL_PREFIX"* ]]; then exit 3; fi',
       'case "$*" in',
       '  "--version") echo "Docker version 27.3.1, build ce12230" ;;',
       '  "compose version") echo "Docker Compose version v2.29.7" ;;',
@@ -99,9 +104,14 @@ function runUpgrade(
       ...process.env,
       [pathKey]: `${checkout.binDirectory}${delimiter}${process.env[pathKey] ?? ""}`,
       REMIT_ALLOW_UPGRADE_WITHOUT_BACKUP: "",
+      REMIT_AUDIT_SIGNING_KEY_PATH: "",
       ...environment
     }
   })
+}
+
+function keyPath(checkout: Checkout): string {
+  return join(checkout.directory, "secrets", "audit-signing.key")
 }
 
 function readCommands(checkout: Checkout): string[] {
@@ -153,7 +163,7 @@ describe("upgrade.sh interface", () => {
 })
 
 describe("upgrade.sh dry run", () => {
-  test("prints the backup, pull, restart and health steps in order and runs none of them", () => {
+  test("prints the backup, pull, key, restart and health steps in order and runs none of them", () => {
     const checkout = makeCheckout()
 
     const result = runUpgrade(checkout, ["--dry-run"])
@@ -161,6 +171,8 @@ describe("upgrade.sh dry run", () => {
     const plan = [
       `dry run: docker ${BACKUP_COMMAND}`,
       `dry run: docker ${PULL_COMMAND}`,
+      "dry run: generate the audit signing key at",
+      `dry run: docker ${KEY_OWNER_COMMAND}`,
       `dry run: docker ${RESTART_COMMAND}`,
       "dry run: ./scripts/host/_wait-for-health.sh"
     ].map((line) => result.stdout.indexOf(line))
@@ -169,6 +181,7 @@ describe("upgrade.sh dry run", () => {
     expect(plan.every((position) => position >= 0)).toBe(true)
     expect(plan).toEqual(plan.toSorted((left, right) => left - right))
     expect(readCommands(checkout)).toEqual([])
+    expect(existsSync(keyPath(checkout))).toBe(false)
   })
 })
 
@@ -254,5 +267,65 @@ describe("upgrade.sh run", () => {
     expect(result.status, result.stderr).toBe(0)
     expect(projectRoot).toContain(basename(checkout.directory))
     expect(projectRoot).not.toContain(basename(elsewhere))
+  })
+})
+
+// The release whose worker signs the audit log mounts its key as a Compose secret, so an instance
+// upgrading onto it gets the file before `up -d` recreates the worker.
+describe("upgrade.sh audit signing key", () => {
+  test("creates a missing key after the pull and before the restart, in the format the worker reads", () => {
+    const checkout = makeCheckout()
+
+    const result = runUpgrade(checkout, [])
+    const seed = readFileSync(keyPath(checkout), "utf8").trim()
+    const commands = readCommands(checkout)
+    const handOver = commands.findIndex((command) => command.startsWith(KEY_OWNER_COMMAND))
+
+    expect(result.status, result.stderr).toBe(0)
+    expect(Buffer.from(seed, "base64")).toHaveLength(32)
+    expect(Buffer.from(seed, "base64").toString("base64")).toBe(seed)
+    expect(commands[handOver]).toMatch(/ app nextjs:nodejs \/run\/remit-audit-signing-key$/)
+    expect(handOver).toBeGreaterThan(commands.indexOf(PULL_COMMAND))
+    expect(handOver).toBeLessThan(commands.indexOf(RESTART_COMMAND))
+  })
+
+  test("never replaces an existing key and starts no container for it", () => {
+    const checkout = makeCheckout()
+
+    mkdirSync(join(checkout.directory, "secrets"))
+    writeFileSync(keyPath(checkout), "the existing key\n")
+
+    const result = runUpgrade(checkout, [])
+
+    expect(result.status, result.stderr).toBe(0)
+    expect(readFileSync(keyPath(checkout), "utf8")).toBe("the existing key\n")
+    expect(readCommands(checkout).some((command) => command.startsWith(KEY_OWNER_COMMAND))).toBe(
+      false
+    )
+  })
+
+  test("creates the key at REMIT_AUDIT_SIGNING_KEY_PATH from .env", () => {
+    const checkout = makeCheckout()
+
+    writeFileSync(
+      join(checkout.directory, ".env"),
+      "REMIT_AUDIT_SIGNING_KEY_PATH=./keys/signing.key\n"
+    )
+
+    const result = runUpgrade(checkout, [])
+
+    expect(result.status, result.stderr).toBe(0)
+    expect(existsSync(join(checkout.directory, "keys", "signing.key"))).toBe(true)
+    expect(existsSync(keyPath(checkout))).toBe(false)
+  })
+
+  test("removes a key the image could not hand to its user, and stops before restarting", () => {
+    const checkout = makeCheckout()
+
+    const result = runUpgrade(checkout, [], { STUB_FAIL_PREFIX: KEY_OWNER_COMMAND })
+
+    expect(result.status).toBe(1)
+    expect(existsSync(keyPath(checkout))).toBe(false)
+    expect(readUpgradeSteps(checkout)).toEqual([BACKUP_COMMAND, PULL_COMMAND])
   })
 })

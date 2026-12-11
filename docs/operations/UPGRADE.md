@@ -54,8 +54,17 @@ sequence from the compose project directory:
 
 1. Snapshot: `docker compose exec -T app pnpm remit:backup --yes`
 2. Pull: `docker compose pull`
-3. Restart: `docker compose up -d`
-4. Health: `./scripts/host/_wait-for-health.sh`
+3. Audit signing key: `./scripts/host/_create-audit-signing-key.sh`
+4. Restart: `docker compose up -d`
+5. Health: `./scripts/host/_wait-for-health.sh`
+
+The worker signs the audit log's checkpoints with a key Compose mounts into it alone, as the
+`remit_audit_signing_key` secret, from `REMIT_AUDIT_SIGNING_KEY_PATH` (default
+`./secrets/audit-signing.key`, outside the data directory). An instance upgrading to the release
+that added it has no such file yet, so step 3 creates it when it is missing, before
+`docker compose up -d` starts the new worker: a base64 32-byte seed, mode `0600`, handed to the
+image's `nextjs` user by a one-off `chown` in the app image. An existing key is never replaced.
+`--dry-run` prints the step.
 
 The backup is mandatory. The only escape hatch is a double opt-in:
 
@@ -130,5 +139,6 @@ roll back; after a timeout the app may still be starting, and running the upgrad
 ## Execution
 
 `scripts/host/__tests__/upgrade.test.ts` runs `upgrade.sh` with a stubbed `docker` and checks the
-sequence (backup, pull, restart, health), the refusals, and the failure stops. Nothing executes an
-upgrade against a real stack, a migration during one, or the rollback procedure above.
+sequence (backup, pull, signing key, restart, health), that an existing key is kept, the refusals,
+and the failure stops. Nothing executes an upgrade against a real stack, a migration during one, or
+the rollback procedure above.

@@ -265,6 +265,16 @@ describe("signed checkpoint", () => {
       verifyCheckpointSignature(signed.body, Buffer.alloc(31).toString("base64"), signed.signature)
     ).toBe(false)
   })
+
+  test("it should not verify a body that names another key, even when the signature checks out", () => {
+    const { signer, rawPublicKey } = makeSigner()
+    const misnamed = { ...body, key_id: computeKeyId(makeSigner().rawPublicKey) }
+    const signature = signer.sign(encodeSigningInput("checkpoint", misnamed)).toString("base64")
+
+    expect(verifyCheckpointSignature(misnamed, rawPublicKey.toString("base64"), signature)).toBe(
+      false
+    )
+  })
 })
 
 function buildLog(): string[] {

@@ -18,8 +18,9 @@ Usage: bash scripts/host/upgrade.sh [--dry-run] [--yes] [--skip-backup] [--help]
 Runs the host-side Remit upgrade flow:
   1. docker compose exec -T app pnpm remit:backup --yes
   2. docker compose pull
-  3. docker compose up -d
-  4. ./scripts/host/_wait-for-health.sh
+  3. ./scripts/host/_create-audit-signing-key.sh, when the worker's key file is missing
+  4. docker compose up -d
+  5. ./scripts/host/_wait-for-health.sh
 
 Options:
   --dry-run       Print the commands without executing them.
@@ -200,22 +201,32 @@ else
 fi
 
 if [ "$skip_backup" = "1" ]; then
-  echo "[upgrade] step 1/4: snapshot backup skipped by double opt-in."
+  echo "[upgrade] step 1/5: snapshot backup skipped by double opt-in."
 else
-  echo "[upgrade] step 1/4: snapshot backup."
+  echo "[upgrade] step 1/5: snapshot backup."
   capture_pre_backup_path
   run_or_abort "docker compose exec -T app pnpm remit:backup --yes" docker compose exec -T app pnpm remit:backup --yes
   capture_post_backup_path
 fi
 
-echo "[upgrade] step 2/4: pull images."
+echo "[upgrade] step 2/5: pull images."
 instance_changed=1
 run_or_abort "docker compose pull" docker compose pull
 
-echo "[upgrade] step 3/4: restart compose project."
+# A release whose worker signs the audit log mounts its key as a Compose secret, so an instance
+# upgrading onto it needs the file before `up -d` recreates the worker. An existing key is kept.
+echo "[upgrade] step 3/5: create the audit signing key when it is missing."
+
+if [ "$dry_run" = "1" ]; then
+  bash ./scripts/host/_create-audit-signing-key.sh --dry-run
+else
+  run_script_or_abort "./scripts/host/_create-audit-signing-key.sh" ./scripts/host/_create-audit-signing-key.sh
+fi
+
+echo "[upgrade] step 4/5: restart compose project."
 run_or_abort "docker compose up -d" docker compose up -d
 
-echo "[upgrade] step 4/4: wait for app health."
+echo "[upgrade] step 5/5: wait for app health."
 
 if [ "$dry_run" = "1" ]; then
   echo "[upgrade] dry run: ./scripts/host/_wait-for-health.sh"

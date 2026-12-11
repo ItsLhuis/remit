@@ -69,6 +69,23 @@ function workerEntrypoint(): string {
   return command.join(" ")
 }
 
+// The text under each top-level key of docker-compose.yml, and under each of its services.
+function composeTopLevel(): Record<string, string> {
+  return Object.fromEntries(
+    read("docker-compose.yml")
+      .split(/^(?=[\w-]+:$)/m)
+      .map((block) => [/^([\w-]+):$/m.exec(block)?.[1] ?? "", block])
+  )
+}
+
+function composeServices(): Record<string, string> {
+  return Object.fromEntries(
+    (composeTopLevel().services ?? "")
+      .split(/^(?= {2}[\w-]+:$)/m)
+      .map((block) => [/^ {2}([\w-]+):$/m.exec(block)?.[1] ?? "", block])
+  )
+}
+
 describe("operational command packaging", () => {
   test("each remit:* script runs the bundle named after it", () => {
     const wrong = Object.entries(scriptKeys())
@@ -120,5 +137,40 @@ describe("worker packaging", () => {
   // image and `pnpm start:worker` have to start it the same way.
   test("the worker image runs the command pnpm start:worker runs", () => {
     expect(workerEntrypoint()).toBe(packageScripts("apps/worker/package.json").start)
+  })
+})
+
+describe("audit signing key deployment", () => {
+  // The web server must never hold the key that signs the audit log's checkpoints.
+  test("only the worker holds the signing key secret and the variable that names it", () => {
+    const holders = Object.entries(composeServices())
+      .filter(([, block]) => /remit_audit_signing_key|REMIT_AUDIT_SIGNING_KEY_FILE/.test(block))
+      .map(([name]) => name)
+
+    expect(holders).toEqual(["worker"])
+    expect(composeServices().worker).toMatch(
+      /^ {6}REMIT_AUDIT_SIGNING_KEY_FILE: \/run\/secrets\/remit_audit_signing_key$/m
+    )
+    expect(composeServices().worker).toMatch(/^ {4}secrets:\n {6}- remit_audit_signing_key$/m)
+    expect(composeTopLevel().secrets).toContain(
+      "file: ${REMIT_AUDIT_SIGNING_KEY_PATH:-./secrets/audit-signing.key}"
+    )
+  })
+
+  // An instance upgrading onto the release that adds the secret has no key file yet, and the worker
+  // refuses to start without one.
+  test("install.sh and upgrade.sh create a missing key before they start the stack", () => {
+    const helper = read("scripts/host/_create-audit-signing-key.sh")
+    const unordered = ["scripts/host/install.sh", "scripts/host/upgrade.sh"].filter((path) => {
+      const source = read(path)
+      const creates = source.lastIndexOf("./scripts/host/_create-audit-signing-key.sh")
+      const starts = source.lastIndexOf("docker compose up -d")
+
+      return creates === -1 || starts === -1 || creates > starts
+    })
+
+    expect(unordered).toEqual([])
+    expect(helper).toContain("REMIT_AUDIT_SIGNING_KEY_PATH")
+    expect(helper).toContain("./secrets/audit-signing.key")
   })
 })

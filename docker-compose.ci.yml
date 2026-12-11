@@ -34,17 +34,3 @@ services:
   storage:
     ports:
       - "9000:9000"
-
-  # The worker refuses to start without the audit signing key. e2e.yml generates one on the runner
-  # and names it in REMIT_AUDIT_SIGNING_KEY_FILE; it reaches only the worker, as a file secret.
-  worker:
-    environment:
-      REMIT_AUDIT_SIGNING_KEY_FILE: /run/secrets/remit_audit_signing_key
-    secrets:
-      - remit_audit_signing_key
-
-secrets:
-  remit_audit_signing_key:
-    file:
-      ${REMIT_AUDIT_SIGNING_KEY_FILE:?e2e.yml generates the audit signing key before the stack
-      starts}

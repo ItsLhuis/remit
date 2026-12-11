@@ -152,6 +152,7 @@ describe("install.sh interface", () => {
 
     expect(result.status).toBe(0)
     expect(result.stdout).toContain("dry run: docker compose pull")
+    expect(result.stdout).toContain("dry run: generate the audit signing key at")
     expect(result.stdout).toContain("dry run: docker compose up -d --no-build")
     expect(result.stdout).toContain("dry run: check nothing listens on 127.0.0.1:443")
     expect(existsSync(markerFile)).toBe(false)

@@ -57,7 +57,8 @@ The in-container commands are the `remit:*` scripts in `apps/web/package.json`, 
 `package.json` forwards with `pnpm --filter @remit/web`. The host-side scripts are
 `scripts/host/install.sh` and `scripts/host/upgrade.sh`; they are POSIX shell, run from the checkout
 that owns the compose project, and are not copied into the image. A leading underscore marks a
-helper they share (`_check-prereqs.sh`, `_wait-for-health.sh`), not an operator entry point.
+helper they share (`_check-prereqs.sh`, `_wait-for-health.sh`, `_create-audit-signing-key.sh`), not
+an operator entry point.
 
 ### The upgrade boundary
 

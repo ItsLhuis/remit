@@ -3,9 +3,11 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import path from "node:path"
 
-import { afterEach, beforeEach, expect, test } from "vitest"
+import { afterEach, beforeEach, expect, test, vi } from "vitest"
 
 import { writeAuditEntry } from "@/lib/audit"
+
+import { appendAnchorLine } from "@/lib/auditChain/anchorLog"
 
 import { client, database } from "@/tests/integration/database"
 
@@ -21,6 +23,13 @@ import {
   verifyCheckpointSignature
 } from "../services/checkpoint"
 import { runAuditSealingPass } from "../systemWrites"
+
+// The real append, wrapped so one test can hold a checkpoint between its commit and its line.
+vi.mock("@/lib/auditChain/anchorLog", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/auditChain/anchorLog")>()
+
+  return { ...actual, appendAnchorLine: vi.fn(actual.appendAnchorLine) }
+})
 
 type StoredCheckpoint = {
   checkpoint_no: string
@@ -233,6 +242,62 @@ test("a checkpoint stays stored when its anchor line cannot be written", async (
   await expect(takeDueAuditCheckpoint(signer, { logPath })).rejects.toThrow()
   expect(await readCheckpoints()).toHaveLength(1)
 })
+
+// The first taker is held between its commit and its line. A second taker that could commit the
+// next checkpoint then might also append first, so it must wait instead.
+test("a second taker waits for the first one's anchor line, so lines follow checkpoint_no", async () => {
+  const { appendAnchorLine: append } = await vi.importActual<
+    typeof import("@/lib/auditChain/anchorLog")
+  >("@/lib/auditChain/anchorLog")
+  const appendHeld = Promise.withResolvers<void>()
+  const appendReleased = Promise.withResolvers<void>()
+
+  vi.mocked(appendAnchorLine).mockImplementationOnce(async (...args) => {
+    appendHeld.resolve()
+    await appendReleased.promise
+
+    return append(...args)
+  })
+  await writeEntries(1)
+  await sealAll()
+
+  const first = takeDueAuditCheckpoint(signer, { logPath })
+
+  await appendHeld.promise
+  await writeEntries(5_000)
+  await sealAll()
+
+  const second = takeDueAuditCheckpoint(signer, { logPath })
+
+  await vi.waitFor(async () => expect(await countAdvisoryLockWaiters()).toBe(1))
+
+  const storedWhileLinePending = await readCheckpoints()
+
+  appendReleased.resolve()
+
+  const results = await Promise.all([first, second])
+  const lines = await readAnchorLines()
+  const checkpoints = await readCheckpoints()
+
+  expect(storedWhileLinePending).toHaveLength(1)
+  expect(results).toMatchObject([
+    { status: "taken", checkpointNo: "0" },
+    { status: "taken", checkpointNo: "1" }
+  ])
+  expect(lines.map((line) => (JSON.parse(line) as { body: CheckpointBody }).body)).toEqual(
+    checkpoints.map(toBody)
+  )
+})
+
+async function countAdvisoryLockWaiters(): Promise<number> {
+  const [row] = await client<{ waiting: number }[]>`
+    SELECT count(*)::int AS waiting
+    FROM pg_stat_activity
+    WHERE wait_event_type = 'Lock' AND wait_event = 'advisory'
+  `
+
+  return row?.waiting ?? 0
+}
 
 // A key of the test's own: the loader in `lib/auditChain/signingKey.ts` is fenced to the signing
 // paths, and the pass needs only something that signs.

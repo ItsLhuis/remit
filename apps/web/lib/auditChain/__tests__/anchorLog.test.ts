@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
+import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import path from "node:path"
 
@@ -38,6 +38,19 @@ describe("anchor log", () => {
     expect(logPath).toBe(path.join(dataDirectory, "audit", "anchors.jsonl"))
     expect(await readFile(logPath, "utf8")).toBe(`${line}\n`)
   })
+
+  // POSIX permission bits do not exist on NTFS, so this holds only where the worker runs.
+  test.skipIf(process.platform === "win32")(
+    "it should create the log readable by its owner only, in a directory only its owner enters",
+    async () => {
+      const logPath = anchorLogPath(dataDirectory)
+
+      await appendAnchorLine(logPath, (previous) => buildAnchorLine(forkEntry(0), previous))
+
+      expect((await stat(path.dirname(logPath))).mode & 0o777).toBe(0o700)
+      expect((await stat(logPath)).mode & 0o777).toBe(0o600)
+    }
+  )
 
   test("it should only grow, each line naming the SHA-256 of the line before it", async () => {
     const logPath = anchorLogPath(dataDirectory)

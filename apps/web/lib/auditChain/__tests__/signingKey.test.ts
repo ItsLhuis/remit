@@ -1,5 +1,5 @@
 import { createPublicKey, verify } from "node:crypto"
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
+import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import path from "node:path"
 
@@ -92,6 +92,20 @@ describe("audit signing key", () => {
     expect(kept.created).toBe(false)
     expect(kept.key.publicKey.equals(first.key.publicKey)).toBe(true)
   })
+
+  // POSIX permission bits do not exist on NTFS, so this holds only where the worker runs.
+  // `remit:generate-audit-signing-key` writes its file through `createAuditSigningKeyFile`.
+  test.skipIf(process.platform === "win32")(
+    "it should write the key readable by its owner only, in a directory only its owner enters",
+    async () => {
+      const keyPath = path.join(directory, "secrets", "audit-signing.key")
+
+      await createAuditSigningKeyFile(keyPath, { keepExisting: false })
+
+      expect((await stat(path.dirname(keyPath))).mode & 0o777).toBe(0o700)
+      expect((await stat(keyPath)).mode & 0o777).toBe(0o600)
+    }
+  )
 
   test("it should resolve a relative key path against the workspace root", () => {
     expect(resolveAuditSigningKeyPath("secrets/audit-signing.key")).toBe(

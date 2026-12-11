@@ -93,7 +93,8 @@ one, or 5,000 rows have been sealed since it. A checkpoint SHALL sign, with Ed25
 body naming the chain's genesis hash, the head seal's epoch, number, last `seq` and chain hash, the
 count of every row sealed up to it, its time in microseconds and the key id, the SHA-256 of the
 public key. The system SHALL store each checkpoint and the public key that verifies it, so verifying
-needs no secret, and SHALL take none while another holder has the sealer's lock.
+needs no secret, SHALL verify a signature only under the key the body names, and SHALL take none
+while another holder has the sealer's lock.
 
 #### Scenario: The first seal
 
@@ -117,14 +118,19 @@ Enforced by: `apps/web/features/auditChain/__tests__/checkpoint.integration.test
 
 The system SHALL append each checkpoint, once it has committed, as one line of
 `<REMIT_DATA_DIR>/audit/anchors.jsonl` that carries its body, public key and signature and the
-SHA-256 of the line before it, and SHALL sync the line to disk. The log SHALL only grow. A log whose
-last line is incomplete SHALL be refused rather than appended to. A checkpoint whose line cannot be
-written SHALL stay stored and the job SHALL fail.
+SHA-256 of the line before it, and SHALL sync the line to disk, in `checkpoint_no` order. The log
+SHALL only grow. A log whose last line is incomplete SHALL be refused rather than appended to. A
+checkpoint whose line cannot be written SHALL stay stored and the job SHALL fail.
 
 #### Scenario: Checkpoints are anchored in turn
 
 - WHEN two checkpoints are taken
 - THEN the log holds the first line unchanged and a second line naming the first line's hash
+
+#### Scenario: Two writers take checkpoints at once
+
+- WHEN one writer's checkpoint has committed and its line is not yet written
+- THEN no other writer commits a newer checkpoint, and the lines follow `checkpoint_no`
 
 #### Scenario: The log cannot be written
 
@@ -141,12 +147,19 @@ names, and the web server's environment schema SHALL declare neither that variab
 worker SHALL refuse to start without a readable key, naming the variable and
 `pnpm remit:generate-audit-signing-key`. Only the sealer's job module, the auditChain server door
 and the commands SHALL import the key loader. `remit:generate-audit-signing-key` SHALL never
-overwrite a key file.
+overwrite a key file. In Compose only the `worker` service SHALL receive the key, as a file secret;
+the installer and the upgrade SHALL create a missing key file, readable only by the image's user,
+before they start the stack, and never replace one.
 
 #### Scenario: The worker starts without a key
 
 - WHEN `REMIT_AUDIT_SIGNING_KEY_FILE` names no readable key
 - THEN the worker's feature modules fail to load, naming the variable and the command
+
+#### Scenario: An instance upgrades onto the release that adds the secret
+
+- WHEN `scripts/host/upgrade.sh` runs and the key file is missing
+- THEN it creates a base64 32-byte seed after the pull and before `docker compose up -d`
 
 #### Scenario: A route imports the key loader
 
@@ -160,7 +173,7 @@ overwrite a key file.
 - THEN its test fails
 
 <!-- prettier-ignore -->
-Enforced by: `apps/web/lib/auditChain/__tests__/signingKey.test.ts` `apps/web/lib/auditChain/__tests__/signingKeyBoundary.test.ts` `apps/web/lib/config/__tests__/envSchema.test.ts` `apps/worker/core/__tests__/signingKeyRefusal.integration.test.ts`
+Enforced by: `apps/web/lib/auditChain/__tests__/signingKey.test.ts` `apps/web/lib/auditChain/__tests__/signingKeyBoundary.test.ts` `apps/web/lib/config/__tests__/envSchema.test.ts` `apps/worker/core/__tests__/signingKeyRefusal.integration.test.ts` `tests/docs/packaging.test.ts` `scripts/host/__tests__/upgrade.test.ts`
 
 ### Requirement: Seals cannot be rewritten
 
@@ -217,17 +230,18 @@ their guards, and `0021_hold_audit_log_transaction_id.sql` the statement trigger
 relies on.
 
 After the pass, the handler calls `takeDueAuditCheckpoint`
-(`apps/web/features/auditChain/checkpointWrites.ts`) with the key `jobs.ts` loaded at module load
-through `loadAuditSigningKey` (`apps/web/lib/auditChain/signingKey.ts`). In a READ COMMITTED
-transaction under the sealer's lock (`chainTransaction.ts`) it reads the head seal and the last
-checkpoint, decides with `isCheckpointDue` and signs with `signCheckpoint`
-(`apps/web/features/auditChain/services/checkpoint.ts`), and inserts the key and the checkpoint.
-After the commit it takes a second advisory lock, kept for the anchor log, and appends the line
-through `appendAnchorLine` (`apps/web/lib/auditChain/anchorLog.ts`). `verifyCheckpointSignature`
-checks a checkpoint against a public key. `apps/web/database/schema/evidenceCheckpoints.ts` declares
-the two tables and `0023_guard_evidence_checkpoints.sql` their guards. The ESLint
-`signingKeyBoundary` (`eslint.config.mjs`) fences the key loader, and
-`apps/web/scripts/generate-audit-signing-key.ts` writes a key file (`apps/web/scripts/README.md`).
+(`apps/web/features/auditChain/checkpointWrites.ts`) with the key `jobs.ts` loaded through
+`loadAuditSigningKey` (`apps/web/lib/auditChain/signingKey.ts`). Holding the anchor log's advisory
+lock on a reserved connection, it opens a READ COMMITTED transaction there (`onReservedConnection`
+in `apps/web/database/index.ts`), takes the sealer's lock (`chainTransaction.ts`), decides with
+`isCheckpointDue`, signs with `signCheckpoint`
+(`apps/web/features/auditChain/services/checkpoint.ts`), inserts the key and the checkpoint,
+commits, appends the line through `appendAnchorLine` (`apps/web/lib/auditChain/anchorLog.ts`) and
+releases the lock. `verifyCheckpointSignature` checks a checkpoint against the key it names.
+`evidenceCheckpoints.ts` in `apps/web/database/schema/` declares the two tables and
+`0023_guard_evidence_checkpoints.sql` their guards. `signingKeyBoundary` (`eslint.config.mjs`)
+fences the key loader; `apps/web/scripts/generate-audit-signing-key.ts` and, for Compose,
+`scripts/host/_create-audit-signing-key.sh` write a key file.
 
 ## Decisions
 
@@ -263,11 +277,13 @@ violation as a busy pass, which would also hide a sealer that computes a wrong s
 
 An anchor line outlives any rollback, so a line written before the commit could name a checkpoint
 the database never kept. A crash between the commit and the append leaves a checkpoint with no line;
-the next anchored checkpoint covers it, since its chain hash covers every earlier seal. The sealer's
-lock is held only for the insert, and the file write takes a lock of its own, so a slow sync never
-holds up sealing and two appends never link to the same line. Rejected: appending inside the
-transaction, which could anchor a rolled-back checkpoint; re-anchoring every unanchored checkpoint
-from the database, which would let a rewritten database fill a lost log with its own history.
+the next anchored checkpoint covers it, since its chain hash covers every earlier seal. Lines land
+in `checkpoint_no` order: every writer holds the anchor session lock from before it numbers a
+checkpoint until its line is synced. The sealer's lock is held only for the insert, so a slow sync
+never holds up sealing. Rejected: appending inside the transaction, which could anchor a rolled-back
+checkpoint; taking the anchor lock only after the commit, which let a later checkpoint's line land
+first; re-anchoring every unanchored checkpoint from the database, which would let a rewritten
+database fill a lost log with its own history.
 
 ### D5: The key is a file only the worker reads, never an environment variable
 

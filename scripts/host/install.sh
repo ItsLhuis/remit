@@ -31,8 +31,9 @@ Takes a host with Docker on it to a running Remit instance:
   2. Ask for the public URL and whether Caddy should provide HTTPS
   3. Generate every secret and write .env (mode 0600)
   4. docker compose pull
-  5. docker compose up -d --no-build
-  6. ./scripts/host/_wait-for-health.sh
+  5. ./scripts/host/_create-audit-signing-key.sh, when the worker's key file is missing
+  6. docker compose up -d --no-build
+  7. ./scripts/host/_wait-for-health.sh
 
 Re-running is safe. An existing .env is never rewritten and its REMIT_ENCRYPTION_KEY is never
 replaced: the installer checks the key is present and goes straight to starting the stack.
@@ -564,6 +565,18 @@ start_stack() {
   run_or_abort "docker compose run --rm --no-deps --pull $pull_policy --user root --entrypoint chown app nextjs:nodejs /app/data" \
     docker compose run --rm --no-deps --pull "$pull_policy" --user root --entrypoint chown app nextjs:nodejs /app/data
 
+  # The worker refuses to start without its signing key, which Compose mounts from a file outside
+  # the data directory. An existing key is kept: a new one would sign checkpoints no earlier key
+  # endorsed.
+  say "preparing the audit signing key."
+
+  if [ "$dry_run" = "1" ]; then
+    bash ./scripts/host/_create-audit-signing-key.sh --pull "$pull_policy" --dry-run
+  elif ! bash ./scripts/host/_create-audit-signing-key.sh --pull "$pull_policy"; then
+    print_recovery_hint
+    exit 1
+  fi
+
   # --no-build, always: without it, an image the registry does not have is silently built from this
   # checkout, which takes long enough and enough memory to look like a hang on a small server.
   # Nothing migrates here — docker-entrypoint.sh applies pending migrations as the app starts.
@@ -895,7 +908,8 @@ else
 fi
 
 if [ "$env_only" = "1" ]; then
-  say "--env-only: stopping before Docker. Start the instance with: docker compose up -d"
+  say "--env-only: stopping before Docker. Run the installer again to create the audit signing key"
+  say "  and start the instance; it keeps .env exactly as it is."
   exit 0
 fi
 

@@ -3,15 +3,9 @@ import { sql } from "drizzle-orm"
 import { anchorLogPath, appendAnchorLine } from "@/lib/auditChain/anchorLog"
 import { env } from "@/lib/config/env"
 
-import { database } from "@/database"
-import { auditSigningKeys, evidenceCheckpoints } from "@/database/schema"
+import { client, onReservedConnection } from "@/database"
 
-import {
-  AUDIT_SEALER_LOCK_ID,
-  readClockMicros,
-  type SealTransaction,
-  timestampFromMicros
-} from "./chainTransaction"
+import { AUDIT_SEALER_LOCK_ID, readClockMicros, timestampFromMicros } from "./chainTransaction"
 import {
   type AnchorEntry,
   buildAnchorLine,
@@ -21,9 +15,10 @@ import {
   signCheckpoint
 } from "./services"
 
-// Serializes appends to the anchor log across processes, apart from the sealer's lock so a slow
-// fsync never holds up sealing. Every append reads the last line to link to it, and two appends that
-// read the same one would both link to it.
+// Serializes checkpoint writers across processes, from before a checkpoint's number is chosen until
+// its line is on disk, apart from the sealer's lock so a slow fsync never holds up sealing. Every
+// append reads the last line to link to it, and two appends that read the same one would both link
+// to it.
 const ANCHOR_LOG_LOCK_ID = "6973348332483266872"
 
 type HeadSeal = {
@@ -50,34 +45,79 @@ type AuditCheckpointOptions = {
   logPath?: string
 }
 
+type ReservedConnection = Awaited<ReturnType<typeof client.reserve>>
+
+type CheckpointTransaction = ReturnType<typeof onReservedConnection>
+
 // Takes a checkpoint of the chain's head when one is due (`isCheckpointDue`), signed by `signer`,
 // and anchors it. The insert commits first and the anchor line is appended after: a line outlives
 // any rollback, so one written first could name a checkpoint the database never kept. A crash
 // between the two leaves a checkpoint with no line, which the next anchored checkpoint covers, since
-// its chain hash covers every earlier seal. The sealer's lock is held only for the insert, never
-// across the file write.
+// its chain hash covers every earlier seal.
+//
+// Lines land in `checkpoint_no` order. The anchor lock is a session lock, taken before the
+// transaction that numbers the checkpoint and released only once its line is synced, so a writer
+// that numbers the next checkpoint does so after this one's line is on disk, and appends after it.
+// The transaction runs on the connection holding the lock, so a writer waiting for it never needs a
+// second pooled connection that waiters could exhaust. The sealer's lock is taken inside, by try,
+// and held only for the insert, never across the file write.
 export async function takeDueAuditCheckpoint(
   signer: CheckpointSigner,
   options: AuditCheckpointOptions = {}
 ): Promise<AuditCheckpointResult> {
-  // READ COMMITTED, unlike the sealing pass: each statement after the lock sees every seal and
-  // checkpoint committed before it, so the checkpoint number cannot collide with a newer one.
-  const inserted = await database.transaction((transaction) =>
-    insertDueCheckpoint(transaction, signer)
-  )
+  const logPath = options.logPath ?? anchorLogPath(env.REMIT_DATA_DIR)
+  const connection = await client.reserve()
 
-  if (inserted.status !== "taken") return inserted
+  try {
+    await connection`SELECT pg_advisory_lock(${ANCHOR_LOG_LOCK_ID}::bigint)`
 
-  const anchorLine = await appendAnchorEntry(
-    inserted.entry,
-    options.logPath ?? anchorLogPath(env.REMIT_DATA_DIR)
-  )
+    try {
+      const inserted = await insertDueCheckpointInTransaction(connection, signer)
 
-  return { status: "taken", checkpointNo: inserted.checkpointNo, anchorLine }
+      if (inserted.status !== "taken") return inserted
+
+      const anchorLine = await appendAnchorLine(logPath, (previousLine) =>
+        buildAnchorLine(inserted.entry, previousLine)
+      )
+
+      return { status: "taken", checkpointNo: inserted.checkpointNo, anchorLine }
+    } finally {
+      await connection`SELECT pg_advisory_unlock(${ANCHOR_LOG_LOCK_ID}::bigint)`
+    }
+  } finally {
+    connection.release()
+  }
+}
+
+// Opened by hand: postgres.js runs `begin` on a pooled connection of its own choosing, and this
+// transaction must run on the one holding the anchor lock. READ COMMITTED, unlike the sealing pass:
+// each statement after the sealer's lock sees every seal and checkpoint committed before it, so the
+// checkpoint number cannot collide with a newer one.
+async function insertDueCheckpointInTransaction(
+  connection: ReservedConnection,
+  signer: CheckpointSigner
+): Promise<InsertedCheckpoint> {
+  await connection`BEGIN`
+
+  let inserted: InsertedCheckpoint
+
+  try {
+    inserted = await insertDueCheckpoint(onReservedConnection(connection), signer)
+  } catch (error) {
+    // A failed rollback means the connection is gone, and its session's end rolls the transaction
+    // back; the insert's own error is the one worth reporting.
+    await connection`ROLLBACK`.catch(() => undefined)
+
+    throw error
+  }
+
+  await connection`COMMIT`
+
+  return inserted
 }
 
 async function insertDueCheckpoint(
-  transaction: SealTransaction,
+  transaction: CheckpointTransaction,
   signer: CheckpointSigner
 ): Promise<InsertedCheckpoint> {
   const [lock] = await transaction.execute<{ acquired: boolean }>(sql`
@@ -137,30 +177,26 @@ async function insertDueCheckpoint(
   )
   const { audit } = signed.body.streams
 
-  await transaction
-    .insert(auditSigningKeys)
-    .values({ keyId: signed.keyId, publicKey: signed.publicKey })
-    .onConflictDoNothing()
+  await transaction.execute(sql`
+    INSERT INTO audit_signing_keys (key_id, public_key)
+    VALUES (${signed.keyId}, ${signed.publicKey})
+    ON CONFLICT DO NOTHING
+  `)
 
-  await transaction.insert(evidenceCheckpoints).values({
-    checkpointNo: Number(checkpointNo),
-    format: signed.body.format,
-    instance: signed.body.instance,
-    auditEpoch: Number(audit.epoch),
-    auditSealNo: Number(audit.seal_no),
-    auditLastSeq: audit.last_seq === null ? null : Number(audit.last_seq),
-    auditChainHash: audit.chain_hash,
-    auditRowCount: Number(audit.row_count),
-    createdAt: timestampFromMicros(createdAtMicros),
-    keyId: signed.keyId,
-    signature: signed.signature
-  })
+  await transaction.execute(sql`
+    INSERT INTO evidence_checkpoints (checkpoint_no, format, instance, audit_epoch, audit_seal_no,
+      audit_last_seq, audit_chain_hash, audit_row_count, created_at, key_id, signature)
+    VALUES (${checkpointNo}::bigint, ${signed.body.format}, ${signed.body.instance},
+      ${audit.epoch}::integer, ${audit.seal_no}::bigint, ${audit.last_seq}::bigint,
+      ${audit.chain_hash}, ${audit.row_count}::bigint, ${timestampFromMicros(createdAtMicros)},
+      ${signed.keyId}, ${signed.signature})
+  `)
 
   return { status: "taken", checkpointNo, entry: signed.entry }
 }
 
 // The instance is the chain's identity, the genesis hash of seal 0's nonce.
-async function readInstance(transaction: SealTransaction): Promise<string> {
+async function readInstance(transaction: CheckpointTransaction): Promise<string> {
   const [genesis] = await transaction.execute<{ genesis_nonce: string | null }>(sql`
     SELECT genesis_nonce FROM audit_seals WHERE seal_no = 0
   `)
@@ -168,12 +204,4 @@ async function readInstance(transaction: SealTransaction): Promise<string> {
   if (!genesis?.genesis_nonce) throw new Error("The audit chain has no seal 0 to name it")
 
   return computeGenesisHash(Buffer.from(genesis.genesis_nonce, "hex")).toString("hex")
-}
-
-async function appendAnchorEntry(entry: AnchorEntry, logPath: string): Promise<string> {
-  return database.transaction(async (transaction) => {
-    await transaction.execute(sql`SELECT pg_advisory_xact_lock(${ANCHOR_LOG_LOCK_ID}::bigint)`)
-
-    return appendAnchorLine(logPath, (previousLine) => buildAnchorLine(entry, previousLine))
-  })
 }

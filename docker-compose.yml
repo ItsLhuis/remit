@@ -146,6 +146,11 @@ services:
       S3_BUCKET: ${S3_BUCKET:-remit}
       S3_FORCE_PATH_STYLE: ${S3_FORCE_PATH_STYLE:-true}
       SENTRY_DSN: ${SENTRY_DSN:-}
+      # The worker signs the audit log's checkpoints and refuses to start without this key. It is a
+      # file secret mounted into this service alone, never `app`: the web server never holds it.
+      REMIT_AUDIT_SIGNING_KEY_FILE: /run/secrets/remit_audit_signing_key
+    secrets:
+      - remit_audit_signing_key
     volumes:
       - ${REMIT_DATA_DIR:-./data}:/app/data
     depends_on:
@@ -176,6 +181,13 @@ services:
     depends_on:
       app:
         condition: service_healthy
+
+# The audit signing key: a 32-byte seed, base64, kept outside REMIT_DATA_DIR because `app` mounts
+# that directory. `scripts/host/install.sh` and `scripts/host/upgrade.sh` create it when missing,
+# readable only by the image's `nextjs` user, and never replace one.
+secrets:
+  remit_audit_signing_key:
+    file: ${REMIT_AUDIT_SIGNING_KEY_PATH:-./secrets/audit-signing.key}
 
 volumes:
   postgres_data:

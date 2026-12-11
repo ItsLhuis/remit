@@ -58,11 +58,15 @@ and every backup archive. If it is lost, that data and every backup are permanen
 nobody can recover them.** Store it in a password manager, or anywhere else off the host, before you
 confirm. Nothing is written until you do.
 
-The installer then writes `.env` with mode `0600`, pulls the images, starts the stack and waits up
-to ten minutes for the app to report healthy. The app applies database migrations as it starts, and
-a first start on a small server can take several minutes; set `REMIT_HEALTH_TIMEOUT_SECONDS` before
-running the installer to wait longer. If the wait runs out, the stack keeps starting in the
-background, and running the installer again is safe: it keeps `.env` and only starts the stack.
+The installer then writes `.env` with mode `0600`, pulls the images, creates the worker's audit
+signing key, starts the stack and waits up to ten minutes for the app to report healthy. The key
+signs the audit log's checkpoints. It lives at `REMIT_AUDIT_SIGNING_KEY_PATH` (default
+`./secrets/audit-signing.key`), outside the data directory, readable only by the image's `nextjs`
+user, and Compose mounts it into the `worker` container alone; an existing key is never replaced.
+The app applies database migrations as it starts, and a first start on a small server can take
+several minutes; set `REMIT_HEALTH_TIMEOUT_SECONDS` before running the installer to wait longer. If
+the wait runs out, the stack keeps starting in the background, and running the installer again is
+safe: it keeps `.env` and only starts the stack.
 
 With Caddy, the certificate is requested on first start, so the DNS record must already point at the
 host.
@@ -162,9 +166,10 @@ The installer exits `0` on success, `1` on a failure, and `2` on a usage error.
 ## Running it again
 
 Re-running is safe, and it is the recovery path after a failed install. When `.env` exists and holds
-`REMIT_ENCRYPTION_KEY`, the installer leaves the file exactly as it is and only starts the stack. It
-does not pull newer images, so a re-run is never an upgrade; upgrade with `scripts/host/upgrade.sh`,
-which takes a backup first. To change an answer, edit `.env` and run `docker compose up -d`.
+`REMIT_ENCRYPTION_KEY`, the installer leaves the file exactly as it is and only starts the stack,
+creating the audit signing key first if it is missing. It does not pull newer images, so a re-run is
+never an upgrade; upgrade with `scripts/host/upgrade.sh`, which takes a backup first. To change an
+answer, edit `.env` and run `docker compose up -d`.
 
 It refuses, and changes nothing, in two cases:
 
@@ -212,16 +217,20 @@ The installer's steps can be done by hand.
 3. For automatic HTTPS, uncomment `COMPOSE_PROFILES=with-proxy`, and set `REMIT_ACME_EMAIL` and
    `REMIT_APP_BIND=127.0.0.1`.
 
-4. Pull the images, let the app's user own the data directory, and start:
+4. Pull the images, let the app's user own the data directory, create the audit signing key, and
+   start:
 
    ```bash
    docker compose pull
    docker compose run --rm --no-deps --user root --entrypoint chown app nextjs:nodejs /app/data
+   bash scripts/host/_create-audit-signing-key.sh
    docker compose up -d
    ```
 
    The `chown` is needed because Docker creates the bind-mounted data directory owned by root, and
-   the app runs as an unprivileged user that writes backups into it.
+   the app runs as an unprivileged user that writes backups into it. The key script writes a base64
+   32-byte seed to `./secrets/audit-signing.key` when it is missing and gives it to that user,
+   because the worker refuses to start without it.
 
 5. Wait for `docker compose ps` to show the app as healthy, then continue from
    [step 3](#3-create-the-owner-account).

@@ -162,8 +162,10 @@ export function signCheckpoint(
 }
 
 // Whether `signature` (base64) is the Ed25519 signature of the checkpoint body under `publicKey`
-// (base64, raw 32 bytes). It needs no secret: the public key is in `audit_signing_keys` and on
-// every anchor line.
+// (base64, raw 32 bytes), and that key is the one the body names. It needs no secret: the public
+// key is in `audit_signing_keys` and on every anchor line. A body naming another key fails even
+// when the signature checks out, so a checkpoint cannot claim to come from a key that never signed
+// it.
 export function verifyCheckpointSignature(
   body: CheckpointBody,
   publicKey: string,
@@ -172,6 +174,7 @@ export function verifyCheckpointSignature(
   const rawPublicKey = Buffer.from(publicKey, "base64")
 
   if (rawPublicKey.length !== ED25519_PUBLIC_KEY_BYTES) return false
+  if (computeKeyId(rawPublicKey) !== body.key_id) return false
 
   const key = createPublicKey({
     key: { kty: "OKP", crv: "Ed25519", x: rawPublicKey.toString("base64url") },

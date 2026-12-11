@@ -25,9 +25,12 @@ env:
   # relative REMIT_DATA_DIR from the workspace root, so both agree; absolute just states it.
   REMIT_DATA_DIR: ${{ github.workspace }}/data/e2e
   # The key the worker signs audit checkpoints with, outside the data directory as in production.
-  # Generated on the runner by the step below, read there by the workers the flows spawn, and
-  # handed to the compose worker as a file secret by docker-compose.ci.yml.
+  # Generated on the runner by the step below and read there by the workers the flows spawn; the
+  # same file is the compose worker's secret (REMIT_AUDIT_SIGNING_KEY_PATH in docker-compose.yml).
+  # The generator writes it mode 0600 as the runner's user, and the container reads it as `nextjs`:
+  # both are uid 1001, which is the only reason no chown is needed here, as the installer does.
   REMIT_AUDIT_SIGNING_KEY_FILE: ${{ github.workspace }}/secrets/audit-signing.key
+  REMIT_AUDIT_SIGNING_KEY_PATH: ${{ github.workspace }}/secrets/audit-signing.key
   # Compose interpolates this into the app and the worker, which reach Redis over the compose
   # network. The Playwright step overrides it with the published port for its own process.
   REDIS_URL: redis://redis:6379
