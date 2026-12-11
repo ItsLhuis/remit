@@ -96,13 +96,19 @@ Enforced by: `apps/web/features/auditChain/__tests__/sealer.integration.test.ts`
 
 ### Requirement: The sealer's state is observable
 
-The system SHALL expose on `/api/metrics`, from the sealer's last pass, the number of entries it
-left unsealed, the age of the oldest of them at scrape time, and whether it stalled.
+The system SHALL expose on `/api/metrics`, from the sealer's last committed pass, the number of
+entries it left unsealed, the age of the oldest of them at scrape time (0 when it left none), and
+whether it stalled.
 
 #### Scenario: Entries wait behind a long transaction
 
 - WHEN an older transaction stays open while younger ones commit entries
 - THEN the pass leaves them unsealed and the metrics report their count and age
+
+#### Scenario: A pass's commit fails
+
+- WHEN a pass inserts its seals and its commit then fails
+- THEN no seal is stored and the metrics still report the previous pass
 
 <!-- prettier-ignore -->
 Enforced by: `apps/web/features/auditChain/__tests__/sealer.integration.test.ts` `apps/web/lib/metrics/__tests__/handleMetricsRequest.test.ts`
@@ -117,9 +123,13 @@ and the pass's own transaction id. It returns when the lock is busy or when, rea
 snapshot, a newer seal has committed. It then selects batches above the watermark, hashes them
 (`hashSealBatch` in `apps/web/features/auditChain/services/seal.ts`, over `chain.ts` and
 `encoding.ts`), and inserts the sealed-row records and the seal, for at most four seconds. The
-watermark moves with `chooseWatermarkBound` and `advanceWatermark`. At the end it records what it
-left unsealed with `recordAuditSealerStatus` (`apps/web/lib/audit/sealerStatus.ts`), which
-`apps/web/lib/metrics/collectMetrics.ts` reads.
+watermark moves with `chooseWatermarkBound` and `advanceWatermark`. It counts what it left unsealed
+inside the transaction and, once the transaction has committed, records it with
+`recordAuditSealerStatus` (`apps/web/lib/audit/sealerStatus.ts`), which
+`apps/web/lib/metrics/collectMetrics.ts` reads. A busy pass records nothing. The lag grows at scrape
+time only from an entry the last pass left unsealed, so a worker that stops after a pass that left
+none reports a lag of 0; `remit_scheduled_job_last_success_timestamp_seconds` for `audit.seal.sweep`
+shows it stopped (`docs/operations/METRICS.md`, "What to alert on").
 
 `apps/web/database/schema/auditSeals.ts` declares the two tables. `0020_guard_audit_seals.sql` holds
 their guards, and `0021_hold_audit_log_transaction_id.sql` the statement trigger the watermark

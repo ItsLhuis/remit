@@ -4,7 +4,7 @@ import type postgres from "postgres"
 
 import { afterEach, describe, expect, test } from "vitest"
 
-import { readAuditSealerStatus, writeAuditEntry } from "@/lib/audit"
+import { readAuditSealerStatus, recordAuditSealerStatus, writeAuditEntry } from "@/lib/audit"
 
 import { client, database } from "@/tests/integration/database"
 
@@ -419,6 +419,36 @@ describe("sealing the audit log", () => {
     })
     expect((await readSealedRows()).map((row) => row.seq)).toEqual(["1", "2"])
     expect(await readAuditSealerStatus()).toMatchObject({ unsealedRows: 3, stalled: true })
+  })
+
+  // A constraint trigger deferred to COMMIT fails the commit after every seal insert succeeded, the
+  // last point at which the pass could still have recorded a status for seals that never landed.
+  test("keeps the previous status when a pass's commit fails", async () => {
+    const previous = { unsealedRows: 7, oldestUnsealedAt: null, stalled: true }
+
+    await writeEntries(2)
+    await recordAuditSealerStatus(previous)
+    await client`
+      CREATE FUNCTION audit_seals_refuse_commit() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN
+        RAISE EXCEPTION 'commit refused by the test';
+      END $$
+    `
+    await client`
+      CREATE CONSTRAINT TRIGGER audit_seals_refuse_commit AFTER INSERT ON audit_seals
+      DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION audit_seals_refuse_commit()
+    `
+
+    try {
+      const failure = await captureRejection(runAuditSealingPass())
+
+      expect(failure).toMatch(/commit refused by the test/)
+      expect(await readSealedRows()).toEqual([])
+      expect(await readAuditSealerStatus()).toEqual(previous)
+    } finally {
+      await client`DROP TRIGGER audit_seals_refuse_commit ON audit_seals`
+      await client`DROP FUNCTION audit_seals_refuse_commit()`
+    }
   })
 
   test("refuses UPDATE, DELETE and TRUNCATE on both seal tables", async () => {

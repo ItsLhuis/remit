@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto"
 
 import { sql } from "drizzle-orm"
 
-import { recordAuditSealerStatus } from "@/lib/audit"
+import { type AuditSealerStatus, recordAuditSealerStatus } from "@/lib/audit"
 
 import { logger } from "@/lib/logger"
 
@@ -20,11 +20,14 @@ import {
   type WatermarkCandidate
 } from "./services"
 
-// The sealer's advisory lock, a key space of its own beside `BACKUP_LOCK_ID` and `ROTATION_LOCK_ID`.
-// A pass takes it for its transaction and returns when another holder has it.
+// The sealer's advisory lock, a key space of its own beside `BACKUP_LOCK_ID` and
+// `ROTATION_LOCK_ID`. A pass takes it for its transaction and returns when another holder has it.
 const AUDIT_SEALER_LOCK_ID = "3870418265112094557"
 
 const BATCH_SIZE = 5_000
+
+// A busy pass leaves the status to the pass that holds the chain, so it records nothing.
+const BUSY_PASS: FinishedPass = { result: { status: "busy" }, sealerStatus: null }
 
 // Below the 5-second schedule, so a pass ends before the next tick is due and ticks never pile up
 // behind a slow one.
@@ -96,6 +99,11 @@ type AuditSealingPassOptions = {
   batchSize?: number
 }
 
+type FinishedPass = {
+  result: AuditSealingPassResult
+  sealerStatus: AuditSealerStatus | null
+}
+
 // One pass of `audit.seal.sweep` (design "Sealer"). It seals, in `seq` order, the rows every
 // transaction below the horizon committed, reading only above the current epoch's watermark, and
 // writes one seal per batch. A pass that cannot move on stops with an error and the stalled status
@@ -112,18 +120,23 @@ export async function runAuditSealingPass(
 ): Promise<AuditSealingPassResult> {
   // Outside the pass's transaction and before it, so the snapshot is taken after this read.
   const sequenceBound = await readSequenceBound()
-
-  return database.transaction(
+  const pass = await database.transaction(
     (transaction) => sealInTransaction(transaction, sequenceBound, options.batchSize ?? BATCH_SIZE),
     { isolationLevel: "repeatable read" }
   )
+
+  // After the commit: a status recorded inside the transaction would report seals a failed commit
+  // took back, and would keep the sealer's lock held while Redis answers.
+  if (pass.sealerStatus) await recordAuditSealerStatus(pass.sealerStatus)
+
+  return pass.result
 }
 
 async function sealInTransaction(
   transaction: SealTransaction,
   sequenceBound: string,
   batchSize: number
-): Promise<AuditSealingPassResult> {
+): Promise<FinishedPass> {
   // One statement, so the snapshot it takes comes before the transaction id it assigns, and in an
   // idle database the two are equal: the pass's own candidate is then cashed at once.
   const [snapshot] = await transaction.execute<{
@@ -136,16 +149,16 @@ async function sealInTransaction(
       pg_current_xact_id()::text AS xid
   `)
 
-  if (!snapshot?.acquired) return { status: "busy" }
+  if (!snapshot?.acquired) return BUSY_PASS
 
   const lastSeal = await readLastSeal(transaction)
 
-  // The snapshot is taken by the statement that takes the lock, so a pass that committed and let go
-  // of the lock in between is invisible to it. Read outside the snapshot while holding the lock, the
-  // last seal number is the latest committed one; a different one means this pass would build on a
-  // stale chain, so it leaves the rows to the next tick.
+  // The snapshot is taken by the statement that takes the lock, so a pass that committed and let
+  // go of the lock in between is invisible to it. Read outside the snapshot while holding the lock,
+  // the last seal number is the latest committed one; a different one means this pass would build
+  // on a stale chain, so it leaves the rows to the next tick.
   if ((await readCommittedLastSealNo()) !== (lastSeal?.seal_no ?? null)) {
-    return { status: "busy" }
+    return BUSY_PASS
   }
 
   if (lastSeal && isHorizonBehindSeal(snapshot.horizon, lastSeal.horizon)) {
@@ -201,7 +214,7 @@ async function sealBatches(
   transaction: SealTransaction,
   context: PassContext,
   chain: SealChain
-): Promise<AuditSealingPassResult> {
+): Promise<FinishedPass> {
   const startedAt = Date.now()
 
   let cursor = chain.watermark
@@ -333,7 +346,7 @@ async function insertSeal(
 async function finishPass(
   transaction: SealTransaction,
   { stalled, watermark, seals, rows }: PassOutcome
-): Promise<AuditSealingPassResult> {
+): Promise<FinishedPass> {
   const [unsealed] = await transaction.execute<{ count: string; oldest_at: string | null }>(sql`
     SELECT count(*)::text AS count,
       floor(extract(epoch FROM min(a.created_at)))::bigint::text AS oldest_at
@@ -342,15 +355,20 @@ async function finishPass(
       AND NOT EXISTS (SELECT 1 FROM audit_sealed_rows s WHERE s.seq = a.seq)
   `)
 
-  await recordAuditSealerStatus({
+  const sealerStatus = {
     unsealedRows: Number(unsealed?.count ?? 0),
     oldestUnsealedAt: unsealed?.oldest_at ? Number(unsealed.oldest_at) : null,
     stalled: stalled !== null
-  })
+  }
 
-  if (stalled) return { status: "stalled", reason: stalled, seals, rows, watermark }
+  if (stalled) {
+    return {
+      result: { status: "stalled", reason: stalled, seals, rows, watermark },
+      sealerStatus
+    }
+  }
 
-  return { status: "sealed", seals, rows, watermark }
+  return { result: { status: "sealed", seals, rows, watermark }, sealerStatus }
 }
 
 async function readSequenceBound(): Promise<string> {

@@ -4,12 +4,13 @@ import { getRateLimitConnection } from "@/lib/rateLimit"
 
 // What the sealer's last pass found, kept in Redis for the reason `writeFailures.ts` gives: the
 // sealer runs in the worker, and the scrape that reports it is answered by the app.
-// `features/auditChain/systemWrites.ts` writes it at the end of every pass that held the sealer's
-// lock, and `lib/metrics/collectMetrics.ts` reads it.
+// `features/auditChain/systemWrites.ts` writes it after every pass that held the sealer's lock has
+// committed, and `lib/metrics/collectMetrics.ts` reads it.
 const AUDIT_SEALER_STATUS_KEY = "remit:metrics:audit_sealer"
 
 // `oldestUnsealedAt` is in seconds since the Unix epoch, null when the pass left no row unsealed.
-// It is stored rather than an age so the lag keeps growing at scrape time while the worker is down.
+// It is stored rather than an age so a lag the last pass left keeps growing at scrape time while
+// no pass runs; a pass that left none leaves the lag at 0 however long the worker is down.
 export type AuditSealerStatus = {
   unsealedRows: number
   oldestUnsealedAt: number | null

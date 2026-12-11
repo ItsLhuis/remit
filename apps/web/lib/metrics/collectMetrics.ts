@@ -154,8 +154,9 @@ async function collectScheduledJobMetrics(): Promise<MetricFamily[]> {
 }
 
 // The sealer families carry no sample, and so are not exposed, until the sealer has recorded a
-// pass. The lag is taken at
-// scrape time from the oldest unsealed entry's time, so it keeps growing while the worker is down.
+// pass. The lag is taken at scrape time from the oldest entry the last pass left unsealed, so it
+// keeps growing while no pass runs; when that pass left none it stays 0 however long the worker is
+// down, which `remit_scheduled_job_last_success_timestamp_seconds` for `audit.seal.sweep` shows.
 // `remit_audit_unsealed_rows` counts entries waiting to be sealed, normally none or a handful, not
 // the log's size.
 async function collectAuditMetrics(): Promise<MetricFamily[]> {

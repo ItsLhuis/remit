@@ -26,7 +26,11 @@ const WAIT_INTERVAL_MS = 50
 const SETTLE_TIMEOUT_MS = 90_000
 
 // `REPEATABLE_JOBS` in `lib/jobs/schedules.ts`, copied rather than imported: that module reaches the
-// production queue and its Redis connection. A change there must be made here as well.
+// production queue and its Redis connection. A change there must be made here as well, except for
+// `audit.seal.sweep`, which is left out: its `*/5 * * * * *` pattern fires every five seconds, and
+// the pg-boss arm's cron pass sends at most one job a minute (`pgBossArm.ts`, `upsertSchedule`), so
+// the boot and occurrence comparisons would not hold for it. What the sweep still needs on pg-boss
+// is GAP-128 in `openspec/backlog.md`.
 export const PRODUCTION_SCHEDULES: readonly ScheduleDefinition[] = [
   { key: "backup.run.sweep", pattern: "0 0 1 * * *" },
   { key: "recurring.schedule.sweep", pattern: "0 0 2 * * *" },

@@ -75,10 +75,12 @@ to insert, in whichever process wrote it, and is kept in Redis for the same reas
 pass, which the worker records in Redis (`apps/web/lib/audit/sealerStatus.ts`): how many audit
 entries it left unsealed, normally none or a handful and never the log's size, and whether it
 stalled. The lag is the age of the oldest entry it left unsealed, taken at scrape time, so it keeps
-growing while the worker is down; it is `0` when the pass left none. The three have no sample until
-the sealer has run once. Each collector has a two-second bound. A collector that fails or times out
-drops its own metrics and reports `0` on `remit_metrics_collector_up`, and the scrape still returns
-`200` with everything else (`apps/web/lib/metrics/collectMetrics.ts`).
+growing while no pass runs; it is `0` when the pass left none, and stays `0` however long the worker
+is down after such a pass, which is why the sweep's own last success is alerted on as well. The
+three have no sample until the sealer has run once. Each collector has a two-second bound. A
+collector that fails or times out drops its own metrics and reports `0` on
+`remit_metrics_collector_up`, and the scrape still returns `200` with everything else
+(`apps/web/lib/metrics/collectMetrics.ts`).
 
 The endpoint answers only a request carrying `Authorization: Bearer <token>` that matches
 `REMIT_METRICS_TOKEN`, compared in constant time. No route serves `/api/metrics` itself:
@@ -141,15 +143,16 @@ that.
 
 ## What to alert on
 
-| Signal                                                           | Meaning                                                                                                                                     |
-| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| `remit_queue_jobs{state="failed"}` rising                        | A background job exhausted its retries; the worker log says which                                                                           |
-| `time() - remit_scheduled_job_last_success_timestamp_seconds`    | A sweep has not completed; above 26 hours is a missed night for the nightly ones, and above 2 hours for the hourly `storage.deletion.sweep` |
-| `increase(remit_scheduled_job_runs_total{outcome="failed"}[1d])` | A sweep failed after its last retry                                                                                                         |
-| `increase(remit_audit_write_failures_total[1h]) > 0`             | An audit entry was lost; the app or worker log names the event                                                                              |
-| `remit_audit_sealer_stalled == 1`                                | The audit sealer stopped; the worker log names the entry's `seq`, or the horizon below the last seal                                        |
-| `remit_audit_seal_lag_seconds > 300`                             | Audit entries wait to be sealed, usually behind a long-running write transaction                                                            |
-| `remit_metrics_collector_up == 0`                                | The app cannot read Redis; queue, job and audit metrics are missing                                                                         |
+| Signal                                                                                     | Meaning                                                                                                                                                               |
+| ------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `remit_queue_jobs{state="failed"}` rising                                                  | A background job exhausted its retries; the worker log says which                                                                                                     |
+| `time() - remit_scheduled_job_last_success_timestamp_seconds`                              | A sweep has not completed; above 26 hours is a missed night for the nightly ones, and above 2 hours for the hourly `storage.deletion.sweep`                           |
+| `increase(remit_scheduled_job_runs_total{outcome="failed"}[1d])`                           | A sweep failed after its last retry                                                                                                                                   |
+| `increase(remit_audit_write_failures_total[1h]) > 0`                                       | An audit entry was lost; the app or worker log names the event                                                                                                        |
+| `remit_audit_sealer_stalled == 1`                                                          | The audit sealer stopped; the worker log names the entry's `seq`, or the horizon below the last seal                                                                  |
+| `remit_audit_seal_lag_seconds > 300`                                                       | Audit entries wait to be sealed, usually behind a long-running write transaction                                                                                      |
+| `time() - remit_scheduled_job_last_success_timestamp_seconds{job="audit.seal.sweep"} > 60` | The audit sealer has not completed a pass in a minute: the worker is down or every pass fails, and the lag reads `0` meanwhile if the last pass left nothing unsealed |
+| `remit_metrics_collector_up == 0`                                                          | The app cannot read Redis; queue, job and audit metrics are missing                                                                                                   |
 
 A sweep's timestamp records the sweep running, not the work it decided to do. `backup.run.sweep`
 completes every night, including the nights its cadence takes no backup, and it records a failed

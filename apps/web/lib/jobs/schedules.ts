@@ -28,7 +28,8 @@ const EVERY_TICK_JOB_OPTIONS: JobsOptions = {
 // detection, and reminders run at a civil hour because they send mail a client reads.
 //
 // `audit.seal.sweep` is the one entry on a seconds pattern: it seals audit rows within seconds of
-// their commit, and each pass reads only what the last one left (`features/auditChain/systemWrites.ts`).
+// their commit, and each pass reads only what the last one left
+// (`features/auditChain/systemWrites.ts`).
 //
 // `storage.deletion.sweep` is the one hourly entry: it only retries object deletes a purge, an
 // erasure or a reset already committed to, and an hour is how long a released object may outlive a
