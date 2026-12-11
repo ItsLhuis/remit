@@ -186,6 +186,35 @@ export const EXPORT_INSTANCE_TABLES: readonly ExportTableManifest[] = [
     excludedColumns: []
   },
   {
+    // The checkpoints that signed the chain and the public keys that verify them, a record of what
+    // was anchored and when. Not enough to check a signature: the signed body carries `createdAt` in
+    // microseconds and the export to the millisecond. No private key is stored, so none can travel.
+    table: "evidence_checkpoints",
+    file: "data/evidence-checkpoints.json",
+    scopes: INSTANCE_ONLY,
+    columns: [
+      "checkpointNo",
+      "format",
+      "instance",
+      "auditEpoch",
+      "auditSealNo",
+      "auditLastSeq",
+      "auditChainHash",
+      "auditRowCount",
+      "createdAt",
+      "keyId",
+      "signature"
+    ],
+    excludedColumns: []
+  },
+  {
+    table: "audit_signing_keys",
+    file: "data/audit-signing-keys.json",
+    scopes: INSTANCE_ONLY,
+    columns: ["keyId", "publicKey", "createdAt"],
+    excludedColumns: []
+  },
+  {
     table: "data_exports",
     file: "data/data-exports.json",
     scopes: INSTANCE_ONLY,

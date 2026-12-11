@@ -69,3 +69,25 @@ describe("object storage configuration", () => {
     )
   })
 })
+
+// The schema the web process validates. The audit signing key reaches only the worker and the
+// commands, read from the file `REMIT_AUDIT_SIGNING_KEY_FILE` names by
+// `lib/auditChain/signingKey.ts`; declaring it here would put the key, or the path to it, into the
+// web server's `env`.
+describe("audit signing key", () => {
+  test("declares neither the key nor the file that holds it", () => {
+    const declared = Object.keys(envSchema.shape)
+
+    expect(declared).not.toContain("REMIT_AUDIT_SIGNING_KEY")
+    expect(declared).not.toContain("REMIT_AUDIT_SIGNING_KEY_FILE")
+  })
+
+  test("drops the key file from the parsed environment when the process has it", () => {
+    const parsed = envSchema.parse({
+      ...BASE_ENVIRONMENT,
+      REMIT_AUDIT_SIGNING_KEY_FILE: "/run/secrets/remit_audit_signing_key"
+    })
+
+    expect(parsed).not.toHaveProperty("REMIT_AUDIT_SIGNING_KEY_FILE")
+  })
+})

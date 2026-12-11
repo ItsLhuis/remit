@@ -24,6 +24,9 @@ apps/worker/dist/
 # local runtime data
 /data/
 
+# local secrets, such as the development audit signing key `pnpm dev:setup` creates
+/secrets/
+
 # misc
 .DS_Store
 *.pem

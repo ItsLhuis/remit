@@ -177,31 +177,48 @@ const importOrderRule = [
 // server"` module and no other feature's server graph, so importing one can never close a cycle that
 // the root or server barrel would. `services/` files already import each other this way under
 // `pureServicesRule`, which replaces this rule for them.
-const featureBoundaryRule = [
-  "error",
+const featureBoundaryPatterns = [
   {
-    patterns: [
-      {
-        group: [
-          "@/features/*/*",
-          "!@/features/*/server",
-          "!@/features/*/systemWrites",
-          "!@/features/*/services"
-        ],
-        message:
-          "Import feature code through the feature root barrel (@/features/<feature>), its server barrel, its systemWrites module or its services barrel. Use relative imports within the same feature."
-      },
-      // Carried by the boundary rule because it applies to the same files: the reporter's callers
-      // are the two boundaries in `instrumentation.ts` and `lib/jobs/worker.ts`, and a
-      // capture call in a feature is the second, rule-less error path `errors.md` forbids.
-      {
-        group: ["@/lib/errorTracking", "@/lib/errorTracking/*"],
-        message:
-          "Features and routes do not report errors. Let the failure escape to a request or job boundary, or catch and log it (.agents/rules/errors.md, Reported versus logged)."
-      }
-    ]
+    group: [
+      "@/features/*/*",
+      "!@/features/*/server",
+      "!@/features/*/systemWrites",
+      "!@/features/*/services"
+    ],
+    message:
+      "Import feature code through the feature root barrel (@/features/<feature>), its server barrel, its systemWrites module or its services barrel. Use relative imports within the same feature."
+  },
+  // Carried by the boundary rule because it applies to the same files: the reporter's callers are
+  // the two boundaries in `instrumentation.ts` and `lib/jobs/worker.ts`, and a capture call in a
+  // feature is the second, rule-less error path `errors.md` forbids.
+  {
+    group: ["@/lib/errorTracking", "@/lib/errorTracking/*"],
+    message:
+      "Features and routes do not report errors. Let the failure escape to a request or job boundary, or catch and log it (.agents/rules/errors.md, Reported versus logged)."
   }
 ]
+
+// The audit signing key's loader, `apps/web/lib/auditChain/signingKey.ts`, belongs only to the
+// signing paths: the sealer's job module (`features/auditChain/jobs.ts`), the door the commands sign
+// through (`features/auditChain/server.ts`) and the commands under `apps/web/scripts/`. Anything else
+// in `apps/web` can end up in the web server, which must never hold the key
+// (`openspec/specs/audit-sealing/spec.md`). It is added to every `no-restricted-imports` rule that
+// reaches web code, because a later rule for a file replaces an earlier one rather than adding to
+// it, and `signingPathBoundaryRule` lifts it for the two signing modules.
+const signingKeyBoundary = {
+  group: ["@/lib/auditChain/signingKey", "**/lib/auditChain/signingKey"],
+  message:
+    "Only features/auditChain/jobs.ts, features/auditChain/server.ts and apps/web/scripts may load the audit signing key; the web server must never hold it (openspec/specs/audit-sealing/spec.md)."
+}
+
+const featureBoundaryRule = [
+  "error",
+  { patterns: [...featureBoundaryPatterns, signingKeyBoundary] }
+]
+
+const signingPathBoundaryRule = ["error", { patterns: featureBoundaryPatterns }]
+
+const signingKeyBoundaryRule = ["error", { patterns: [signingKeyBoundary] }]
 
 const pureServicesRule = [
   "error",
@@ -238,7 +255,8 @@ const pureServicesRule = [
       {
         group: ["@/features/*/mutations", "@/features/*/mutations/*"],
         message: "Services must not depend on feature mutations."
-      }
+      },
+      signingKeyBoundary
     ]
   }
 ]
@@ -444,6 +462,25 @@ const eslintConfig = defineConfig([
     files: ["apps/web/features/**/*.{ts,tsx}", "apps/web/app/**/*.{ts,tsx}"],
     rules: {
       "no-restricted-imports": featureBoundaryRule
+    }
+  },
+  {
+    files: ["apps/web/features/auditChain/jobs.ts", "apps/web/features/auditChain/server.ts"],
+    rules: {
+      "no-restricted-imports": signingPathBoundaryRule
+    }
+  },
+  {
+    files: [
+      "apps/web/*.{ts,tsx}",
+      "apps/web/components/**/*.{ts,tsx}",
+      "apps/web/database/**/*.{ts,tsx}",
+      "apps/web/hooks/**/*.{ts,tsx}",
+      "apps/web/lib/**/*.{ts,tsx}",
+      "apps/web/providers/**/*.{ts,tsx}"
+    ],
+    rules: {
+      "no-restricted-imports": signingKeyBoundaryRule
     }
   },
   {

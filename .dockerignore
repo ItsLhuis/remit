@@ -8,6 +8,7 @@
 *.log
 coverage
 data
+secrets
 apps/web/scripts/dist
 apps/worker/dist
 .turbo

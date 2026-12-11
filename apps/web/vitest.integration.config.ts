@@ -12,6 +12,7 @@ export default defineConfig({
     include: ["**/*.integration.test.ts"],
     environment: "node",
     setupFiles: ["tests/integration/setup.ts"],
+    globalSetup: ["tests/integration/auditSigningKey.ts"],
     // One file at a time, because `tests/integration/setup.ts` truncates every public table before
     // each test against a single shared database. Two files in flight would delete each other's
     // fixtures mid-assertion, and the failures would land in whichever file lost the race rather
@@ -44,7 +45,10 @@ export default defineConfig({
       S3_SECRET_ACCESS_KEY: "remit-test-secret",
       // A bucket of its own, never the developer's `remit`: a suite that truncates its database
       // between tests must not be able to touch real uploads.
-      S3_BUCKET: "remit-test"
+      S3_BUCKET: "remit-test",
+      // A key `tests/integration/auditSigningKey.ts` draws for the suite, resolved against the
+      // workspace root like `REMIT_DATA_DIR`. Never a developer's own key.
+      REMIT_AUDIT_SIGNING_KEY_FILE: ".tmp/integration-secrets/audit-signing.key"
     }
   }
 })

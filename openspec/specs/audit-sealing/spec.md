@@ -3,7 +3,9 @@
 The worker seals the audit log into a hash chain within seconds of each entry's commit, so an
 operator or an auditor can later prove that no sealed entry was edited, removed or slipped in. Each
 entry is sealed exactly once, in `seq` order within a seal, and the sealer stops and says so rather
-than guess when it meets what it cannot seal past.
+than guess when it meets what it cannot seal past. The worker signs the chain's head into
+checkpoints with a key the web server never holds, and anchors each one in a log outside the
+database.
 
 ## Status
 
@@ -83,16 +85,95 @@ seal past that point on later passes.
 
 Enforced by: `apps/web/features/auditChain/__tests__/sealer.integration.test.ts`
 
+### Requirement: The chain's head is signed into a checkpoint on a schedule
+
+After each sealing pass the system SHALL take a checkpoint of the chain's head when a seal exists
+that no checkpoint covers and either no checkpoint exists, 15 minutes have passed since the last
+one, or 5,000 rows have been sealed since it. A checkpoint SHALL sign, with Ed25519, the canonical
+body naming the chain's genesis hash, the head seal's epoch, number, last `seq` and chain hash, the
+count of every row sealed up to it, its time in microseconds and the key id, the SHA-256 of the
+public key. The system SHALL store each checkpoint and the public key that verifies it, so verifying
+needs no secret, and SHALL take none while another holder has the sealer's lock.
+
+#### Scenario: The first seal
+
+- WHEN the first seal is written
+- THEN a checkpoint of it is stored and verifies with the stored public key
+
+#### Scenario: Rows keep arriving
+
+- WHEN 4,999 rows are sealed after a checkpoint, and then one more
+- THEN no checkpoint is taken after the 4,999th, and one is taken after the 5,000th
+
+#### Scenario: Nothing new
+
+- WHEN no seal has been written since the last checkpoint, however long ago it was taken
+- THEN no checkpoint is taken
+
+<!-- prettier-ignore -->
+Enforced by: `apps/web/features/auditChain/__tests__/checkpoint.integration.test.ts` `apps/web/features/auditChain/services/__tests__/checkpoint.test.ts`
+
+### Requirement: Every checkpoint is anchored in an append-only log outside the database
+
+The system SHALL append each checkpoint, once it has committed, as one line of
+`<REMIT_DATA_DIR>/audit/anchors.jsonl` that carries its body, public key and signature and the
+SHA-256 of the line before it, and SHALL sync the line to disk. The log SHALL only grow. A log whose
+last line is incomplete SHALL be refused rather than appended to. A checkpoint whose line cannot be
+written SHALL stay stored and the job SHALL fail.
+
+#### Scenario: Checkpoints are anchored in turn
+
+- WHEN two checkpoints are taken
+- THEN the log holds the first line unchanged and a second line naming the first line's hash
+
+#### Scenario: The log cannot be written
+
+- WHEN the anchor directory cannot be created
+- THEN the checkpoint is stored and the job fails
+
+<!-- prettier-ignore -->
+Enforced by: `apps/web/lib/auditChain/__tests__/anchorLog.test.ts` `apps/web/features/auditChain/__tests__/checkpoint.integration.test.ts`
+
+### Requirement: The signing key reaches only the worker and the signing commands
+
+The system SHALL read the 32-byte Ed25519 seed, base64, from the file `REMIT_AUDIT_SIGNING_KEY_FILE`
+names, and the web server's environment schema SHALL declare neither that variable nor the key. The
+worker SHALL refuse to start without a readable key, naming the variable and
+`pnpm remit:generate-audit-signing-key`. Only the sealer's job module, the auditChain server door
+and the commands SHALL import the key loader. `remit:generate-audit-signing-key` SHALL never
+overwrite a key file.
+
+#### Scenario: The worker starts without a key
+
+- WHEN `REMIT_AUDIT_SIGNING_KEY_FILE` names no readable key
+- THEN the worker's feature modules fail to load, naming the variable and the command
+
+#### Scenario: A route imports the key loader
+
+- WHEN a file under `apps/web/app` imports `lib/auditChain/signingKey.ts`
+- THEN lint fails
+
+#### Scenario: The schema declares the key
+
+- WHEN `apps/web/lib/config/envSchema.ts` declares `REMIT_AUDIT_SIGNING_KEY` or
+  `REMIT_AUDIT_SIGNING_KEY_FILE`
+- THEN its test fails
+
+<!-- prettier-ignore -->
+Enforced by: `apps/web/lib/auditChain/__tests__/signingKey.test.ts` `apps/web/lib/auditChain/__tests__/signingKeyBoundary.test.ts` `apps/web/lib/config/__tests__/envSchema.test.ts` `apps/worker/core/__tests__/signingKeyRefusal.integration.test.ts`
+
 ### Requirement: Seals cannot be rewritten
 
-The system SHALL refuse UPDATE, DELETE and TRUNCATE on `audit_seals` and `audit_sealed_rows`.
+The system SHALL refuse UPDATE, DELETE and TRUNCATE on `audit_seals`, `audit_sealed_rows`,
+`evidence_checkpoints` and `audit_signing_keys`.
 
 #### Scenario: A statement tries to rewrite a seal
 
-- WHEN an UPDATE, a DELETE or a TRUNCATE reaches either seal table
-- THEN the statement fails and every seal is unchanged
+- WHEN an UPDATE, a DELETE or a TRUNCATE reaches a seal, checkpoint or key table
+- THEN the statement fails and every row is unchanged
 
-Enforced by: `apps/web/features/auditChain/__tests__/sealer.integration.test.ts`
+<!-- prettier-ignore -->
+Enforced by: `apps/web/features/auditChain/__tests__/sealer.integration.test.ts` `apps/web/features/auditChain/__tests__/checkpoint.integration.test.ts`
 
 ### Requirement: The sealer's state is observable
 
@@ -135,6 +216,19 @@ shows it stopped (`docs/operations/METRICS.md`, "What to alert on").
 their guards, and `0021_hold_audit_log_transaction_id.sql` the statement trigger the watermark
 relies on.
 
+After the pass, the handler calls `takeDueAuditCheckpoint`
+(`apps/web/features/auditChain/checkpointWrites.ts`) with the key `jobs.ts` loaded at module load
+through `loadAuditSigningKey` (`apps/web/lib/auditChain/signingKey.ts`). In a READ COMMITTED
+transaction under the sealer's lock (`chainTransaction.ts`) it reads the head seal and the last
+checkpoint, decides with `isCheckpointDue` and signs with `signCheckpoint`
+(`apps/web/features/auditChain/services/checkpoint.ts`), and inserts the key and the checkpoint.
+After the commit it takes a second advisory lock, kept for the anchor log, and appends the line
+through `appendAnchorLine` (`apps/web/lib/auditChain/anchorLog.ts`). `verifyCheckpointSignature`
+checks a checkpoint against a public key. `apps/web/database/schema/evidenceCheckpoints.ts` declares
+the two tables and `0023_guard_evidence_checkpoints.sql` their guards. The ESLint
+`signingKeyBoundary` (`eslint.config.mjs`) fences the key loader, and
+`apps/web/scripts/generate-audit-signing-key.ts` writes a key file (`apps/web/scripts/README.md`).
+
 ## Decisions
 
 ### D1: The watermark is cashed from the sequence and the pass's own transaction id
@@ -164,6 +258,24 @@ another committed can hold a snapshot from before that commit. Holding the lock,
 seal number outside its snapshot and returns if a newer one exists. The sealed-row primary key and
 the seal number's key refuse a second seal whatever the lock does. Rejected: catching the key
 violation as a busy pass, which would also hide a sealer that computes a wrong seal number.
+
+### D4: A checkpoint is anchored after it commits
+
+An anchor line outlives any rollback, so a line written before the commit could name a checkpoint
+the database never kept. A crash between the commit and the append leaves a checkpoint with no line;
+the next anchored checkpoint covers it, since its chain hash covers every earlier seal. The sealer's
+lock is held only for the insert, and the file write takes a lock of its own, so a slow sync never
+holds up sealing and two appends never link to the same line. Rejected: appending inside the
+transaction, which could anchor a rolled-back checkpoint; re-anchoring every unanchored checkpoint
+from the database, which would let a rewritten database fill a lost log with its own history.
+
+### D5: The key is a file only the worker reads, never an environment variable
+
+The web process validates `lib/config/envSchema.ts` and reads the root `.env` in development, so the
+key is a file whose path the worker and the commands read, and the schema the web process validates
+never declares it. A key file is never overwritten, because a replaced key signs checkpoints no
+earlier key endorsed. Rejected: deriving the key from `REMIT_ENCRYPTION_KEY`, which a rotation would
+orphan and whose leak would grant both decryption and forgery; the key in `.env`.
 
 ## Known limits
 

@@ -11,6 +11,7 @@ import { contractSignaturesDataClasses } from "./contractSignatures"
 import { creditNotesDataClasses } from "./creditNotes"
 import { dataExportsDataClasses } from "./dataExports"
 import { emailLogsDataClasses } from "./emailLogs"
+import { evidenceCheckpointsDataClasses } from "./evidenceCheckpoints"
 import { expensesDataClasses } from "./expenses"
 import { invoicesDataClasses } from "./invoices"
 import { leadsDataClasses } from "./leads"
@@ -51,6 +52,7 @@ export const dataClassRegistry: DataClassRegistry = {
   ...creditNotesDataClasses,
   ...dataExportsDataClasses,
   ...emailLogsDataClasses,
+  ...evidenceCheckpointsDataClasses,
   ...expensesDataClasses,
   ...invoicesDataClasses,
   ...leadsDataClasses,

@@ -365,6 +365,26 @@ export const DOMAIN_DATA_INVENTORY = [
     reason: "insert-only per-row seal records of audit_logs, kept with the chain"
   },
   {
+    key: "evidenceCheckpoints",
+    table: "evidence_checkpoints",
+    seed: "skip",
+    reseed: "keep",
+    reset: "keep",
+    trash: "none",
+    retention: null,
+    reason: "insert-only signed heads of the audit chain, each also anchored outside the database"
+  },
+  {
+    key: "auditSigningKeys",
+    table: "audit_signing_keys",
+    seed: "skip",
+    reseed: "keep",
+    reset: "keep",
+    trash: "none",
+    retention: null,
+    reason: "insert-only public keys that verify the checkpoints, kept with them"
+  },
+  {
     key: "users",
     table: "users",
     seed: "skip",

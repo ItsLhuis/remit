@@ -10,6 +10,12 @@ import { database } from "@/database"
 import { auditSealedRows, auditSeals } from "@/database/schema"
 
 import {
+  AUDIT_SEALER_LOCK_ID,
+  readClockMicros,
+  type SealTransaction,
+  timestampFromMicros
+} from "./chainTransaction"
+import {
   advanceWatermark,
   type AuditRowInput,
   chooseWatermarkBound,
@@ -20,10 +26,6 @@ import {
   type WatermarkCandidate
 } from "./services"
 
-// The sealer's advisory lock, a key space of its own beside `BACKUP_LOCK_ID` and
-// `ROTATION_LOCK_ID`. A pass takes it for its transaction and returns when another holder has it.
-const AUDIT_SEALER_LOCK_ID = "3870418265112094557"
-
 const BATCH_SIZE = 5_000
 
 // A busy pass leaves the status to the pass that holds the chain, so it records nothing.
@@ -32,8 +34,6 @@ const BUSY_PASS: FinishedPass = { result: { status: "busy" }, sealerStatus: null
 // Below the 5-second schedule, so a pass ends before the next tick is due and ticks never pile up
 // behind a slow one.
 const PASS_BUDGET_MS = 4_000
-
-type SealTransaction = Parameters<Parameters<typeof database.transaction>[0]>[0]
 
 type LastSeal = {
   seal_no: string
@@ -301,14 +301,7 @@ async function insertSeal(
     smallestUnsealedSeq: await selectSmallestUnsealedSeq(transaction, chain.watermark, context)
   })
 
-  // Integer microseconds read from SQL, and the column written from exactly that integer, so the
-  // time the chain hash covers is the time stored to the microsecond.
-  const [clock] = await transaction.execute<{ micros: string }>(sql`
-    SELECT (extract(epoch FROM clock_timestamp()) * 1000000)::bigint::text AS micros
-  `)
-
-  if (!clock) throw new Error("The database returned no clock reading")
-
+  const sealedAtMicros = await readClockMicros(transaction)
   const chainHash = computeChainHash(chain.previousChainHash, {
     sealNo: chain.sealNo.toString(),
     epoch: String(chain.epoch),
@@ -317,7 +310,7 @@ async function insertSeal(
     lastSeq,
     rowCount: String(hashed.rows.length),
     rowsDigest: hashed.rowsDigest,
-    sealedAtMicros: clock.micros
+    sealedAtMicros
   })
 
   await transaction.insert(auditSeals).values({
@@ -330,9 +323,7 @@ async function insertSeal(
     rowsDigest: hashed.rowsDigest.toString("hex"),
     chainHash: chainHash.toString("hex"),
     genesisNonce: chain.genesisNonce?.toString("hex") ?? null,
-    // Through the interval's text form: multiplying an interval by the count goes through a float
-    // and loses microseconds on large values, the text form does not.
-    sealedAt: sql`timestamptz 'epoch' + (${clock.micros}::text || ' microseconds')::interval`,
+    sealedAt: timestampFromMicros(sealedAtMicros),
     watermark: Number(chain.watermark),
     watermarkCandidateSeq: Number(context.candidate.seq),
     watermarkCandidateXid: context.candidate.xid

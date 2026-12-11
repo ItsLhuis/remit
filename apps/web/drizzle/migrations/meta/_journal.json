@@ -155,6 +155,20 @@
       "when": 1796848846970,
       "tag": "0021_hold_audit_log_transaction_id",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1796999716248,
+      "tag": "0022_slow_fenris",
+      "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1796999722241,
+      "tag": "0023_guard_evidence_checkpoints",
+      "breakpoints": true
     }
   ]
 }

@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto"
+import { createHash, generateKeyPairSync, type KeyObject, sign } from "node:crypto"
 
 import { describe, expect, test } from "vitest"
 
@@ -8,8 +8,13 @@ import {
   canonicalizeCheckpointBody,
   checkAnchorLog,
   type CheckpointBody,
+  type CheckpointSigner,
+  computeKeyId,
   encodeSigningInput,
-  hashAnchorLine
+  hashAnchorLine,
+  isCheckpointDue,
+  signCheckpoint,
+  verifyCheckpointSignature
 } from "../checkpoint"
 
 const GENESIS = "ad95d645ec3a545eb80f01426e127d8ab2e23b363128246b25b12f2ada028192"
@@ -172,6 +177,96 @@ describe("anchor log", () => {
   })
 })
 
+describe("checkpoint schedule", () => {
+  const FIFTEEN_MINUTES_MICROS = 15n * 60n * 1_000_000n
+  const lastCheckpoint = { sealNo: "4", createdAtMicros: "1765280160000000" }
+  const at = (elapsedMicros: bigint) =>
+    String(BigInt(lastCheckpoint.createdAtMicros) + elapsedMicros)
+
+  test("it should take the first checkpoint as soon as a seal exists", () => {
+    expect(
+      isCheckpointDue({
+        lastCheckpoint: null,
+        headSealNo: "0",
+        rowsSinceLastCheckpoint: "1",
+        nowMicros: "1"
+      })
+    ).toBe(true)
+  })
+
+  test("it should take a checkpoint fifteen minutes after the last one", () => {
+    const schedule = { lastCheckpoint, headSealNo: "5", rowsSinceLastCheckpoint: "1" }
+
+    expect(isCheckpointDue({ ...schedule, nowMicros: at(FIFTEEN_MINUTES_MICROS - 1n) })).toBe(false)
+    expect(isCheckpointDue({ ...schedule, nowMicros: at(FIFTEEN_MINUTES_MICROS) })).toBe(true)
+  })
+
+  test("it should take a checkpoint after 5,000 sealed rows, before fifteen minutes pass", () => {
+    const schedule = { lastCheckpoint, headSealNo: "5", nowMicros: at(1n) }
+
+    expect(isCheckpointDue({ ...schedule, rowsSinceLastCheckpoint: "4999" })).toBe(false)
+    expect(isCheckpointDue({ ...schedule, rowsSinceLastCheckpoint: "5000" })).toBe(true)
+  })
+
+  test("it should take none while no seal is newer than the last checkpoint", () => {
+    expect(
+      isCheckpointDue({
+        lastCheckpoint,
+        headSealNo: "4",
+        rowsSinceLastCheckpoint: "0",
+        nowMicros: at(FIFTEEN_MINUTES_MICROS * 10n)
+      })
+    ).toBe(false)
+  })
+})
+
+describe("signed checkpoint", () => {
+  const content = {
+    instance: GENESIS,
+    audit: body.streams.audit,
+    createdAtMicros: body.created_at
+  }
+
+  test("it should name the key by the SHA-256 of its raw public key", () => {
+    expect(computeKeyId(Buffer.alloc(32, 1))).toBe(
+      "72cd6e8422c407fb6d098690f1130b7ded7ec2f7f5e1d30bd9d521f015363793"
+    )
+    expect(() => computeKeyId(Buffer.alloc(31, 1))).toThrow(RangeError)
+  })
+
+  test("it should sign a body that verifies with the public key it names", () => {
+    const { signer, rawPublicKey } = makeSigner()
+
+    const signed = signCheckpoint(content, signer)
+
+    expect(signed.body).toEqual({ ...body, key_id: computeKeyId(rawPublicKey) })
+    expect(signed.keyId).toBe(computeKeyId(rawPublicKey))
+    expect(signed.publicKey).toBe(rawPublicKey.toString("base64"))
+    expect(signed.entry).toEqual({
+      kind: "checkpoint",
+      body: signed.body,
+      public_key: signed.publicKey,
+      signature: signed.signature
+    })
+    expect(verifyCheckpointSignature(signed.body, signed.publicKey, signed.signature)).toBe(true)
+  })
+
+  test("it should not verify a changed body, another key or a public key of the wrong size", () => {
+    const signed = signCheckpoint(content, makeSigner().signer)
+    const otherKey = makeSigner().rawPublicKey.toString("base64")
+    const changedBody = {
+      ...signed.body,
+      streams: { audit: { ...signed.body.streams.audit, row_count: "3" } }
+    }
+
+    expect(verifyCheckpointSignature(changedBody, signed.publicKey, signed.signature)).toBe(false)
+    expect(verifyCheckpointSignature(signed.body, otherKey, signed.signature)).toBe(false)
+    expect(
+      verifyCheckpointSignature(signed.body, Buffer.alloc(31).toString("base64"), signed.signature)
+    ).toBe(false)
+  })
+})
+
 function buildLog(): string[] {
   const first = buildAnchorLine(checkpointEntry, null)
   const second = buildAnchorLine(forkEntry, first)
@@ -186,4 +281,18 @@ function framed(type: number, payload: string): Buffer {
   length.writeUInt32BE(bytes.length)
 
   return Buffer.concat([Buffer.from([type]), length, bytes])
+}
+
+function makeSigner(): { signer: CheckpointSigner; rawPublicKey: Buffer } {
+  const { privateKey, publicKey } = generateKeyPairSync("ed25519")
+  const rawPublicKey = rawEd25519PublicKey(publicKey)
+
+  return {
+    signer: { publicKey: rawPublicKey, sign: (message) => sign(null, message, privateKey) },
+    rawPublicKey
+  }
+}
+
+function rawEd25519PublicKey(publicKey: KeyObject): Buffer {
+  return Buffer.from(publicKey.export({ format: "jwk" }).x ?? "", "base64url")
 }

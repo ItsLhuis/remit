@@ -24,6 +24,10 @@ env:
   # resolves a relative mount from the repository root and apps/web/lib/config/env.ts resolves a
   # relative REMIT_DATA_DIR from the workspace root, so both agree; absolute just states it.
   REMIT_DATA_DIR: ${{ github.workspace }}/data/e2e
+  # The key the worker signs audit checkpoints with, outside the data directory as in production.
+  # Generated on the runner by the step below, read there by the workers the flows spawn, and
+  # handed to the compose worker as a file secret by docker-compose.ci.yml.
+  REMIT_AUDIT_SIGNING_KEY_FILE: ${{ github.workspace }}/secrets/audit-signing.key
   # Compose interpolates this into the app and the worker, which reach Redis over the compose
   # network. The Playwright step overrides it with the published port for its own process.
   REDIS_URL: redis://redis:6379
@@ -89,6 +93,12 @@ jobs:
       # runner (also uid 1001) could write the backup archives the backup flows look for in it.
       - name: Create the data directory
         run: mkdir -p "$REMIT_DATA_DIR"
+
+      # Every worker refuses to start without a readable key, and a fresh runner has none.
+      - name: Create the audit signing key
+        run:
+          pnpm --filter @remit/web exec tsx scripts/generate-audit-signing-key.ts --output
+          "$REMIT_AUDIT_SIGNING_KEY_FILE"
 
       - name: Start stack
         run: docker compose up -d

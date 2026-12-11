@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto"
+import { createHash, createPublicKey, verify } from "node:crypto"
 
 import { z } from "zod"
 
@@ -9,6 +9,14 @@ const SIGNING_DOMAIN_TAG = "remit-evidence-signature"
 const SIGNING_FORMAT_VERSION = "1"
 
 const CHECKPOINT_FORMAT = "remit-checkpoint-v1"
+
+const ED25519_PUBLIC_KEY_BYTES = 32
+
+// A checkpoint is due 15 minutes or 5,000 sealed rows after the last one, whichever comes first,
+// and only once a seal exists that the last one does not cover, so an idle instance takes none.
+const CHECKPOINT_INTERVAL_MICROS = 15n * 60n * 1_000_000n
+
+const CHECKPOINT_ROW_THRESHOLD = 5_000n
 
 // Integers are decimal strings, so a `seq` or a count past a safe integer survives JSON, and times
 // are integer microseconds since the epoch, UTC, as in `encoding.ts`.
@@ -36,6 +44,8 @@ const checkpointBodySchema = z.strictObject({
 })
 
 export type CheckpointBody = z.infer<typeof checkpointBodySchema>
+
+type AuditStreamHead = z.infer<typeof auditStreamHeadSchema>
 
 // Ed25519: a 32-byte public key and a 64-byte signature, both base64.
 const publicKeySchema = z.string().regex(/^[A-Za-z0-9+/]{43}=$/)
@@ -72,6 +82,104 @@ export type AnchorEntry = WithoutPrev<AnchorLine>
 
 export type AnchorLogCheck =
   { intact: true; lines: AnchorLine[] } | { intact: false; brokenAt: number }
+
+// Whatever holds the private key: it hands over the raw 32-byte Ed25519 public key and signs, and
+// the key itself never reaches this module (`lib/auditChain/signingKey.ts`).
+export type CheckpointSigner = {
+  publicKey: Buffer
+  sign: (message: Buffer) => Buffer
+}
+
+export type CheckpointContent = {
+  instance: string
+  audit: AuditStreamHead
+  createdAtMicros: string
+}
+
+// `publicKey` and `signature` are base64, as the anchor line and the database carry them.
+export type SignedCheckpoint = {
+  body: CheckpointBody
+  keyId: string
+  publicKey: string
+  signature: string
+  entry: AnchorEntry
+}
+
+// `rowsSinceLastCheckpoint` counts the rows of the seals after the last checkpoint's; with no
+// checkpoint yet, every seal is new.
+export type CheckpointSchedule = {
+  lastCheckpoint: { sealNo: string; createdAtMicros: string } | null
+  headSealNo: string
+  rowsSinceLastCheckpoint: string
+  nowMicros: string
+}
+
+export function isCheckpointDue(schedule: CheckpointSchedule): boolean {
+  const { lastCheckpoint } = schedule
+
+  if (!lastCheckpoint) return true
+  if (BigInt(schedule.headSealNo) <= BigInt(lastCheckpoint.sealNo)) return false
+
+  return (
+    BigInt(schedule.rowsSinceLastCheckpoint) >= CHECKPOINT_ROW_THRESHOLD ||
+    BigInt(schedule.nowMicros) - BigInt(lastCheckpoint.createdAtMicros) >=
+      CHECKPOINT_INTERVAL_MICROS
+  )
+}
+
+// The key's identity is the SHA-256 of its raw public key, so whoever holds the public key can
+// check the id a checkpoint names without asking the instance.
+export function computeKeyId(publicKey: Uint8Array): string {
+  if (publicKey.length !== ED25519_PUBLIC_KEY_BYTES) {
+    throw new RangeError("An Ed25519 public key must be 32 bytes")
+  }
+
+  return createHash("sha256").update(publicKey).digest("hex")
+}
+
+export function signCheckpoint(
+  content: CheckpointContent,
+  signer: CheckpointSigner
+): SignedCheckpoint {
+  const keyId = computeKeyId(signer.publicKey)
+  const body = checkpointBodySchema.parse({
+    format: CHECKPOINT_FORMAT,
+    instance: content.instance,
+    streams: { audit: content.audit },
+    created_at: content.createdAtMicros,
+    key_id: keyId
+  })
+  const publicKey = signer.publicKey.toString("base64")
+  const signature = signer.sign(encodeSigningInput("checkpoint", body)).toString("base64")
+
+  return {
+    body,
+    keyId,
+    publicKey,
+    signature,
+    entry: { kind: "checkpoint", body, public_key: publicKey, signature }
+  }
+}
+
+// Whether `signature` (base64) is the Ed25519 signature of the checkpoint body under `publicKey`
+// (base64, raw 32 bytes). It needs no secret: the public key is in `audit_signing_keys` and on
+// every anchor line.
+export function verifyCheckpointSignature(
+  body: CheckpointBody,
+  publicKey: string,
+  signature: string
+): boolean {
+  const rawPublicKey = Buffer.from(publicKey, "base64")
+
+  if (rawPublicKey.length !== ED25519_PUBLIC_KEY_BYTES) return false
+
+  const key = createPublicKey({
+    key: { kty: "OKP", crv: "Ed25519", x: rawPublicKey.toString("base64url") },
+    format: "jwk"
+  })
+
+  return verify(null, encodeSigningInput("checkpoint", body), key, Buffer.from(signature, "base64"))
+}
 
 export function canonicalizeCheckpointBody(body: CheckpointBody): string {
   return canonicalizeJson(checkpointBodySchema.parse(body))

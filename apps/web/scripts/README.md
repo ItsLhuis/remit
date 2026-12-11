@@ -119,6 +119,21 @@ The operator view, including what a skip looks like, is in `docs/operations/BACK
   `REMIT_ENCRYPTION_KEY` and recreates the stack afterwards. It does not touch Better Auth-owned
   password hashes, TOTP secrets, backup codes or sessions.
 
+## Audit signing key
+
+`pnpm remit:generate-audit-signing-key --output <file>` writes a new Ed25519 key that signs the
+audit log's checkpoints and prints its key id, never the key. The entry point is
+`apps/web/scripts/generate-audit-signing-key.ts`; the file is written by `createAuditSigningKeyFile`
+in `apps/web/lib/auditChain/signingKey.ts`.
+
+- It needs no database and no environment. A relative `--output` is under the workspace root.
+- It never overwrites a key file: a replaced key would sign checkpoints no earlier key endorsed.
+  `--if-missing` keeps an existing file and prints its key id, which is how `pnpm dev:setup` creates
+  the development key at `secrets/audit-signing.key`.
+- The worker reads the file `REMIT_AUDIT_SIGNING_KEY_FILE` names when it starts, and refuses to
+  start without it. The web server never reads it, and `apps/web/lib/config/envSchema.ts` never
+  declares it.
+
 ## Seeded demo data
 
 `pnpm remit:seed-demo` produces the same records for the same seed, except for public document

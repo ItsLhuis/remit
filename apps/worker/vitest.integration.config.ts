@@ -9,6 +9,9 @@ export default defineConfig({
     exclude: ["**/node_modules/**", "dist/**"],
     environment: "node",
     testTimeout: 30_000,
+    // The web suite's key setup, named by path rather than imported, as the worker reaches web code
+    // only through the `@remit/web` exports.
+    globalSetup: ["../web/tests/integration/auditSigningKey.ts"],
     // The variables `lib/config/env.ts` validates when the job modules load, pointed at the test
     // stack docker-compose.test.yml publishes, with the values that
     // apps/web/vitest.integration.config.ts gives them. Loading the modules opens no connection, so
@@ -24,7 +27,10 @@ export default defineConfig({
       S3_ENDPOINT: "http://localhost:9020",
       S3_ACCESS_KEY_ID: "remit-test",
       S3_SECRET_ACCESS_KEY: "remit-test-secret",
-      S3_BUCKET: "remit-test"
+      S3_BUCKET: "remit-test",
+      // Not one `lib/config/env.ts` validates: `features/auditChain/jobs.ts` reads the key when it
+      // loads, from the file the global setup above draws.
+      REMIT_AUDIT_SIGNING_KEY_FILE: ".tmp/integration-secrets/audit-signing.key"
     }
   }
 })

@@ -58,6 +58,8 @@ test("keeps the tables a reset must never touch", () => {
       "audit_logs",
       "audit_sealed_rows",
       "audit_seals",
+      "audit_signing_keys",
+      "evidence_checkpoints",
       "invitations",
       "members",
       "object_deletions",

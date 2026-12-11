@@ -204,8 +204,9 @@ trigger.
 `apps/web/features/auditChain/services/` holds the pure hashing, pinned by fixed vectors:
 `encoding.ts` encodes a row by version and serializes JSON under JCS; `chain.ts` derives row hashes,
 a seal's `rows_digest` and `chain_hash`, and the genesis hash from a 32-byte nonce; `checkpoint.ts`
-canonicalizes the checkpoint body, frames what a key signs, and builds and checks the hash-linked
-anchor-log lines. The sealer that writes the seals is `openspec/specs/audit-sealing/spec.md`.
+canonicalizes the checkpoint body, frames what a key signs, signs and verifies a checkpoint, decides
+when one is due, and builds and checks the hash-linked anchor-log lines. The sealer that writes the
+seals and the checkpoints is `openspec/specs/audit-sealing/spec.md`.
 
 ## Decisions
 

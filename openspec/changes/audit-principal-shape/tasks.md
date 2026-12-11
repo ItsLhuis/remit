@@ -210,7 +210,7 @@ passes `pnpm lint` and `pnpm typecheck`. Each task that changes behaviour adds i
   - Verify: `pnpm database:test:migrate`, `IT features/auditChain` and
     `pnpm exec vitest run apps/web/lib/jobs apps/worker`
 
-- [ ] 12. Signing key, checkpoints and the anchor log (A37)
+- [x] 12. Signing key, checkpoints and the anchor log (A37)
   - Do:
     - `lib/auditChain/signingKey.ts` reads the Ed25519 seed from `REMIT_AUDIT_SIGNING_KEY_FILE`, and
       an ESLint boundary limits its importers (design "Module layout").
