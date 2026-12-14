@@ -6,6 +6,11 @@ import {
   CURRENT_AUDIT_ROW_ENCODING_VERSION
 } from "./encoding"
 
+// The most rows one seal holds. A pass seals in batches of this size and stops early only once
+// nothing more is sealable, so a seal holding fewer rows ended a pass that caught up, which
+// verification relies on (`checkSealRows` in `verify.ts`).
+export const SEAL_BATCH_SIZE = 5_000
+
 // A promise the sealer records on each seal and keeps until a pass can cash it: every row with
 // `seq` at or below `seq` is committed or gone once the horizon reaches `xid`. `seq` is the
 // sequence's last value, read before the pass's snapshot, and `xid` the pass's own transaction id,

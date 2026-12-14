@@ -23,7 +23,14 @@ const ALLOWED_FILES = new Set([
   // per call cannot do in a test's time; rows in transactions it holds open on connections of their
   // own, which the writer's Drizzle executor cannot back; and rows the writer cannot produce:
   // metadata the encoding refuses, and values computed while the row is built.
-  "apps/web/features/auditChain/__tests__/sealer.integration.test.ts"
+  "apps/web/features/auditChain/__tests__/sealer.integration.test.ts",
+  // Inserts the 5,000 rows a checkpoint waits for in one statement, which the writer's one row per
+  // call cannot do in a test's time.
+  "apps/web/features/auditChain/__tests__/checkpoint.integration.test.ts",
+  // Tampers as a superuser: rows carrying another transaction's id, a backdated time or a chosen
+  // `seq`, around the trigger that stamps them, and metadata the encoding refuses, none of which
+  // the writer can produce.
+  "apps/web/features/auditChain/__tests__/verify.integration.test.ts"
 ])
 
 const SOURCE_FILE = /\.(?:[cm]?[jt]s|tsx|jsx)$/

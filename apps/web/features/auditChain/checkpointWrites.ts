@@ -1,3 +1,5 @@
+import { setTimeout as sleep } from "node:timers/promises"
+
 import { sql } from "drizzle-orm"
 
 import { logger } from "@/lib/logger"
@@ -23,6 +25,13 @@ import {
 // to it.
 export const ANCHOR_LOG_LOCK_ID = "6973348332483266872"
 
+// A sealing pass holds the sealer's lock for at most about four seconds (`PASS_BUDGET_MS` in
+// `systemWrites.ts`), so a forced checkpoint retries for longer than one pass before it reports
+// the chain busy, which only a restore holding the lock keeps it.
+const FORCED_LOCK_ATTEMPTS = 30
+
+const FORCED_LOCK_RETRY_MS = 500
+
 type HeadSeal = {
   seal_no: string
   epoch: number
@@ -46,6 +55,10 @@ export type AuditCheckpointResult =
 type AuditCheckpointOptions = {
   logPath?: string
 }
+
+// `due` on the sealer's schedule (`isCheckpointDue`); `forced` whenever a seal exists, as
+// verify, backup, restore and key rotation take one (proposal section 8).
+type CheckpointMode = "due" | "forced"
 
 type ReservedConnection = Awaited<ReturnType<typeof client.reserve>>
 
@@ -72,6 +85,23 @@ export async function takeDueAuditCheckpoint(
   signer: CheckpointSigner,
   options: AuditCheckpointOptions = {}
 ): Promise<AuditCheckpointResult> {
+  return takeAuditCheckpoint(signer, "due", options)
+}
+
+// A checkpoint of the chain's head whether or not one is due, anchored as `takeDueAuditCheckpoint`
+// anchors one. It returns `not_due` only when no seal exists yet.
+export async function takeForcedAuditCheckpoint(
+  signer: CheckpointSigner,
+  options: AuditCheckpointOptions = {}
+): Promise<AuditCheckpointResult> {
+  return takeAuditCheckpoint(signer, "forced", options)
+}
+
+async function takeAuditCheckpoint(
+  signer: CheckpointSigner,
+  mode: CheckpointMode,
+  options: AuditCheckpointOptions
+): Promise<AuditCheckpointResult> {
   const logPath = options.logPath ?? anchorLogPath(env.REMIT_DATA_DIR)
   const connection = await client.reserve()
 
@@ -79,7 +109,7 @@ export async function takeDueAuditCheckpoint(
     await connection`SELECT pg_advisory_lock(${ANCHOR_LOG_LOCK_ID}::bigint)`
 
     try {
-      const inserted = await insertDueCheckpointInTransaction(connection, signer)
+      const inserted = await insertDueCheckpointInTransaction(connection, signer, mode)
 
       if (inserted.status !== "taken") return inserted
 
@@ -116,14 +146,15 @@ async function releaseAnchorLock(connection: ReservedConnection): Promise<void> 
 // checkpoint number cannot collide with a newer one.
 async function insertDueCheckpointInTransaction(
   connection: ReservedConnection,
-  signer: CheckpointSigner
+  signer: CheckpointSigner,
+  mode: CheckpointMode
 ): Promise<InsertedCheckpoint> {
   await connection`BEGIN`
 
   let inserted: InsertedCheckpoint
 
   try {
-    inserted = await insertDueCheckpoint(onReservedConnection(connection), signer)
+    inserted = await insertDueCheckpoint(onReservedConnection(connection), signer, mode)
   } catch (error) {
     // A failed rollback means the connection is gone, and its session's end rolls the transaction
     // back; the insert's own error is the one worth reporting.
@@ -139,13 +170,10 @@ async function insertDueCheckpointInTransaction(
 
 async function insertDueCheckpoint(
   transaction: CheckpointTransaction,
-  signer: CheckpointSigner
+  signer: CheckpointSigner,
+  mode: CheckpointMode
 ): Promise<InsertedCheckpoint> {
-  const [lock] = await transaction.execute<{ acquired: boolean }>(sql`
-    SELECT pg_try_advisory_xact_lock(${AUDIT_SEALER_LOCK_ID}::bigint) AS acquired
-  `)
-
-  if (!lock?.acquired) return { status: "busy" }
+  if (!(await acquireSealerLock(transaction, mode))) return { status: "busy" }
 
   const [head] = await transaction.execute<HeadSeal>(sql`
     SELECT seal_no::text, epoch, last_seq::text, chain_hash
@@ -172,12 +200,16 @@ async function insertDueCheckpoint(
   const rowsSinceLast = sinceLast?.rows ?? "0"
   const createdAtMicros = await readClockMicros(transaction)
 
-  const isDue = isCheckpointDue({
-    lastCheckpoint: last ? { sealNo: last.seal_no, createdAtMicros: last.created_at_micros } : null,
-    headSealNo: head.seal_no,
-    rowsSinceLastCheckpoint: rowsSinceLast,
-    nowMicros: createdAtMicros
-  })
+  const isDue =
+    mode === "forced" ||
+    isCheckpointDue({
+      lastCheckpoint: last
+        ? { sealNo: last.seal_no, createdAtMicros: last.created_at_micros }
+        : null,
+      headSealNo: head.seal_no,
+      rowsSinceLastCheckpoint: rowsSinceLast,
+      nowMicros: createdAtMicros
+    })
 
   if (!isDue) return { status: "not_due" }
 
@@ -214,6 +246,26 @@ async function insertDueCheckpoint(
   `)
 
   return { status: "taken", checkpointNo, entry: signed.entry }
+}
+
+// Each try runs in the READ COMMITTED transaction, so the reads after it see the seals the pass
+// that held the lock committed.
+async function acquireSealerLock(
+  transaction: CheckpointTransaction,
+  mode: CheckpointMode
+): Promise<boolean> {
+  const attempts = mode === "forced" ? FORCED_LOCK_ATTEMPTS : 1
+
+  for (let attempt = 1; attempt <= attempts; attempt += 1) {
+    const [lock] = await transaction.execute<{ acquired: boolean }>(sql`
+      SELECT pg_try_advisory_xact_lock(${AUDIT_SEALER_LOCK_ID}::bigint) AS acquired
+    `)
+
+    if (lock?.acquired) return true
+    if (attempt < attempts) await sleep(FORCED_LOCK_RETRY_MS)
+  }
+
+  return false
 }
 
 // The instance is the chain's identity, the genesis hash of seal 0's nonce.

@@ -135,6 +135,26 @@ in `apps/web/lib/auditChain/signingKey.ts`.
   start without it. The web server never reads it, and `apps/web/lib/config/envSchema.ts` never
   declares it.
 
+## Audit verification
+
+`pnpm remit:audit verify [--since] [--anchor <archive|file>]... [--json]` checks the audit chain
+(`openspec/specs/audit-verification/spec.md`). The entry point is `apps/web/scripts/audit.ts`; the
+run is `apps/web/scripts/core/auditChain/runVerify.ts`.
+
+- It is the one command whose exit code is not `0` or `1` for success or failure: `0` verified, `1`
+  tampering found, `2` could not verify, including a command line it cannot read and an `--anchor`
+  it cannot open.
+- It reads `<REMIT_DATA_DIR>/audit/anchors.jsonl` and each `--anchor`. An archive needs the
+  `REMIT_ENCRYPTION_KEY` that wrote it and is read in full before it counts.
+- A verified run takes a checkpoint, which needs the key `REMIT_AUDIT_SIGNING_KEY_FILE` names. With
+  no readable key it still verifies and warns that it took no checkpoint.
+- `--json` prints `AuditVerifyReport` (`runVerify.ts`): `outcome`, `exitCode`, `findings` (each with
+  `code`, `severity`, `seq`, `sealNo`, `checkpointNo`, `anchor`, `line` and `count`, null when they
+  do not apply; integers that can pass a safe integer are decimal strings), `since`, `checked`,
+  `head` and `checkpoint`. The codes and their severities are `FINDING_SEVERITY` in
+  `apps/web/features/auditChain/services/verify.ts`.
+- Every run writes one `audit.verify.completed` entry as `host_cli` `remit:audit`.
+
 ## Seeded demo data
 
 `pnpm remit:seed-demo` produces the same records for the same seed, except for public document

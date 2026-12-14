@@ -96,6 +96,7 @@ COPY --from=builder --chown=nextjs:nodejs /app/apps/web/scripts/dist/rotate-encr
 COPY --from=builder --chown=nextjs:nodejs /app/apps/web/scripts/dist/seed-demo.js ./scripts/dist/seed-demo.js
 COPY --from=builder --chown=nextjs:nodejs /app/apps/web/scripts/dist/reset-data.js ./scripts/dist/reset-data.js
 COPY --from=builder --chown=nextjs:nodejs /app/apps/web/scripts/dist/generate-audit-signing-key.js ./scripts/dist/generate-audit-signing-key.js
+COPY --from=builder --chown=nextjs:nodejs /app/apps/web/scripts/dist/audit.js ./scripts/dist/audit.js
 
 COPY --chown=nextjs:nodejs docker-entrypoint.sh ./docker-entrypoint.sh
 RUN chmod +x ./docker-entrypoint.sh

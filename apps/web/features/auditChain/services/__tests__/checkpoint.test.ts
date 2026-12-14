@@ -13,7 +13,9 @@ import {
   encodeSigningInput,
   hashAnchorLine,
   isCheckpointDue,
+  parseCheckpointBody,
   signCheckpoint,
+  verifyAnchorStatementSignature,
   verifyCheckpointSignature
 } from "../checkpoint"
 
@@ -274,6 +276,34 @@ describe("signed checkpoint", () => {
     expect(verifyCheckpointSignature(misnamed, rawPublicKey.toString("base64"), signature)).toBe(
       false
     )
+  })
+})
+
+describe("fork and key_reset signatures", () => {
+  test("it should verify a statement under the key that signed it, and nothing else", () => {
+    const { signer, rawPublicKey } = makeSigner()
+    const statement = { restored_seal_no: "1" }
+    const publicKey = rawPublicKey.toString("base64")
+    const signature = signer.sign(encodeSigningInput("fork", statement)).toString("base64")
+
+    expect(verifyAnchorStatementSignature("fork", statement, publicKey, signature)).toBe(true)
+    expect(verifyAnchorStatementSignature("key_reset", statement, publicKey, signature)).toBe(false)
+    expect(
+      verifyAnchorStatementSignature(
+        "fork",
+        statement,
+        Buffer.alloc(31).toString("base64"),
+        signature
+      )
+    ).toBe(false)
+    expect(verifyAnchorStatementSignature("fork", { ratio: 0.5 }, publicKey, signature)).toBe(false)
+  })
+})
+
+describe("stored checkpoint bodies", () => {
+  test("it should read back a body in the format and refuse one outside it", () => {
+    expect(parseCheckpointBody(body)).toEqual(body)
+    expect(parseCheckpointBody({ ...body, format: "remit-checkpoint-v2" })).toBeNull()
   })
 })
 

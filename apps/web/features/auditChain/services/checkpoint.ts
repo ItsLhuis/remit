@@ -176,12 +176,36 @@ export function verifyCheckpointSignature(
   if (rawPublicKey.length !== ED25519_PUBLIC_KEY_BYTES) return false
   if (computeKeyId(rawPublicKey) !== body.key_id) return false
 
-  const key = createPublicKey({
-    key: { kty: "OKP", crv: "Ed25519", x: rawPublicKey.toString("base64url") },
-    format: "jwk"
-  })
+  return verifyEd25519(encodeSigningInput("checkpoint", body), rawPublicKey, signature)
+}
 
-  return verify(null, encodeSigningInput("checkpoint", body), key, Buffer.from(signature, "base64"))
+// Whether a `fork` or `key_reset` line's signature holds under the public key the line carries.
+// Holding proves only who signed it: whether that key may sign one is the verifier's decision
+// (`services/verifyAnchors.ts`), never the line's own.
+export function verifyAnchorStatementSignature(
+  kind: Exclude<AnchorLineKind, "checkpoint">,
+  body: Readonly<Record<string, unknown>>,
+  publicKey: string,
+  signature: string
+): boolean {
+  const rawPublicKey = Buffer.from(publicKey, "base64")
+
+  if (rawPublicKey.length !== ED25519_PUBLIC_KEY_BYTES) return false
+
+  try {
+    return verifyEd25519(encodeSigningInput(kind, body), rawPublicKey, signature)
+  } catch {
+    // A body JCS cannot serialize, such as one holding a fraction, was never signed by Remit.
+    return false
+  }
+}
+
+// A stored checkpoint read back as the body its signature covers, or null when the stored values
+// fall outside the format, which no writer produces.
+export function parseCheckpointBody(value: unknown): CheckpointBody | null {
+  const parsed = checkpointBodySchema.safeParse(value)
+
+  return parsed.success ? parsed.data : null
 }
 
 export function canonicalizeCheckpointBody(body: CheckpointBody): string {
@@ -234,6 +258,15 @@ export function checkAnchorLog(lineTexts: readonly string[]): AnchorLogCheck {
   }
 
   return { intact: true, lines }
+}
+
+function verifyEd25519(message: Buffer, rawPublicKey: Buffer, signature: string): boolean {
+  const key = createPublicKey({
+    key: { kty: "OKP", crv: "Ed25519", x: rawPublicKey.toString("base64url") },
+    format: "jwk"
+  })
+
+  return verify(null, message, key, Buffer.from(signature, "base64"))
 }
 
 function parseAnchorLine(text: string): AnchorLine | null {

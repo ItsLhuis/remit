@@ -233,7 +233,7 @@ passes `pnpm lint` and `pnpm typecheck`. Each task that changes behaviour adds i
     `pnpm exec vitest run apps/web/lib/auditChain apps/web/lib/config apps/web/features/auditChain`
     and `IT features/auditChain`
 
-- [ ] 13. `remit:audit verify`
+- [x] 13. `remit:audit verify`
   - Do:
     - `features/auditChain/services/verify.ts` (pure) and `queries.ts`.
     - `apps/web/scripts/audit.ts` with `verify [--since] [--anchor <archive|file>] [--json]`: exit 0

@@ -1,4 +1,4 @@
-import { mkdir, open, stat } from "node:fs/promises"
+import { mkdir, open, readFile, stat } from "node:fs/promises"
 import path from "node:path"
 
 const TAIL_CHUNK_BYTES = 4_096
@@ -55,6 +55,18 @@ export async function appendAnchorLine(
   if (isNewLog) await syncDirectory(directory)
 
   return line
+}
+
+// The whole log as written, or null when there is none. Verification reads it, never this module's
+// appends, so a torn last line is reported there rather than refused here.
+export async function readAnchorLogText(logPath: string): Promise<string | null> {
+  try {
+    return await readFile(logPath, "utf8")
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") return null
+
+    throw error
+  }
 }
 
 async function readLastLine(

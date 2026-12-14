@@ -9,6 +9,7 @@ import { logger } from "@/lib/logger"
 import { database } from "@/database"
 import { auditSealedRows, auditSeals } from "@/database/schema"
 
+import { AUDIT_ROW_COLUMNS, type AuditRowRecord, toAuditRowInput } from "./auditRowColumns"
 import {
   AUDIT_SEALER_LOCK_ID,
   readClockMicros,
@@ -17,16 +18,14 @@ import {
 } from "./chainTransaction"
 import {
   advanceWatermark,
-  type AuditRowInput,
   chooseWatermarkBound,
   computeChainHash,
   computeGenesisHash,
   hashSealBatch,
   isHorizonBehindSeal,
+  SEAL_BATCH_SIZE,
   type WatermarkCandidate
 } from "./services"
-
-const BATCH_SIZE = 5_000
 
 // A busy pass leaves the status to the pass that holds the chain, so it records nothing.
 const BUSY_PASS: FinishedPass = { result: { status: "busy" }, sealerStatus: null }
@@ -43,27 +42,6 @@ type LastSeal = {
   watermark: string
   watermark_candidate_seq: string
   watermark_candidate_xid: string
-}
-
-type SealableRow = {
-  seq: string
-  tx_id: string
-  created_at_micros: string
-  event: string
-  actor_type: string
-  actor_id: string | null
-  on_behalf_of_type: string | null
-  on_behalf_of_id: string | null
-  session_id: string | null
-  auth_method: string | null
-  actor_roles: string[] | null
-  entity_id: string | null
-  correlation_id: string | null
-  target_entity_type: string | null
-  target_entity_id: string | null
-  metadata_json: string | null
-  ip_address: string | null
-  user_agent: string | null
 }
 
 type SealChain = {
@@ -121,7 +99,8 @@ export async function runAuditSealingPass(
   // Outside the pass's transaction and before it, so the snapshot is taken after this read.
   const sequenceBound = await readSequenceBound()
   const pass = await database.transaction(
-    (transaction) => sealInTransaction(transaction, sequenceBound, options.batchSize ?? BATCH_SIZE),
+    (transaction) =>
+      sealInTransaction(transaction, sequenceBound, options.batchSize ?? SEAL_BATCH_SIZE),
     { isolationLevel: "repeatable read" }
   )
 
@@ -402,8 +381,8 @@ async function selectSealableRows(
   transaction: SealTransaction,
   cursor: string,
   context: PassContext
-): Promise<SealableRow[]> {
-  return [...(await transaction.execute<SealableRow>(sealableRowsQuery(cursor, context)))]
+): Promise<AuditRowRecord[]> {
+  return [...(await transaction.execute<AuditRowRecord>(sealableRowsQuery(cursor, context)))]
 }
 
 // Exported so `__tests__/sealer.integration.test.ts` can EXPLAIN the exact statement a pass runs.
@@ -412,13 +391,7 @@ export function sealableRowsQuery(
   context: Pick<PassContext, "horizon" | "batchSize">
 ) {
   return sql`
-    SELECT a.seq::text AS seq, a.tx_id::text AS tx_id,
-      (extract(epoch FROM a.created_at) * 1000000)::bigint::text AS created_at_micros,
-      a.event, a.actor_type::text AS actor_type, a.actor_id,
-      a.on_behalf_of_type::text AS on_behalf_of_type, a.on_behalf_of_id, a.session_id,
-      a.auth_method, a.actor_roles, a.entity_id::text AS entity_id, a.correlation_id,
-      a.target_entity_type, a.target_entity_id, a.metadata::text AS metadata_json, a.ip_address,
-      a.user_agent
+    SELECT ${AUDIT_ROW_COLUMNS}
     FROM audit_logs a
     WHERE a.seq > ${cursor}::bigint
       AND a.tx_id < ${context.horizon}::xid8
@@ -444,27 +417,4 @@ async function selectSmallestUnsealedSeq(
   `)
 
   return row?.seq ?? null
-}
-
-function toAuditRowInput(row: SealableRow): AuditRowInput {
-  return {
-    seq: row.seq,
-    txId: row.tx_id,
-    createdAtMicros: row.created_at_micros,
-    event: row.event,
-    actorType: row.actor_type,
-    actorId: row.actor_id,
-    onBehalfOfType: row.on_behalf_of_type,
-    onBehalfOfId: row.on_behalf_of_id,
-    sessionId: row.session_id,
-    authMethod: row.auth_method,
-    actorRoles: row.actor_roles,
-    entityId: row.entity_id,
-    correlationId: row.correlation_id,
-    targetEntityType: row.target_entity_type,
-    targetEntityId: row.target_entity_id,
-    metadataJson: row.metadata_json,
-    ipAddress: row.ip_address,
-    userAgent: row.user_agent
-  }
 }

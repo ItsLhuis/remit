@@ -44,6 +44,7 @@
     "database:migrate": "drizzle-kit migrate",
     "database:studio": "drizzle-kit studio",
     "database:test:migrate": "drizzle-kit migrate --config drizzle.test.config.ts",
+    "remit:audit": "node ./scripts/dist/audit.js",
     "remit:backup": "node ./scripts/dist/backup.js",
     "remit:generate-audit-signing-key": "node ./scripts/dist/generate-audit-signing-key.js",
     "remit:reset-data": "node ./scripts/dist/reset-data.js",

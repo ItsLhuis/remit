@@ -11,6 +11,7 @@ const BARE_NEXT_SUBPATH = /(from\s*|import\s*\(\s*)(["'])(next\/[a-z-]+(?:\/[a-z
 
 export default defineConfig({
   entry: {
+    audit: "scripts/audit.ts",
     backup: "scripts/backup.ts",
     "generate-audit-signing-key": "scripts/generate-audit-signing-key.ts",
     migrate: "scripts/migrate.ts",

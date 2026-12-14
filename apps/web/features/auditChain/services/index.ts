@@ -6,6 +6,7 @@ export {
   type CheckpointSigner,
   computeKeyId,
   isCheckpointDue,
+  parseCheckpointBody,
   signCheckpoint
 } from "./checkpoint"
 
@@ -16,5 +17,36 @@ export {
   chooseWatermarkBound,
   hashSealBatch,
   isHorizonBehindSeal,
+  SEAL_BATCH_SIZE,
   type WatermarkCandidate
 } from "./seal"
+
+export {
+  buildCompletenessBounds,
+  checkOrphanedRecords,
+  checkSealLinks,
+  checkSealRows,
+  checkUnsealedRows,
+  computeInstance,
+  createFinding,
+  decideVerifyOutcome,
+  findUnencodableRows,
+  groupSealsForReading,
+  indexSealHeads,
+  type SealedRowEvidence,
+  type SealEvidence,
+  type UnsealedEvidence,
+  type VerificationStart,
+  type VerifyFinding,
+  type VerifyFindingCode,
+  type VerifyFindingSeverity,
+  type VerifyOutcome,
+  verifyExitCode
+} from "./verify"
+
+export {
+  type AnchorSource,
+  checkCheckpoints,
+  type StoredCheckpoint,
+  type StoredSigningKey
+} from "./verifyAnchors"
