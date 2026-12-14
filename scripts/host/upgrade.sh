@@ -18,7 +18,8 @@ Usage: bash scripts/host/upgrade.sh [--dry-run] [--yes] [--skip-backup] [--help]
 Runs the host-side Remit upgrade flow:
   1. docker compose exec -T app pnpm remit:backup --yes
   2. docker compose pull
-  3. ./scripts/host/_create-audit-signing-key.sh, when the worker's key file is missing
+  3. ./scripts/host/_create-audit-signing-key.sh: create the worker's key file when it is missing,
+     or give an existing one back to the worker's user
   4. docker compose up -d
   5. ./scripts/host/_wait-for-health.sh
 
@@ -214,8 +215,9 @@ instance_changed=1
 run_or_abort "docker compose pull" docker compose pull
 
 # A release whose worker signs the audit log mounts its key as a Compose secret, so an instance
-# upgrading onto it needs the file before `up -d` recreates the worker. An existing key is kept.
-echo "[upgrade] step 3/5: create the audit signing key when it is missing."
+# upgrading onto it needs the file before `up -d` recreates the worker. An existing key keeps its
+# content and is given back the worker user's owner and mode.
+echo "[upgrade] step 3/5: create the audit signing key, or give an existing one back to the worker."
 
 if [ "$dry_run" = "1" ]; then
   bash ./scripts/host/_create-audit-signing-key.sh --dry-run

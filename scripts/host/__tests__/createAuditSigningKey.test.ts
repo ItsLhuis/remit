@@ -204,6 +204,21 @@ describe("_create-audit-signing-key.sh", () => {
     expect(readOwnerCommands(checkout)).toEqual([])
   })
 
+  // Compose writes `&` as a `\u0026` escape in its JSON, which the helper does not decode, so
+  // it must refuse the path rather than create the key somewhere Compose does not mount.
+  test("refuses a key path whose JSON form it cannot decode, and writes nothing", () => {
+    const checkout = makeCheckout()
+
+    writeFileSync(join(checkout.directory, ".env"), "REMIT_AUDIT_SIGNING_KEY_PATH=./keys/a&b.key\n")
+
+    const result = runScript(checkout)
+
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain("Could not read the path")
+    expect(existsSync(join(checkout.directory, "keys"))).toBe(false)
+    expect(readOwnerCommands(checkout)).toEqual([])
+  })
+
   test("refuses to guess the key path when Compose cannot read the configuration", () => {
     const checkout = makeCheckout()
 

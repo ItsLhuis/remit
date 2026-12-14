@@ -31,7 +31,8 @@ Takes a host with Docker on it to a running Remit instance:
   2. Ask for the public URL and whether Caddy should provide HTTPS
   3. Generate every secret and write .env (mode 0600)
   4. docker compose pull
-  5. ./scripts/host/_create-audit-signing-key.sh, when the worker's key file is missing
+  5. ./scripts/host/_create-audit-signing-key.sh: create the worker's key file when it is missing,
+     or give an existing one back to the worker's user
   6. docker compose up -d --no-build
   7. ./scripts/host/_wait-for-health.sh
 
