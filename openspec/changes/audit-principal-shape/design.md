@@ -112,6 +112,14 @@ still open. It moves as follows.
 - A pass that seals nothing writes no seal, so the watermark it could have stored waits for the next
   seal. The range it reads in the meantime holds only rows already sealed.
 
+Completeness as verify checks it: proposal section 6's invariant, no row with `tx_id < h_k` in a
+seal after `k`, would flag a correct sealer, because one pass writes several seals under one
+horizon, and a pass stopped by its time budget or by a row it cannot encode leaves such rows to the
+next pass. Verify checks two narrower bounds instead: per seal, a later seal holds no row below its
+horizon at or below its last `seq`; per pass, no later seal holds a row below the horizon of a pass
+that caught up. The pass records that on its last seal (`audit_seals.caught_up`, outside
+`chain_hash`), reading one row past each batch to know.
+
 Checkpoints follow Q3: 15 minutes or 5,000 sealed rows since the last checkpoint. Taking one inserts
 an `evidence_checkpoints` row and appends an anchor line.
 

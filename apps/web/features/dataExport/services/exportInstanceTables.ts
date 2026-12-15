@@ -156,7 +156,8 @@ export const EXPORT_INSTANCE_TABLES: readonly ExportTableManifest[] = [
     // Beside the log they seal, as a record of which entries were sealed, when and under which
     // chain hash. Not enough to recompute a row hash or a chain hash: the export carries the
     // entries' `createdAt` and the seals' `sealedAt` to the millisecond, and both hashes cover
-    // microseconds. The watermark columns are the sealer's bookkeeping and no hash covers them.
+    // microseconds. The watermark columns and `caughtUp` are the sealer's bookkeeping and no hash
+    // covers them.
     table: "audit_seals",
     file: "data/audit-seals.json",
     scopes: INSTANCE_ONLY,
@@ -175,7 +176,8 @@ export const EXPORT_INSTANCE_TABLES: readonly ExportTableManifest[] = [
     excludedColumns: [
       { column: "watermark", reason: "internal" },
       { column: "watermarkCandidateSeq", reason: "internal" },
-      { column: "watermarkCandidateXid", reason: "internal" }
+      { column: "watermarkCandidateXid", reason: "internal" },
+      { column: "caughtUp", reason: "internal" }
     ]
   },
   {

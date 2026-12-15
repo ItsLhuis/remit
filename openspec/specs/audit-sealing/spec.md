@@ -18,15 +18,17 @@ The system SHALL run a sealing pass every five seconds that seals, in `seq` orde
 committed by every transaction below the pass's horizon, the snapshot's oldest running transaction
 id, in seals of at most 5,000 entries. Each seal SHALL record its number, epoch, horizon, first and
 last `seq`, entry count, the digest of its entries' hashes, its time and the chain hash over the
-previous seal's; the first seal SHALL record the random nonce whose hash starts the chain. An entry
-whose transaction is still open, or that is younger than one still open, SHALL be sealed by a later
-seal, even below the `seq` of entries already sealed.
+previous seal's; the first seal SHALL record the random nonce whose hash starts the chain. A pass's
+last seal SHALL record whether the pass caught up, sealing every entry below its horizon, which a
+pass stopped by its time budget or by an entry it cannot encode did not. An entry whose transaction
+is still open, or that is younger than one still open, SHALL be sealed by a later seal, even below
+the `seq` of entries already sealed.
 
 #### Scenario: Entries are committed in order
 
 - WHEN twelve entries are committed and a pass runs with batches of five
-- THEN three seals hold `seq` 1 to 5, 6 to 10 and 11 to 12, and every row hash, digest and chain
-  hash recomputes from the stored rows
+- THEN three seals hold `seq` 1 to 5, 6 to 10 and 11 to 12, only the last records that the pass
+  caught up, and every row hash, digest and chain hash recomputes from the stored rows
 
 #### Scenario: A younger transaction holds a lower seq open
 
@@ -216,16 +218,14 @@ snapshot, a newer seal has committed. It then selects batches above the watermar
 (`hashSealBatch` in `apps/web/features/auditChain/services/seal.ts`, over `chain.ts` and
 `encoding.ts`), and inserts the sealed-row records and the seal, for at most four seconds. The
 watermark moves with `chooseWatermarkBound` and `advanceWatermark`. It counts what it left unsealed
-inside the transaction and, once the transaction has committed, records it with
-`recordAuditSealerStatus` (`apps/web/lib/audit/sealerStatus.ts`), which
-`apps/web/lib/metrics/collectMetrics.ts` reads. A busy pass records nothing. The lag grows at scrape
-time only from an entry the last pass left unsealed, so a worker that stops after a pass that left
-none reports a lag of 0; `remit_scheduled_job_last_success_timestamp_seconds` for `audit.seal.sweep`
-shows it stopped (`docs/operations/METRICS.md`, "What to alert on").
-
-`apps/web/database/schema/auditSeals.ts` declares the two tables. `0020_guard_audit_seals.sql` holds
-their guards, and `0021_hold_audit_log_transaction_id.sql` the statement trigger the watermark
-relies on.
+inside the transaction and, once it has committed, records it with `recordAuditSealerStatus`
+(`apps/web/lib/audit/sealerStatus.ts`), which `apps/web/lib/metrics/collectMetrics.ts` reads. A busy
+pass records nothing. The lag grows at scrape time only from an entry the last pass left unsealed,
+so a worker that stops after a pass that left none reports a lag of 0;
+`remit_scheduled_job_last_success_timestamp_seconds` for `audit.seal.sweep` shows it stopped
+(`docs/operations/METRICS.md`, "What to alert on"). `auditSeals.ts` in `apps/web/database/schema/`
+declares the two tables, `0020_guard_audit_seals.sql` their guards and
+`0021_hold_audit_log_transaction_id.sql` the statement trigger the watermark relies on.
 
 After the pass, the handler calls `takeDueAuditCheckpoint`
 (`apps/web/features/auditChain/checkpointWrites.ts`) with the key `jobs.ts` loaded through

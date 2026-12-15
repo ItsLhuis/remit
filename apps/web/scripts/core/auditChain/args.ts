@@ -10,7 +10,7 @@ export type AuditVerifyOptions = {
 
 export type AuditArgsResult = { data: AuditVerifyOptions } | { help: true } | { error: string }
 
-// `verify` is the only operation today; `adopt` and `rotate-key` join it under `remit:audit`.
+// `verify` is the only operation `remit:audit` runs.
 export function parseAuditArgs(args: string[]): AuditArgsResult {
   let parsed: {
     values: { since: boolean; anchor?: string[]; json: boolean; help: boolean }

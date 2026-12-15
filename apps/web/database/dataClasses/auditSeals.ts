@@ -22,7 +22,8 @@ export const auditSealsDataClasses = {
       sealedAt: { sensitivity: "normal", freeText: false },
       watermark: { sensitivity: "normal", freeText: false },
       watermarkCandidateSeq: { sensitivity: "normal", freeText: false },
-      watermarkCandidateXid: { sensitivity: "normal", freeText: false }
+      watermarkCandidateXid: { sensitivity: "normal", freeText: false },
+      caughtUp: { sensitivity: "normal", freeText: false }
     }
   } satisfies TableDeclaration<ColumnKey<typeof auditSeals>>,
   audit_sealed_rows: {

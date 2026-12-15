@@ -1,4 +1,5 @@
 import { type AuditInsertExecutor } from "@/lib/audit/drizzleInsert"
+import { type AuditEventMap } from "@/lib/audit/events"
 
 import {
   type AuditChainVerification,
@@ -14,7 +15,7 @@ import {
 
 import { writeOperationalAudit } from "../audit/operationalAudit"
 
-import { loadAnchorSources } from "./anchorSources"
+import { AnchorSourceError, loadAnchorSources } from "./anchorSources"
 import { type AuditVerifyOptions } from "./args"
 
 type Schema = typeof import("@/database/schema")
@@ -40,6 +41,8 @@ export type RunAuditVerifyInput = {
   loadSigner: () => Promise<CheckpointSigner>
 }
 
+type VerifyEntry = AuditEventMap["audit.verify.completed"]
+
 const VERIFY_ACTOR = { type: "host_cli", command: "remit:audit" } as const
 
 // Verifies the chain, then takes a checkpoint only when nothing contradicts it or was left
@@ -48,37 +51,38 @@ const VERIFY_ACTOR = { type: "host_cli", command: "remit:audit" } as const
 // that it took no checkpoint, so a copy checked away from the worker can still pass. Every run is
 // audited as `host_cli`, after the checkpoint, so the entry names it.
 export async function runAuditVerify(input: RunAuditVerifyInput): Promise<AuditVerifyReport> {
-  const verification = await verifyAuditChain({
-    since: input.options.since,
-    loadAnchors: () =>
-      loadAnchorSources({
-        logPath: input.anchorLogPath,
-        anchorPaths: input.options.anchors,
-        encryptionKey: input.encryptionKey,
-        currentAppVersion: input.currentAppVersion
-      })
-  })
+  let verification: AuditChainVerification
+
+  try {
+    verification = await verifyAnchoredChain(input)
+  } catch (error) {
+    // A run that fails while reading is audited too, as far as the database still takes a write:
+    // a failed entry write must not replace the error that stopped the run, so it is dropped.
+    await writeVerifyEntry(input, {
+      outcome: "failed",
+      since: input.options.since,
+      sealsChecked: 0,
+      rowsChecked: 0,
+      findingCodes: [],
+      checkpointNo: null
+    }).catch(() => undefined)
+
+    throw error
+  }
+
   const checkpoint =
     verification.outcome === "verified"
       ? await takeVerifiedCheckpoint(input)
       : ({ taken: false, reason: "not_verified" } as const)
   const findings = [...verification.findings, ...checkpointFindings(checkpoint)]
 
-  await writeOperationalAudit({
-    database: input.database,
-    schema: input.schema,
-    event: "audit.verify.completed",
-    entry: {
-      actor: VERIFY_ACTOR,
-      metadata: {
-        outcome: verification.outcome,
-        since: verification.since !== null,
-        sealsChecked: verification.checked.seals,
-        rowsChecked: verification.checked.rows,
-        findingCodes: [...new Set(findings.map((finding) => finding.code))],
-        checkpointNo: checkpoint.taken ? checkpoint.checkpointNo : null
-      }
-    }
+  await writeVerifyEntry(input, {
+    outcome: verification.outcome,
+    since: verification.since !== null,
+    sealsChecked: verification.checked.seals,
+    rowsChecked: verification.checked.rows,
+    findingCodes: [...new Set(findings.map((finding) => finding.code))],
+    checkpointNo: checkpoint.taken ? checkpoint.checkpointNo : null
   })
 
   return {
@@ -87,6 +91,42 @@ export async function runAuditVerify(input: RunAuditVerifyInput): Promise<AuditV
     exitCode: verifyExitCode(verification.outcome),
     checkpoint
   }
+}
+
+// An `--anchor` that cannot be read stops the run before the chain is read: what the operator
+// asked to compare against cannot be compared, so the run reports it as unverifiable, by path.
+async function verifyAnchoredChain(input: RunAuditVerifyInput): Promise<AuditChainVerification> {
+  try {
+    return await verifyAuditChain({
+      since: input.options.since,
+      loadAnchors: () =>
+        loadAnchorSources({
+          logPath: input.anchorLogPath,
+          anchorPaths: input.options.anchors,
+          encryptionKey: input.encryptionKey,
+          currentAppVersion: input.currentAppVersion
+        })
+    })
+  } catch (error) {
+    if (!(error instanceof AnchorSourceError)) throw error
+
+    return {
+      outcome: "unverifiable",
+      findings: [createFinding("anchor_unreadable", { anchor: error.source })],
+      since: null,
+      checked: { seals: 0, rows: 0, checkpoints: 0, anchorLines: 0 },
+      head: null
+    }
+  }
+}
+
+async function writeVerifyEntry(input: RunAuditVerifyInput, metadata: VerifyEntry): Promise<void> {
+  await writeOperationalAudit({
+    database: input.database,
+    schema: input.schema,
+    event: "audit.verify.completed",
+    entry: { actor: VERIFY_ACTOR, metadata }
+  })
 }
 
 async function takeVerifiedCheckpoint(input: RunAuditVerifyInput): Promise<AuditVerifyCheckpoint> {

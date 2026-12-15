@@ -57,6 +57,7 @@ type PassContext = {
   bound: string
   candidate: WatermarkCandidate
   batchSize: number
+  budgetMs: number
 }
 
 type StallReason = "horizon_behind_seal" | "unencodable_row"
@@ -75,6 +76,7 @@ export type AuditSealingPassResult =
 
 type AuditSealingPassOptions = {
   batchSize?: number
+  budgetMs?: number
 }
 
 type FinishedPass = {
@@ -100,7 +102,10 @@ export async function runAuditSealingPass(
   const sequenceBound = await readSequenceBound()
   const pass = await database.transaction(
     (transaction) =>
-      sealInTransaction(transaction, sequenceBound, options.batchSize ?? SEAL_BATCH_SIZE),
+      sealInTransaction(transaction, sequenceBound, {
+        batchSize: options.batchSize ?? SEAL_BATCH_SIZE,
+        budgetMs: options.budgetMs ?? PASS_BUDGET_MS
+      }),
     { isolationLevel: "repeatable read" }
   )
 
@@ -114,7 +119,7 @@ export async function runAuditSealingPass(
 async function sealInTransaction(
   transaction: SealTransaction,
   sequenceBound: string,
-  batchSize: number
+  limits: Pick<PassContext, "batchSize" | "budgetMs">
 ): Promise<FinishedPass> {
   // One statement, so the snapshot it takes comes before the transaction id it assigns, and in an
   // idle database the two are equal: the pass's own candidate is then cashed at once.
@@ -174,7 +179,7 @@ async function sealInTransaction(
         : [candidate]
     }),
     candidate,
-    batchSize
+    ...limits
   }
   const chain: SealChain = lastSeal
     ? {
@@ -200,16 +205,22 @@ async function sealBatches(
   let seals = 0
   let rows = 0
 
-  while (Date.now() - startedAt < PASS_BUDGET_MS) {
-    const batch = await selectSealableRows(transaction, cursor, context)
+  // At least one batch per pass, so a pass always makes progress whatever its budget.
+  do {
+    const selected = await selectSealableRows(transaction, cursor, context)
+    const batch = selected.slice(0, context.batchSize)
     const lastRow = batch.at(-1)
 
     if (!lastRow) break
 
     const hashed = hashSealBatch(batch.map(toAuditRowInput))
+    // Caught up only when nothing below the horizon is left: a pass that stops on its budget or on
+    // a refused row has not, and verification bounds later seals by this flag
+    // (`services/verify.ts`, `buildCompletenessBounds`).
+    const caughtUp = selected.length <= context.batchSize && hashed.unencodable === null
 
     if (hashed.rows.length > 0) {
-      await insertSeal(transaction, context, chain, hashed)
+      await insertSeal(transaction, context, chain, { ...hashed, caughtUp })
 
       seals += 1
       rows += hashed.rows.length
@@ -234,10 +245,10 @@ async function sealBatches(
       })
     }
 
-    if (batch.length < context.batchSize) break
+    if (caughtUp) break
 
     cursor = lastRow.seq
-  }
+  } while (Date.now() - startedAt < context.budgetMs)
 
   return finishPass(transaction, { stalled: null, watermark: chain.watermark, seals, rows })
 }
@@ -260,7 +271,7 @@ async function insertSeal(
   transaction: SealTransaction,
   context: PassContext,
   chain: SealChain,
-  hashed: ReturnType<typeof hashSealBatch>
+  hashed: ReturnType<typeof hashSealBatch> & { caughtUp: boolean }
 ): Promise<void> {
   const firstSeq = hashed.rows[0]?.seq ?? null
   const lastSeq = hashed.rows.at(-1)?.seq ?? null
@@ -305,7 +316,8 @@ async function insertSeal(
     sealedAt: timestampFromMicros(sealedAtMicros),
     watermark: Number(chain.watermark),
     watermarkCandidateSeq: Number(context.candidate.seq),
-    watermarkCandidateXid: context.candidate.xid
+    watermarkCandidateXid: context.candidate.xid,
+    caughtUp: hashed.caughtUp
   })
 
   chain.sealNo += 1n
@@ -377,6 +389,7 @@ async function readCommittedLastSealNo(): Promise<string | null> {
 
 // An index range on `seq` above the cursor, never a scan of the whole table (A45). Rows with
 // `tx_id` at or above the horizon are left for a later pass: their transactions may still be open.
+// It reads one row more than a batch, which tells the pass whether the batch is its last.
 async function selectSealableRows(
   transaction: SealTransaction,
   cursor: string,
@@ -397,7 +410,7 @@ export function sealableRowsQuery(
       AND a.tx_id < ${context.horizon}::xid8
       AND NOT EXISTS (SELECT 1 FROM audit_sealed_rows s WHERE s.seq = a.seq)
     ORDER BY a.seq
-    LIMIT ${context.batchSize}
+    LIMIT ${context.batchSize + 1}
   `
 }
 

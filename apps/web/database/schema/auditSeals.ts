@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm"
 import {
   bigint,
+  boolean,
   check,
   index,
   integer,
@@ -20,7 +21,10 @@ import { transactionId } from "./transactionId"
 // lower-case hex, the form an instance export carries.
 //
 // `watermark` and the two `watermark_candidate_*` columns are the sealer's bookkeeping, not
-// evidence, and `chain_hash` does not cover them (`audit-trail` spec, D4; `chain.ts`).
+// evidence, and `chain_hash` does not cover them (`audit-trail` spec, D4; `chain.ts`). Nor does it
+// cover `caught_up`, which marks the last seal of a pass that sealed every row below its horizon:
+// verification reads it only to bound which rows a later seal may hold. The sealer sets it on
+// every seal; the default is the reading that claims nothing.
 export const auditSeals = pgTable(
   "audit_seals",
   {
@@ -36,7 +40,8 @@ export const auditSeals = pgTable(
     sealedAt: timestamp("sealed_at", { withTimezone: true, mode: "date" }).notNull(),
     watermark: bigint("watermark", { mode: "number" }).notNull(),
     watermarkCandidateSeq: bigint("watermark_candidate_seq", { mode: "number" }).notNull(),
-    watermarkCandidateXid: transactionId("watermark_candidate_xid").notNull()
+    watermarkCandidateXid: transactionId("watermark_candidate_xid").notNull(),
+    caughtUp: boolean("caught_up").notNull().default(false)
   },
   (table) => [
     check("chk_audit_seals_seal_no", sql`${table.sealNo} >= 0`),

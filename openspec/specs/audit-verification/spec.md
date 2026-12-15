@@ -73,6 +73,12 @@ holds and report as tampering every one at or below the sealer's watermark.
   sealer seals it
 - THEN the run reports `row_late` with its `seq`
 
+#### Scenario: A pass stopped on an entry it could not encode
+
+- WHEN a pass seals up to an entry the encoding refuses, the entry is fixed, and a later pass seals
+  it and the entries after it
+- THEN the run reports no `row_late`, though their transactions ended below the first pass's horizon
+
 #### Scenario: An entry slipped in below the watermark
 
 - WHEN a superuser inserts an entry with a `seq` below the watermark that no entry took
@@ -143,12 +149,18 @@ Enforced by: `apps/web/features/auditChain/services/__tests__/verifyAnchors.test
 The system SHALL report a line whose hash link breaks as tampering and still use the lines before
 it, and SHALL leave the run unable to verify when an anchor ends in an incomplete line, when the
 database holds checkpoints and an anchor holds no line, and when `--anchor` names an archive that
-carries no checkpoint. An `--anchor` that cannot be read SHALL stop the run with exit `2`.
+carries no checkpoint. An `--anchor` that cannot be read SHALL stop the run before the chain is
+read, with an `anchor_unreadable` finding that names its path and exit `2`.
 
 #### Scenario: An archive of format 2
 
 - WHEN the operator passes a `.remitbak` archive with `--anchor`
 - THEN its whole payload is authenticated and the run reports `anchor_unanchored`
+
+#### Scenario: An anchor file that does not exist
+
+- WHEN the operator passes a path with nothing at it
+- THEN the run reports `anchor_unreadable` with that path, exits `2` and is audited once
 
 <!-- prettier-ignore -->
 Enforced by: `apps/web/scripts/core/auditChain/__tests__/auditVerify.integration.test.ts` `apps/web/features/auditChain/services/__tests__/verifyAnchors.test.ts`
@@ -173,7 +185,9 @@ After a verified run the system SHALL take a signed checkpoint of the chain's he
 sealing pass to finish, and anchor it; it SHALL take none after a run that found tampering or could
 not verify. A run with no readable signing key SHALL verify all the same and warn that it took no
 checkpoint. Every run SHALL write one `audit.verify.completed` entry as the `host_cli` actor
-`remit:audit`, with its outcome, what it checked, the codes it found and the checkpoint it took.
+`remit:audit`, with its outcome, what it checked, the codes it found and the checkpoint it took. A
+run an error stops SHALL still fail with that error, and SHALL write the entry with the outcome
+`failed` as far as the database still takes it.
 
 #### Scenario: A verified run
 
@@ -184,6 +198,11 @@ checkpoint. Every run SHALL write one `audit.verify.completed` entry as the `hos
 
 - WHEN a run finds tampering
 - THEN no checkpoint is stored and the entry records `tampering` and the codes found
+
+#### Scenario: A run stopped by an error
+
+- WHEN reading the instance's anchor log fails
+- THEN the run fails with that error and the entry records `failed`
 
 <!-- prettier-ignore -->
 Enforced by: `apps/web/scripts/core/auditChain/__tests__/auditVerify.integration.test.ts`
@@ -202,21 +221,24 @@ holds no transaction id and never holds back the sealer's horizon. Entries are r
 `services/verify.ts` (seal links, records, completeness, unsealed entries, outcome) and
 `services/verifyAnchors.ts` (checkpoints, anchors, key trust). A verified run takes a checkpoint
 with `takeForcedAuditCheckpoint` (`checkpointWrites.ts`) under the key `loadAuditSigningKey` reads,
-and writes its entry through `writeOperationalAudit`. `format.ts` prints the summary; the finding
-codes are `FINDING_SEVERITY` in `services/verify.ts`.
+and writes its entry through `writeOperationalAudit`. `runAuditVerify` turns an `AnchorSourceError`
+into the `anchor_unreadable` finding; on any other error it writes the `failed` entry, dropping a
+failure to write it, and rethrows. `format.ts` prints the summary; the finding codes are
+`FINDING_SEVERITY` in `services/verify.ts`.
 
 ## Decisions
 
 ### D1: Completeness is bounded by what a pass provably sealed
 
-A sealing pass writes several seals under one horizon, and a pass that runs out of time leaves rows
-below its horizon for the next, so "no row below a seal's horizon appears in a later seal" does not
-hold of a correct sealer. A later seal may not hold a row below the previous seal's horizon at or
-below its last `seq`, which that seal's batch covered, nor any row below the horizon of a pass that
-caught up. A pass caught up when its last seal holds fewer than `SEAL_BATCH_SIZE` rows; seals of one
-pass share its transaction id. Rejected: the bare horizon rule, which reports every batched pass;
-storing whether a pass caught up, which would change the seal table for what the batch size already
-says.
+A sealing pass writes several seals under one horizon, and a pass that stops on its time budget or
+on an entry it cannot encode leaves entries below its horizon for the next, so "no entry below a
+seal's horizon appears in a later seal" does not hold of a correct sealer. A later seal may not hold
+an entry below the previous seal's horizon at or below its last `seq`, which that seal's batch
+covered, nor any entry below the horizon of a pass that caught up, which the sealer records on that
+pass's last seal (`audit-sealing`). Rejected: the bare horizon rule, which reports every batched
+pass; inferring a caught-up pass from a last seal holding fewer than `SEAL_BATCH_SIZE` entries,
+which reads a pass stopped on an unencodable entry as caught up and reinterprets every earlier seal
+when the batch size changes.
 
 ### D2: A checkpoint is taken only after a verified run
 
@@ -229,20 +251,28 @@ Verifying needs no secret, so a run without the key, such as one checking a copy
 worker, still verifies and exits by what it found, and warns that it took no checkpoint. Rejected:
 exit `2`, which would make a correct chain fail wherever the key is deliberately absent.
 
-### D4: Trust comes from the anchor log, never from a line
+### D4: Trust starts from the anchor log, not from the line being checked
 
-The anchor log is outside the database, so its first key is the root of trust and a later key needs
-a `key_reset` line; the key must also be in `audit_signing_keys`. Rejected: trusting the public key
-a line carries, which would let anyone who can write a line sign it.
+The anchor log is outside the database, so its first key is the root of trust: a checkpoint or
+`fork` line counts only under a key the log already trusts, and that key must also be in
+`audit_signing_keys`. A `key_reset` line is the one exception: it is trusted on its own signature,
+as a key reset after a lost key has no older key to endorse it, which leaves the gap Known limits
+states. Rejected: trusting the key any checkpoint or `fork` line carries, which would let anyone who
+can write a line sign it.
 
 ## Known limits
 
-- `remit:audit rotate-key` and its endorsement do not exist yet, so every key change without a
-  `key_reset` line is reported as unendorsed (`services/verifyAnchors.ts`)
-- No archive format carries a checkpoint yet, so an archive anchor always leaves the run unable to
-  verify, and only a `fork` line's signature and key are checked, not what it names
-  (`scripts/core/auditChain/anchorSources.ts`)
+- A `key_reset` line is trusted on its own signature, and a `fork` line under any trusted key
+  explains every anchored checkpoint before it, whatever that checkpoint names
+  (`services/verifyAnchors.ts`). Someone who can write the database around its guards and append to
+  the anchor log, without the signing key, can therefore sign a `key_reset` with a key of their own,
+  add that key to `audit_signing_keys`, rewrite entries, seals and checkpoints under it and append a
+  `fork` line, and the run exits `0` with warnings only. Only an `--anchor` copy kept off the host,
+  which lacks the appended lines, reports it. Endorsed key rotation and `fork` lines that name the
+  checkpoints they supersede do not exist yet
+- With no endorsed rotation, every key change without a `key_reset` line is reported as unendorsed
+  (`services/verifyAnchors.ts`)
+- No archive format carries a checkpoint, so an archive anchor always leaves the run unable to
+  verify (`scripts/core/auditChain/anchorSources.ts`)
 - Stalled-sealer warnings use a fixed five-minute threshold (`STALLED_AFTER_MICROS` in
   `services/verify.ts`)
-- Completeness relies on the sealer running with `SEAL_BATCH_SIZE`; a pass run with a smaller batch
-  that stops on its time budget would read as caught up

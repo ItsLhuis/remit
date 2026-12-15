@@ -17,9 +17,16 @@ export type LoadAnchorSourcesInput = {
 }
 
 // Raised when an `--anchor` the operator named cannot be read at all, which leaves the run unable
-// to verify what was asked of it.
+// to verify what was asked of it. `source` is the path, never anything read from it.
 export class AnchorSourceError extends Error {
   override name = "AnchorSourceError"
+
+  constructor(
+    readonly source: string,
+    message: string
+  ) {
+    super(message)
+  }
 }
 
 // The instance's own anchor log, which may not exist yet, and each `--anchor`, told apart by its
@@ -46,14 +53,16 @@ async function loadAnchorPath(
 
   const text = await readAnchorLogText(anchorPath)
 
-  if (text === null) throw new AnchorSourceError(`The anchor file ${anchorPath} does not exist.`)
+  if (text === null) {
+    throw new AnchorSourceError(anchorPath, `The anchor file ${anchorPath} does not exist.`)
+  }
 
   return { kind: "file", name: anchorPath, text }
 }
 
 // The manifest is trusted only once the whole archive has decrypted and its checksums have held,
-// as restore trusts it. Every archive format this build reads (2) carries no checkpoint; format 3
-// adds one, and until then an archive anchors nothing and is reported so.
+// as restore trusts it. No archive format this build reads carries a checkpoint, so an archive
+// anchors nothing and is reported so.
 async function readArchiveAnchor(
   archivePath: string,
   input: LoadAnchorSourcesInput
@@ -71,7 +80,7 @@ async function readArchiveAnchor(
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error)
 
-    throw new AnchorSourceError(`The archive ${archivePath} cannot be read: ${reason}`)
+    throw new AnchorSourceError(archivePath, `The archive ${archivePath} cannot be read: ${reason}`)
   }
 
   return { kind: "unanchored_archive", name: archivePath }
@@ -83,7 +92,7 @@ async function startsWithArchiveMagic(filePath: string): Promise<boolean> {
   try {
     file = await open(filePath, "r")
   } catch {
-    throw new AnchorSourceError(`The anchor ${filePath} cannot be opened.`)
+    throw new AnchorSourceError(filePath, `The anchor ${filePath} cannot be opened.`)
   }
 
   try {

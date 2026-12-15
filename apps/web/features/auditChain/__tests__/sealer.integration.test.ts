@@ -29,6 +29,7 @@ type StoredSeal = {
   genesis_nonce: string | null
   sealed_at_micros: string
   watermark: string
+  caught_up: boolean
 }
 
 type StoredSealedRow = {
@@ -121,7 +122,7 @@ async function readSeals(): Promise<StoredSeal[]> {
       SELECT seal_no::text, epoch, horizon::text, first_seq::text, last_seq::text, row_count,
         rows_digest, chain_hash, genesis_nonce,
         (extract(epoch FROM sealed_at) * 1000000)::bigint::text AS sealed_at_micros,
-        watermark::text
+        watermark::text, caught_up
       FROM audit_seals
       ORDER BY audit_seals.seal_no
     `)
@@ -342,6 +343,24 @@ describe("sealing the audit log", () => {
     }
   })
 
+  test("marks only the last seal of a pass that sealed every row below its horizon as caught up", async () => {
+    await writeEntries(10)
+
+    await runAuditSealingPass({ batchSize: 5 })
+    await writeEntries(3)
+    await runAuditSealingPass({ batchSize: 2, budgetMs: 0 })
+    await runAuditSealingPass({ batchSize: 2 })
+
+    expect(
+      (await readSeals()).map((seal) => ({ lastSeq: seal.last_seq, caughtUp: seal.caught_up }))
+    ).toEqual([
+      { lastSeq: "5", caughtUp: false },
+      { lastSeq: "10", caughtUp: true },
+      { lastSeq: "12", caughtUp: false },
+      { lastSeq: "13", caughtUp: true }
+    ])
+  })
+
   test("never seals a row twice when two passes run at once, and the key refuses a second record", async () => {
     await writeEntries(40)
 
@@ -418,6 +437,7 @@ describe("sealing the audit log", () => {
       watermark: "2"
     })
     expect((await readSealedRows()).map((row) => row.seq)).toEqual(["1", "2"])
+    expect((await readSeals()).map((seal) => seal.caught_up)).toEqual([false])
     expect(await readAuditSealerStatus()).toMatchObject({ unsealedRows: 3, stalled: true })
   })
 

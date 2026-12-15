@@ -1,0 +1,1 @@
+ALTER TABLE "audit_seals" ADD COLUMN "caught_up" boolean DEFAULT false NOT NULL;

@@ -18,7 +18,6 @@ import { client, database } from "@/tests/integration/database"
 
 import { buildBackupManifest, serializeBackupManifest, sha256Hex } from "../../backup/manifest"
 import { writeEncryptedTar } from "../../backup/writeArchive"
-import { AnchorSourceError } from "../anchorSources"
 import { type AuditVerifyOptions } from "../args"
 import { runAuditVerify } from "../runVerify"
 
@@ -167,9 +166,59 @@ test("an extra anchor file is compared, and an archive with no checkpoint cannot
     checkpoint: { taken: false, reason: "not_verified" },
     findings: [expect.objectContaining({ code: "anchor_unanchored", anchor: archive })]
   })
-  await expect(run({ anchors: [path.join(directory, "absent.jsonl")] })).rejects.toThrow(
-    AnchorSourceError
-  )
+})
+
+test("an anchor that cannot be read exits 2, naming it, and the run is still audited once", async () => {
+  await sealEntries(1)
+  const absent = path.join(directory, "absent.jsonl")
+
+  const report = await run({ anchors: [absent] })
+  const entries = await readVerifyEntries()
+
+  expect(report).toMatchObject({
+    outcome: "unverifiable",
+    exitCode: 2,
+    checkpoint: { taken: false, reason: "not_verified" },
+    findings: [
+      expect.objectContaining({
+        code: "anchor_unreadable",
+        severity: "unverifiable",
+        anchor: absent
+      })
+    ]
+  })
+  expect(entries).toHaveLength(1)
+  expect(entries[0]?.metadata).toMatchObject({
+    outcome: "unverifiable",
+    findingCodes: ["anchor_unreadable"],
+    checkpointNo: null
+  })
+})
+
+test("a run that fails while reading rethrows its error and is still audited while the database answers", async () => {
+  await sealEntries(1)
+
+  const failed = runAuditVerify({
+    database,
+    schema,
+    options: { since: false, anchors: [], json: false },
+    anchorLogPath: directory,
+    encryptionKey,
+    currentAppVersion: "1.0.0",
+    loadSigner: async () => signer
+  })
+
+  await expect(failed).rejects.toThrow(/EISDIR/)
+  expect((await readVerifyEntries()).map((entry) => entry.metadata)).toEqual([
+    {
+      outcome: "failed",
+      since: false,
+      sealsChecked: 0,
+      rowsChecked: 0,
+      findingCodes: [],
+      checkpointNo: null
+    }
+  ])
 })
 
 async function writeArchive(archivePath: string): Promise<void> {

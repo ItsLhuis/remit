@@ -240,13 +240,17 @@ adds the new key before dropping the old one, which Postgres refuses. Rejected: 
 recreating it under the same name in one generated migration, which drizzle-kit can only do through
 an interactive rename prompt.
 
-### D4: A seal's chain hash covers its evidence, not the sealer's watermark
+### D4: A seal's chain hash covers its evidence, not the sealer's bookkeeping
 
 `chain_hash` covers the previous chain hash and the seal's number, epoch, horizon, first and last
 `seq`, row count, `rows_digest` and time. The contiguous watermark and the candidate it moves by
 (`openspec/specs/audit-sealing/spec.md`, D1) only spare a pass from re-reading sealed rows, and
 verification decides what is sealed from the per-row seal records, so hashing them would tie the
-chain format to a sealer optimization and protect nothing verification reads.
+chain format to a sealer optimization and protect nothing verification reads. Nor does it cover
+`caught_up`, which verification reads only to bound which entries a later seal may hold
+(`openspec/specs/audit-verification/spec.md`, D1): rewriting it takes the same access around the
+guards as slipping in the late entry it would hide, which can as well carry a current transaction id
+that no bound catches.
 
 ## Known limits
 

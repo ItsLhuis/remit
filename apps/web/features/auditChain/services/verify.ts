@@ -6,7 +6,6 @@ import {
   type AuditRowInput,
   CURRENT_AUDIT_ROW_ENCODING_VERSION
 } from "./encoding"
-import { SEAL_BATCH_SIZE } from "./seal"
 
 // The sealer seals a committed row within seconds; only a write transaction that stays open holds
 // one back. An unsealed row older than this means the sealer is stopped or stalled.
@@ -42,6 +41,7 @@ const FINDING_SEVERITY = {
   anchor_log_missing: "unverifiable",
   anchor_log_torn: "unverifiable",
   anchor_unanchored: "unverifiable",
+  anchor_unreadable: "unverifiable",
   sealer_stalled: "warning",
   row_unencodable: "warning",
   anchor_key_reset: "warning",
@@ -76,8 +76,7 @@ export type VerifyFinding = {
 export type VerifyFindingSubject = Partial<Omit<VerifyFinding, "code" | "severity">>
 
 // One `audit_seals` row. Integers are decimal strings and hashes lower-case hex, as stored.
-// `passXid` is the sealing pass's own transaction id (`watermark_candidate_xid`), the same on every
-// seal one pass wrote.
+// `caughtUp` is set on the last seal of a pass that sealed every row below its horizon.
 export type SealEvidence = {
   sealNo: string
   epoch: string
@@ -89,7 +88,7 @@ export type SealEvidence = {
   chainHash: string
   genesisNonce: string | null
   sealedAtMicros: string
-  passXid: string
+  caughtUp: boolean
 }
 
 // One `audit_sealed_rows` record with the `audit_logs` row of its `seq`, null when that row is gone.
@@ -203,14 +202,14 @@ export function checkSealLinks(
   return findings
 }
 
-// The bound each seal's rows must respect, from the seals before it in the same epoch (design
-// "Sealer", completeness invariant). A pass seals, in `seq` order above its cursor, every row whose
+// The bound each seal's rows must respect, from the seals before it in the same epoch
+// (`audit-verification` spec, D1). A pass seals, in `seq` order above its cursor, every row whose
 // transaction ended below its horizon, so a later seal cannot hold a row below an earlier seal's
-// horizon and at or below its last `seq`. A pass that caught up sealed every such row whatever its
-// `seq`: after it, no row below its horizon can be sealed at all. A pass caught up when its last
-// seal holds fewer than `SEAL_BATCH_SIZE` rows; one whose last seal is full may have stopped on its
-// time budget, so its horizon bounds nothing beyond its last `seq`. A gap in the numbers ends what
-// is known of the epoch.
+// horizon and at or below its last `seq`. A pass that caught up, which the sealer records on its
+// last seal, sealed every such row whatever its `seq`: after it, no row below its horizon can be
+// sealed at all. A pass that stopped on its time budget or on a row it could not encode left such
+// rows for the next, so its horizon bounds nothing beyond its last `seq`. A gap in the numbers ends
+// what is known of the epoch.
 export function buildCompletenessBounds(
   sealsInOrder: readonly SealEvidence[]
 ): Map<string, CompletenessBound> {
@@ -222,9 +221,7 @@ export function buildCompletenessBounds(
     const before = previous && followsInEpoch(previous, seal) ? previous : null
 
     if (!before) caughtUpHorizon = null
-    else if (before.passXid !== seal.passXid && BigInt(before.rowCount) < SEAL_BATCH_SIZE) {
-      caughtUpHorizon = before.horizon
-    }
+    else if (before.caughtUp) caughtUpHorizon = before.horizon
 
     bounds.set(seal.sealNo, {
       previous: before ? { horizon: before.horizon, lastSeq: before.lastSeq } : null,

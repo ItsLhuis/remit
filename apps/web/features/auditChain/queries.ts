@@ -43,7 +43,7 @@ type SealRow = {
   chain_hash: string
   genesis_nonce: string | null
   sealed_at_micros: string
-  watermark_candidate_xid: string
+  caught_up: boolean
 }
 
 type SealedRowRecord = {
@@ -172,8 +172,7 @@ async function readSeals(transaction: SealTransaction): Promise<SealEvidence[]> 
   const rows = await transaction.execute<SealRow>(sql`
     SELECT seal_no::text, epoch::text, horizon::text, first_seq::text, last_seq::text,
       row_count::text, rows_digest, chain_hash, genesis_nonce,
-      (extract(epoch FROM sealed_at) * 1000000)::bigint::text AS sealed_at_micros,
-      watermark_candidate_xid::text
+      (extract(epoch FROM sealed_at) * 1000000)::bigint::text AS sealed_at_micros, caught_up
     FROM audit_seals
     ORDER BY seal_no
   `)
@@ -335,7 +334,7 @@ function toSealEvidence(row: SealRow): SealEvidence {
     chainHash: row.chain_hash,
     genesisNonce: row.genesis_nonce,
     sealedAtMicros: row.sealed_at_micros,
-    passXid: row.watermark_candidate_xid
+    caughtUp: row.caught_up
   }
 }
 

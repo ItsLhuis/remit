@@ -401,8 +401,9 @@ export type AuditEventMap = AuditEventCatalog<{
   // Written once, by migration `0015_reshape_audit_logs.sql` and never by a writer here: the rows
   // it copied and the metadata keys it removed from them.
   "audit.log.reshaped": { copiedRows: number; removedKeys: readonly string[] }
-  // One `remit:audit verify` run: its outcome, how much it checked, the codes of what it found
-  // (`features/auditChain/services/verify.ts`) and the checkpoint it took after a verified run.
+  // One `remit:audit verify` run: its outcome, or `failed` when an error stopped it, how much it
+  // checked, the codes of what it found (`features/auditChain/services/verify.ts`) and the
+  // checkpoint it took after a verified run.
   "audit.verify.completed": {
     outcome: string
     since: boolean

@@ -227,6 +227,36 @@ test("a row sealed after a pass that had caught up below its horizon breaks comp
   ])
 })
 
+test("rows sealed after a pass that stopped on a row it could not encode are not late once that row is fixed", async () => {
+  await writeEntries(1)
+  await client`
+    INSERT INTO audit_logs (event, actor_type, actor_id, auth_method, metadata)
+    VALUES ('settings.mcp.updated', 'system', 'probe', 'none', '{"count": 1.0}'::jsonb)
+  `
+  await writeEntries(1)
+  await runAuditSealingPass()
+  await tamper(
+    (transaction) => transaction`UPDATE audit_logs SET metadata = '{"count": 1}' WHERE seq = 2`
+  )
+  await seal()
+
+  const result = await verify()
+
+  expect(result.outcome).toBe("verified")
+  expect(result.findings).toEqual([])
+})
+
+test("rows a pass left behind on its time budget are not late, whatever the batch size was", async () => {
+  await writeEntries(3)
+  await runAuditSealingPass({ batchSize: 2, budgetMs: 0 })
+  await seal()
+
+  const result = await verify()
+
+  expect(result.outcome).toBe("verified")
+  expect(result.findings).toEqual([])
+})
+
 test("a row slipped in below the sealed watermark is reported, though no pass will seal it", async () => {
   await writeEntries(1)
   await client

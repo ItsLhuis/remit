@@ -153,7 +153,8 @@ run is `apps/web/scripts/core/auditChain/runVerify.ts`.
   do not apply; integers that can pass a safe integer are decimal strings), `since`, `checked`,
   `head` and `checkpoint`. The codes and their severities are `FINDING_SEVERITY` in
   `apps/web/features/auditChain/services/verify.ts`.
-- Every run writes one `audit.verify.completed` entry as `host_cli` `remit:audit`.
+- Every run writes one `audit.verify.completed` entry as `host_cli` `remit:audit`; a run an error
+  stops writes it with the outcome `failed` when the database still takes the write.
 
 ## Seeded demo data
 

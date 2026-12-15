@@ -26,7 +26,7 @@ const NO_BOUND = { previous: null, caughtUpHorizon: null }
 type SealSpec = {
   rows: AuditRowInput[]
   horizon: string
-  passXid: string
+  caughtUp?: boolean
   epoch?: string
 }
 
@@ -89,16 +89,16 @@ function buildChain(specs: readonly SealSpec[]): SealEvidence[] {
       rowsDigest: rowsDigest.toString("hex"),
       chainHash: previous.toString("hex"),
       genesisNonce: index === 0 ? NONCE : null,
-      passXid: spec.passXid
+      caughtUp: spec.caughtUp ?? true
     }
   })
 }
 
 describe("seal links", () => {
   const chain = buildChain([
-    { rows: [makeRow("1")], horizon: "200", passXid: "200" },
-    { rows: [makeRow("2")], horizon: "300", passXid: "300" },
-    { rows: [makeRow("3")], horizon: "400", passXid: "400" }
+    { rows: [makeRow("1")], horizon: "200" },
+    { rows: [makeRow("2")], horizon: "300" },
+    { rows: [makeRow("3")], horizon: "400" }
   ])
 
   test("it should find nothing wrong with a chain whose every link recomputes", () => {
@@ -146,7 +146,7 @@ describe("seal links", () => {
 
 describe("seal rows", () => {
   const rows = [makeRow("1"), makeRow("2"), makeRow("3")]
-  const [seal] = buildChain([{ rows, horizon: "200", passXid: "200" }])
+  const [seal] = buildChain([{ rows, horizon: "200" }])
 
   function check(records: SealedRowEvidence[]) {
     return seal ? checkSealRows(seal, records, NO_BOUND) : []
@@ -201,8 +201,8 @@ describe("completeness", () => {
   test("it should accept rows below the horizon in the later seals of the same pass", () => {
     expect(
       lateSeqs([
-        { rows: [makeRow("1", "100")], horizon: "200", passXid: "200" },
-        { rows: [makeRow("2", "150")], horizon: "200", passXid: "200" }
+        { rows: [makeRow("1", "100")], horizon: "200", caughtUp: false },
+        { rows: [makeRow("2", "150")], horizon: "200" }
       ])
     ).toEqual([])
   })
@@ -210,29 +210,36 @@ describe("completeness", () => {
   test("it should report a row below the horizon of a pass that had caught up", () => {
     expect(
       lateSeqs([
-        { rows: [makeRow("1", "100")], horizon: "200", passXid: "200" },
-        { rows: [makeRow("2", "150")], horizon: "300", passXid: "300" },
-        { rows: [makeRow("3", "350")], horizon: "400", passXid: "400" }
+        { rows: [makeRow("1", "100")], horizon: "200" },
+        { rows: [makeRow("2", "150")], horizon: "300" },
+        { rows: [makeRow("3", "350")], horizon: "400" }
       ])
     ).toEqual(["2"])
   })
 
   test("it should report a row below the previous seal's horizon and its last seq", () => {
-    const full = Array.from({ length: 5_000 }, (_, index) => makeRow(String(index + 10), "100"))
-
     expect(
       lateSeqs([
-        { rows: full, horizon: "200", passXid: "200" },
-        { rows: [makeRow("5", "150"), makeRow("6000", "150")], horizon: "300", passXid: "300" }
+        { rows: [makeRow("10", "100"), makeRow("11", "100")], horizon: "200", caughtUp: false },
+        { rows: [makeRow("5", "150"), makeRow("12", "150")], horizon: "300" }
       ])
     ).toEqual(["5"])
+  })
+
+  test("it should take whether a pass caught up from its seal, never from how many rows it holds", () => {
+    expect(
+      lateSeqs([
+        { rows: [makeRow("1", "100")], horizon: "200", caughtUp: false },
+        { rows: [makeRow("2", "150")], horizon: "300" }
+      ])
+    ).toEqual([])
   })
 
   test("it should know nothing of the seals before a new epoch", () => {
     expect(
       lateSeqs([
-        { rows: [makeRow("1", "100")], horizon: "200", passXid: "200" },
-        { rows: [makeRow("2", "50")], horizon: "60", passXid: "60", epoch: "1" }
+        { rows: [makeRow("1", "100")], horizon: "200" },
+        { rows: [makeRow("2", "50")], horizon: "60", epoch: "1" }
       ])
     ).toEqual([])
   })
@@ -240,9 +247,9 @@ describe("completeness", () => {
 
 describe("reading and indexing seals", () => {
   const chain = buildChain([
-    { rows: [makeRow("1"), makeRow("2")], horizon: "200", passXid: "200" },
-    { rows: [makeRow("3")], horizon: "300", passXid: "300" },
-    { rows: [makeRow("4")], horizon: "400", passXid: "400" }
+    { rows: [makeRow("1"), makeRow("2")], horizon: "200" },
+    { rows: [makeRow("3")], horizon: "300" },
+    { rows: [makeRow("4")], horizon: "400" }
   ])
 
   test("it should group seals up to the read batch and skip those up to the start", () => {

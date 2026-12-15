@@ -169,6 +169,13 @@
       "when": 1796999722241,
       "tag": "0023_guard_evidence_checkpoints",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1797257461720,
+      "tag": "0024_organic_snowbird",
+      "breakpoints": true
     }
   ]
 }
