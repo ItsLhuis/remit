@@ -412,6 +412,13 @@ export type AuditEventMap = AuditEventCatalog<{
     findingCodes: readonly string[]
     checkpointNo: string | null
   }
+  // `remit:audit rotate-key`: the key ids of the new and the old signing key, and the checkpoint
+  // the old key signed to endorse the new one.
+  "audit.signing_key.rotated": { keyId: string; previousKeyId: string; checkpointNo: string }
+  // `remit:audit rotate-key --lost`: the key id of the key no earlier key endorsed.
+  "audit.signing_key.reset": { keyId: string }
+  // `remit:audit adopt`: the epoch it started and that epoch's first seal, which holds this entry.
+  "audit.chain.adopted": { epoch: number; sealNo: string }
 }>
 
 export type AuditEventName = keyof AuditEventMap

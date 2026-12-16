@@ -101,6 +101,30 @@ test("a chain nobody touched verifies, and since starts after the newest anchore
   })
 })
 
+test("a chain past ten seals, ten checkpoints and seq 10 is checkpointed at its head and verifies", async () => {
+  await writeEntries(9)
+  await seal()
+  await writeEntries(2)
+  await seal()
+
+  for (let pass = 0; pass < 10; pass += 1) {
+    await writeEntries(1)
+    await seal()
+    await takeForcedAuditCheckpoint(signer, { logPath })
+  }
+
+  const [checkpoint] = await client<{ checkpoint_no: string; audit_seal_no: string }[]>`
+    SELECT checkpoint_no::text, audit_seal_no::text
+    FROM evidence_checkpoints
+    ORDER BY evidence_checkpoints.checkpoint_no DESC
+    LIMIT 1
+  `
+  const result = await verify()
+
+  expect(checkpoint).toEqual({ checkpoint_no: "9", audit_seal_no: "11" })
+  expect(result).toMatchObject({ outcome: "verified", findings: [] })
+})
+
 test("an edited row is reported by its seq", async () => {
   await writeEntries(3)
   await seal()

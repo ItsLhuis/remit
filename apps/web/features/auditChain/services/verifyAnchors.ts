@@ -85,10 +85,12 @@ type SourceResult = {
 
 // Every stored checkpoint and every anchored one against the chain, and the keys that signed them
 // (proposal section 8). A key is trusted only when the database's `audit_signing_keys` and the
-// anchor log agree on it: the log trusts the key of its first line, and a later key only after a
-// signed `key_reset` line names it, which is reported as a warning; a key that appears with neither
-// is an unendorsed change. The public key a line carries is never trusted on its own:
-// `verifyCheckpointSignature` binds it to the key id the body names.
+// anchor log agree on it: the log trusts the key of its first line, a later key once a checkpoint
+// line signed by a trusted key endorses it (`remit:audit rotate-key`), and a key a signed
+// `key_reset` line introduces, which is reported as a warning; a key that appears with none
+// of these is an unendorsed change. Endorsing a key adds it and retires none: a worker still
+// running on the old key keeps signing until it restarts. The public key a line carries is never
+// trusted on its own: `verifyCheckpointSignature` binds it to the key id the body names.
 //
 // An anchored checkpoint the database no longer reproduces is tampering unless a trusted `fork`
 // line after it explains it: a restore appends one when it puts an older database in place.
@@ -221,11 +223,14 @@ function readCheckpointLine(
 
   if (!trustKey(walk, keyId)) {
     reportKeyOnce(walk, "anchor_key_unendorsed", keyId, at)
-  } else if (databaseKeys.has(keyId)) {
-    walk.candidates.push({ line: at.line, body: line.body })
-  } else {
-    reportKeyOnce(walk, "anchor_key_missing", keyId, at)
+
+    return
   }
+
+  if (line.body.endorses !== undefined) walk.trustedKeys.add(line.body.endorses)
+
+  if (databaseKeys.has(keyId)) walk.candidates.push({ line: at.line, body: line.body })
+  else reportKeyOnce(walk, "anchor_key_missing", keyId, at)
 }
 
 // A `key_reset` line is signed by the key it introduces, which needs no endorsement (A38). A

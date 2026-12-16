@@ -27,8 +27,9 @@ export const auditSigningKeys = pgTable(
 // `audit` stream exists, so its head is the `audit_*` columns. `audit_row_count` counts every row
 // sealed up to and including `audit_seal_no`. `created_at` is the body's `created_at` to the
 // microsecond. `key_id` names a row of `audit_signing_keys` without a foreign key, as the seal tables
-// name their rows, so a missing key stays something verification reports. Insert-only, by the same
-// hand-written migration.
+// name their rows, so a missing key stays something verification reports. `endorses_key_id` is set
+// only on the checkpoint a key rotation takes, naming the key the signer endorses, and is part of
+// the signed body. Insert-only, by the same hand-written migration.
 export const evidenceCheckpoints = pgTable(
   "evidence_checkpoints",
   {
@@ -42,6 +43,7 @@ export const evidenceCheckpoints = pgTable(
     auditRowCount: bigint("audit_row_count", { mode: "number" }).notNull(),
     createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull(),
     keyId: text("key_id").notNull(),
+    endorsesKeyId: text("endorses_key_id"),
     signature: text("signature").notNull()
   },
   (table) => [
@@ -53,6 +55,10 @@ export const evidenceCheckpoints = pgTable(
     check(
       "chk_evidence_checkpoints_hashes",
       sql`${table.instance} ~ '^[0-9a-f]{64}$' AND ${table.auditChainHash} ~ '^[0-9a-f]{64}$' AND ${table.keyId} ~ '^[0-9a-f]{64}$'`
+    ),
+    check(
+      "chk_evidence_checkpoints_endorses_key_id",
+      sql`${table.endorsesKeyId} ~ '^[0-9a-f]{64}$' AND ${table.endorsesKeyId} <> ${table.keyId}`
     ),
     check("chk_evidence_checkpoints_signature", sql`${table.signature} ~ '^[A-Za-z0-9+/]{86}==$'`)
   ]

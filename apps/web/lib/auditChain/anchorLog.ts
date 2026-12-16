@@ -129,9 +129,9 @@ async function exists(filePath: string): Promise<boolean> {
   }
 }
 
-// A new file's directory entry is durable only once the directory is synced too. Windows cannot
-// open a directory to sync it, and NTFS journals the entry, so it is skipped there.
-async function syncDirectory(directory: string): Promise<void> {
+// A new or renamed file's directory entry is durable only once the directory is synced too. Windows
+// cannot open a directory to sync it, and NTFS journals the entry, so it is skipped there.
+export async function syncDirectory(directory: string): Promise<void> {
   if (process.platform === "win32") return
 
   const handle = await open(directory, "r")

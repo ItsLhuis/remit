@@ -129,8 +129,9 @@ in `apps/web/lib/auditChain/signingKey.ts`.
 
 - It needs no database and no environment. A relative `--output` is under the workspace root.
 - It never overwrites a key file: a replaced key would sign checkpoints no earlier key endorsed.
-  `--if-missing` keeps an existing file and prints its key id, which is how `pnpm dev:setup` creates
-  the development key at `secrets/audit-signing.key`.
+  `pnpm remit:audit rotate-key` replaces one ("Audit chain operations"). `--if-missing` keeps an
+  existing file and prints its key id, which is how `pnpm dev:setup` creates the development key at
+  `secrets/audit-signing.key`.
 - The worker reads the file `REMIT_AUDIT_SIGNING_KEY_FILE` names when it starts, and refuses to
   start without it. The web server never reads it, and `apps/web/lib/config/envSchema.ts` never
   declares it.
@@ -141,7 +142,7 @@ in `apps/web/lib/auditChain/signingKey.ts`.
 (`openspec/specs/audit-verification/spec.md`). The entry point is `apps/web/scripts/audit.ts`; the
 run is `apps/web/scripts/core/auditChain/runVerify.ts`.
 
-- It is the one command whose exit code is not `0` or `1` for success or failure: `0` verified, `1`
+- Unlike the other commands, `remit:audit` does not exit `1` for any failure: `0` verified, `1`
   tampering found, `2` could not verify, including a command line it cannot read and an `--anchor`
   it cannot open.
 - It reads `<REMIT_DATA_DIR>/audit/anchors.jsonl` and each `--anchor`. An archive needs the
@@ -155,6 +156,31 @@ run is `apps/web/scripts/core/auditChain/runVerify.ts`.
   `apps/web/features/auditChain/services/verify.ts`.
 - Every run writes one `audit.verify.completed` entry as `host_cli` `remit:audit`; a run an error
   stops writes it with the outcome `failed` when the database still takes the write.
+
+## Audit chain operations
+
+`pnpm remit:audit rotate-key [--lost]` and `pnpm remit:audit adopt`
+(`openspec/specs/audit-chain-operations/spec.md`) sign with the key `REMIT_AUDIT_SIGNING_KEY_FILE`
+names, so they run where the worker runs. The runs are
+`apps/web/scripts/core/auditChain/runRotateKey.ts` and `runAdopt.ts`; each writes its entry as
+`host_cli` `remit:audit`.
+
+- `rotate-key` has the current key sign a checkpoint that endorses a new key, then replaces the key
+  file with the new key. The old seed is not kept. The new seed waits in `<key file>.next` until the
+  checkpoint is anchored, so a run that stops before leaves the old key in place, and a re-run
+  replaces the leftover. A move that fails after anchoring names the staged file to move by hand.
+  With nothing sealed yet it changes nothing.
+- `rotate-key --lost` is for a key file that is gone or holds no seed; it refuses one that still
+  holds a key, or that it cannot read. The new key signs a `key_reset` line, which verify reports as
+  a warning, then a checkpoint.
+- Restart the worker after either: it reads the key only when it starts, and signs with the old key
+  until then. Verification trusts both.
+- `adopt` is for a database moved to another PostgreSQL cluster, after which the sealer stops with
+  `horizon_behind_seal`. It runs a full `verify` first and adopts nothing unless it verified; then
+  it starts a new epoch on this cluster that seals every row waiting, and takes a checkpoint. It
+  refuses when the database has not moved.
+- Exit codes: `rotate-key` `0` replaced, `2` not; `adopt` `0` adopted, `1` verify found tampering,
+  `2` nothing adopted otherwise. An invalid command line and a run an error stops exit `2`.
 
 ## Seeded demo data
 

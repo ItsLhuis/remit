@@ -176,6 +176,13 @@
       "when": 1797257461720,
       "tag": "0024_organic_snowbird",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1797415293171,
+      "tag": "0025_absurd_arachne",
+      "breakpoints": true
     }
   ]
 }

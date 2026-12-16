@@ -64,6 +64,7 @@ type CheckpointRow = {
   audit_row_count: string
   created_at_micros: string
   key_id: string
+  endorses_key_id: string | null
   signature: string
 }
 
@@ -168,13 +169,15 @@ async function verifySealedRows(
   return { findings, seals: checkedSeals, rows: checkedRows }
 }
 
+// Every ORDER BY here names its table: a bare `seal_no` would be the `seal_no::text` output
+// column, which sorts seal 10 before seal 2.
 async function readSeals(transaction: SealTransaction): Promise<SealEvidence[]> {
   const rows = await transaction.execute<SealRow>(sql`
     SELECT seal_no::text, epoch::text, horizon::text, first_seq::text, last_seq::text,
       row_count::text, rows_digest, chain_hash, genesis_nonce,
       (extract(epoch FROM sealed_at) * 1000000)::bigint::text AS sealed_at_micros, caught_up
     FROM audit_seals
-    ORDER BY seal_no
+    ORDER BY audit_seals.seal_no
   `)
 
   return rows.map(toSealEvidence)
@@ -193,9 +196,9 @@ async function readCheckpoints(transaction: SealTransaction): Promise<StoredChec
     SELECT checkpoint_no::text, format, instance, audit_epoch::text, audit_seal_no::text,
       audit_last_seq::text, audit_chain_hash, audit_row_count::text,
       (extract(epoch FROM created_at) * 1000000)::bigint::text AS created_at_micros, key_id,
-      signature
+      endorses_key_id, signature
     FROM evidence_checkpoints
-    ORDER BY checkpoint_no
+    ORDER BY evidence_checkpoints.checkpoint_no
   `)
 
   return rows.map(toStoredCheckpoint)
@@ -231,7 +234,7 @@ async function readSealedRows(
       SELECT seal_no::text, seq::text, encoding_version, row_hash
       FROM audit_sealed_rows
       WHERE seal_no BETWEEN ${first}::bigint AND ${last}::bigint
-      ORDER BY seal_no, seq
+      ORDER BY audit_sealed_rows.seal_no, audit_sealed_rows.seq
     `),
     transaction.execute<AuditRowRecord>(sql`
       SELECT ${AUDIT_ROW_COLUMNS}
@@ -356,7 +359,9 @@ function toStoredCheckpoint(row: CheckpointRow): StoredCheckpoint {
         }
       },
       created_at: row.created_at_micros,
-      key_id: row.key_id
+      key_id: row.key_id,
+      // Absent rather than null: a body that never endorsed signed no `endorses` key at all.
+      ...(row.endorses_key_id === null ? {} : { endorses: row.endorses_key_id })
     })
   }
 }

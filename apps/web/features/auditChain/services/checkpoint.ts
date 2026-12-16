@@ -10,6 +10,8 @@ const SIGNING_FORMAT_VERSION = "1"
 
 const CHECKPOINT_FORMAT = "remit-checkpoint-v1"
 
+const KEY_RESET_FORMAT = "remit-key-reset-v1"
+
 const ED25519_PUBLIC_KEY_BYTES = 32
 
 // A checkpoint is due 15 minutes or 5,000 sealed rows after the last one, whichever comes first,
@@ -34,13 +36,26 @@ const auditStreamHeadSchema = z.strictObject({
 
 // `instance` is the audit chain's genesis hash, the only identity an instance has. `streams` maps
 // each evidence stream to its head, so one checkpoint signs every stream with one key; only the
-// `audit` stream exists.
+// `audit` stream exists. `endorses`, present only on the checkpoint `remit:audit rotate-key` takes,
+// names the key that signs after this one: the old key's signature over it is the endorsement, so
+// it lives in the signed body rather than on a line of its own. Every other checkpoint leaves it
+// out, so its body and signature are unchanged by the field.
 const checkpointBodySchema = z.strictObject({
   format: z.literal(CHECKPOINT_FORMAT),
   instance: sha256HexSchema,
   streams: z.strictObject({ audit: auditStreamHeadSchema }),
   created_at: decimalSchema,
-  key_id: sha256HexSchema
+  key_id: sha256HexSchema,
+  endorses: sha256HexSchema.optional()
+})
+
+// What a `key_reset` line signs: the key it introduces, with the chain it belongs to (null before
+// the first seal names one) and when.
+const keyResetBodySchema = z.strictObject({
+  format: z.literal(KEY_RESET_FORMAT),
+  instance: sha256HexSchema.nullable(),
+  key_id: sha256HexSchema,
+  created_at: decimalSchema
 })
 
 export type CheckpointBody = z.infer<typeof checkpointBodySchema>
@@ -93,6 +108,12 @@ export type CheckpointSigner = {
 export type CheckpointContent = {
   instance: string
   audit: AuditStreamHead
+  createdAtMicros: string
+  endorsesKeyId?: string
+}
+
+export type KeyResetContent = {
+  instance: string | null
   createdAtMicros: string
 }
 
@@ -147,7 +168,8 @@ export function signCheckpoint(
     instance: content.instance,
     streams: { audit: content.audit },
     created_at: content.createdAtMicros,
-    key_id: keyId
+    key_id: keyId,
+    ...(content.endorsesKeyId === undefined ? {} : { endorses: content.endorsesKeyId })
   })
   const publicKey = signer.publicKey.toString("base64")
   const signature = signer.sign(encodeSigningInput("checkpoint", body)).toString("base64")
@@ -158,6 +180,24 @@ export function signCheckpoint(
     publicKey,
     signature,
     entry: { kind: "checkpoint", body, public_key: publicKey, signature }
+  }
+}
+
+// The `key_reset` line `remit:audit rotate-key --lost` appends, signed by the key it introduces:
+// the lost key cannot sign for its successor.
+export function signKeyReset(content: KeyResetContent, signer: CheckpointSigner): AnchorEntry {
+  const body = keyResetBodySchema.parse({
+    format: KEY_RESET_FORMAT,
+    instance: content.instance,
+    key_id: computeKeyId(signer.publicKey),
+    created_at: content.createdAtMicros
+  })
+
+  return {
+    kind: "key_reset",
+    body,
+    public_key: signer.publicKey.toString("base64"),
+    signature: signer.sign(encodeSigningInput("key_reset", body)).toString("base64")
   }
 }
 

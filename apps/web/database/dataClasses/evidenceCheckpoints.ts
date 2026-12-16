@@ -29,6 +29,7 @@ export const evidenceCheckpointsDataClasses = {
       auditRowCount: { sensitivity: "normal", freeText: false },
       createdAt: { sensitivity: "normal", freeText: false },
       keyId: { sensitivity: "normal", freeText: false },
+      endorsesKeyId: { sensitivity: "normal", freeText: false },
       signature: { sensitivity: "normal", freeText: false }
     }
   } satisfies TableDeclaration<ColumnKey<typeof evidenceCheckpoints>>

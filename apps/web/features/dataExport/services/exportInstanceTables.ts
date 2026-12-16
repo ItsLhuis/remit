@@ -205,6 +205,7 @@ export const EXPORT_INSTANCE_TABLES: readonly ExportTableManifest[] = [
       "auditRowCount",
       "createdAt",
       "keyId",
+      "endorsesKeyId",
       "signature"
     ],
     excludedColumns: []

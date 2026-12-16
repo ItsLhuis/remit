@@ -129,20 +129,26 @@ Enforced by: `apps/web/features/auditChain/__tests__/verify.integration.test.ts`
 
 ### Requirement: A key is trusted only where the database and the anchor log agree
 
-The system SHALL trust, in each anchor, the key of its first line, and a later key only after a
-signed `key_reset` line introduces it, which is a warning; a key that appears with neither SHALL be
-reported as an unendorsed change. An anchored key the database's `audit_signing_keys` does not hold,
-and a stored checkpoint under a key the instance's anchor log does not trust, SHALL be tampering. A
-`fork` line SHALL count only under a trusted key.
+The system SHALL trust, in each anchor, the key of its first line, a later key once a checkpoint
+line signed by a trusted key endorses it, with no finding, and a key a signed `key_reset` line
+introduces, which is a warning; a key that appears with none of these SHALL be reported as an
+unendorsed change, and its endorsements SHALL count for nothing. An anchored key the database's
+`audit_signing_keys` does not hold, and a stored checkpoint under a key the instance's anchor log
+does not trust, SHALL be tampering. A `fork` line SHALL count only under a trusted key.
 
-#### Scenario: The key changes with no key_reset line
+#### Scenario: An endorsed rotation
+
+- WHEN the old key's checkpoint endorses the new key and the new key signs the next one
+- THEN the run reports nothing about the keys
+
+#### Scenario: The key changes with no endorsement and no key_reset line
 
 - WHEN an anchor line is signed by a key no earlier line endorsed
 - THEN the run reports `anchor_key_unendorsed` once for that key, and the lines it signed prove
   nothing
 
 <!-- prettier-ignore -->
-Enforced by: `apps/web/features/auditChain/services/__tests__/verifyAnchors.test.ts`
+Enforced by: `apps/web/features/auditChain/services/__tests__/verifyAnchors.test.ts` `apps/web/scripts/core/auditChain/__tests__/rotateKey.integration.test.ts`
 
 ### Requirement: The anchor itself is checked
 
@@ -255,23 +261,21 @@ exit `2`, which would make a correct chain fail wherever the key is deliberately
 
 The anchor log is outside the database, so its first key is the root of trust: a checkpoint or
 `fork` line counts only under a key the log already trusts, and that key must also be in
-`audit_signing_keys`. A `key_reset` line is the one exception: it is trusted on its own signature,
-as a key reset after a lost key has no older key to endorse it, which leaves the gap Known limits
-states. Rejected: trusting the key any checkpoint or `fork` line carries, which would let anyone who
-can write a line sign it.
+`audit_signing_keys`, and a new key is trusted once such a checkpoint endorses it. A `key_reset`
+line is the one exception: it is trusted on its own signature, as a key reset after a lost key has
+no older key to endorse it, which leaves the gap Known limits states. Rejected: trusting the key any
+checkpoint or `fork` line carries, which would let anyone who can write a line sign it.
 
 ## Known limits
 
-- A `key_reset` line is trusted on its own signature, and a `fork` line under any trusted key
-  explains every anchored checkpoint before it, whatever that checkpoint names
-  (`services/verifyAnchors.ts`). Someone who can write the database around its guards and append to
-  the anchor log, without the signing key, can therefore sign a `key_reset` with a key of their own,
-  add that key to `audit_signing_keys`, rewrite entries, seals and checkpoints under it and append a
-  `fork` line, and the run exits `0` with warnings only. Only an `--anchor` copy kept off the host,
-  which lacks the appended lines, reports it. Endorsed key rotation and `fork` lines that name the
-  checkpoints they supersede do not exist yet
-- With no endorsed rotation, every key change without a `key_reset` line is reported as unendorsed
-  (`services/verifyAnchors.ts`)
+- A `key_reset` line is trusted on its own signature, as `rotate-key --lost` needs, and a `fork`
+  line under any trusted key explains every anchored checkpoint before it, whatever that checkpoint
+  names (`services/verifyAnchors.ts`). Someone who can write the database around its guards and
+  append to the anchor log, without the signing key, can therefore do what `--lost` does: sign a
+  `key_reset` with a key of their own, add that key to `audit_signing_keys`, rewrite entries, seals
+  and checkpoints under it and append a `fork` line, and the run exits `0` with warnings only. Only
+  an `--anchor` copy kept off the host, which lacks the appended lines, reports it. `fork` lines
+  that name the checkpoints they supersede do not exist yet
 - No archive format carries a checkpoint, so an archive anchor always leaves the run unable to
   verify (`scripts/core/auditChain/anchorSources.ts`)
 - Stalled-sealer warnings use a fixed five-minute threshold (`STALLED_AFTER_MICROS` in

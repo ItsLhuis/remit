@@ -1,7 +1,8 @@
 import { createPrivateKey, createPublicKey, randomBytes, sign } from "node:crypto"
-import { mkdir, open, readFile } from "node:fs/promises"
+import { mkdir, open, readFile, rename, rm } from "node:fs/promises"
 import path from "node:path"
 
+import { syncDirectory } from "@/lib/auditChain/anchorLog"
 import { findWorkspaceRoot } from "@/lib/config/workspaceRoot"
 
 // The Ed25519 key that signs audit checkpoints. Its 32-byte seed sits, base64, in the file this
@@ -32,23 +33,82 @@ export type AuditSigningKeyFile = {
   key: AuditSigningKey
 }
 
+// A new key written beside the key file, not yet in its place (`stageAuditSigningKey`).
+export type StagedAuditSigningKey = {
+  keyPath: string
+  stagedPath: string
+  key: AuditSigningKey
+}
+
+type Environment = Readonly<Record<string, string | undefined>>
+
 export class AuditSigningKeyError extends Error {
   override name = "AuditSigningKeyError"
 }
 
 // Every failure names the variable and the command that makes a key, and never the file's content.
 export async function loadAuditSigningKey(
-  environment: Readonly<Record<string, string | undefined>> = process.env
+  environment: Environment = process.env
 ): Promise<AuditSigningKey> {
-  const configuredPath = environment[AUDIT_SIGNING_KEY_FILE_VARIABLE]?.trim()
+  return readAuditSigningKeyFile(configuredKeyPath(environment))
+}
 
-  if (!configuredPath) {
+// The first step of replacing the key (`remit:audit rotate-key`): a new seed in `<key file>.next`,
+// synced, while the key file itself is untouched. The caller anchors the change first and moves the
+// staged file into place only after (`installAuditSigningKey`), so a run that stops in between
+// leaves the old key in place. A staged file a stopped run left behind is replaced: no anchored
+// line can rely on it, since it was never installed.
+export async function stageAuditSigningKey(
+  environment: Environment = process.env
+): Promise<StagedAuditSigningKey> {
+  const keyPath = configuredKeyPath(environment)
+  const stagedPath = `${keyPath}.next`
+  const seed = randomBytes(SEED_BYTES)
+
+  await mkdir(path.dirname(keyPath), { recursive: true, mode: 0o700 })
+  await rm(stagedPath, { force: true })
+  await writeSeedFile(stagedPath, seed)
+
+  return { keyPath, stagedPath, key: createAuditSigningKey(seed) }
+}
+
+// Replaces the key file with the staged one in one rename on the same filesystem, so the file holds
+// either key whole and never a mix. The old seed is gone afterwards: verification needs only public
+// keys, and keeping the private half would only keep it exposed.
+export async function installAuditSigningKey(staged: StagedAuditSigningKey): Promise<void> {
+  await rename(staged.stagedPath, staged.keyPath)
+  await syncDirectory(path.dirname(staged.keyPath))
+}
+
+export async function discardStagedAuditSigningKey(staged: StagedAuditSigningKey): Promise<void> {
+  await rm(staged.stagedPath, { force: true })
+}
+
+// `remit:audit rotate-key --lost` replaces a key only when none can be read: a key file that is
+// missing, or that holds no seed. A key that still reads must be rotated, so its successor is
+// endorsed. A file that cannot be read for another reason, such as its permissions, may still hold
+// the key, so it is refused rather than replaced.
+export async function assertAuditSigningKeyLost(
+  environment: Environment = process.env
+): Promise<void> {
+  const keyPath = configuredKeyPath(environment)
+  let contents: string
+
+  try {
+    contents = await readFile(keyPath, "utf8")
+  } catch (error) {
+    if (isErrorCode(error, "ENOENT")) return
+
     throw new AuditSigningKeyError(
-      `${AUDIT_SIGNING_KEY_FILE_VARIABLE} is not set. Point it at the audit signing key file, or create one with \`${GENERATE_AUDIT_SIGNING_KEY_COMMAND} --output <file>\`.`
+      `The audit signing key file ${keyPath} cannot be read (${errorCode(error)}), and may still hold the key. Make it readable and rotate it with \`pnpm remit:audit rotate-key\`, or remove it if the key is lost.`
     )
   }
 
-  return readAuditSigningKeyFile(resolveAuditSigningKeyPath(configuredPath))
+  if (parseSeed(contents)) {
+    throw new AuditSigningKeyError(
+      `The audit signing key file ${keyPath} still holds a key. Rotate it with \`pnpm remit:audit rotate-key\`, which has the old key endorse the new one.`
+    )
+  }
 }
 
 // A relative path names a file under the workspace root, as `REMIT_DATA_DIR` does in
@@ -59,7 +119,8 @@ export function resolveAuditSigningKeyPath(configuredPath: string): string {
 }
 
 // Writes a new seed to a file only its owner can read, in a directory only its owner can enter. An
-// existing file is never overwritten: a replaced key would sign checkpoints no earlier key endorsed.
+// existing file is never overwritten: a replaced key would sign checkpoints no earlier key endorsed,
+// so replacing one is `remit:audit rotate-key`'s job.
 // With `keepExisting`, an existing file is read and returned instead, so setup can run again.
 export async function createAuditSigningKeyFile(
   configuredPath: string,
@@ -79,19 +140,14 @@ export async function createAuditSigningKeyFile(
 
     if (!keepExisting) {
       throw new AuditSigningKeyError(
-        `${keyPath} already exists and is never overwritten. Keep it, or move it aside first: a new key signs checkpoints the old one never endorsed.`
+        `${keyPath} already exists and is never overwritten: a new key signs checkpoints the old one never endorsed. Keep it, or replace it with \`pnpm remit:audit rotate-key\`, which has the old key endorse the new one.`
       )
     }
 
     return { path: keyPath, created: false, key: await readAuditSigningKeyFile(keyPath) }
   }
 
-  try {
-    await handle.writeFile(`${seed.toString("base64")}\n`, "utf8")
-    await handle.sync()
-  } finally {
-    await handle.close()
-  }
+  await writeSeed(handle, seed)
 
   return { path: keyPath, created: true, key: createAuditSigningKey(seed) }
 }
@@ -120,10 +176,8 @@ async function readAuditSigningKeyFile(keyPath: string): Promise<AuditSigningKey
   try {
     contents = await readFile(keyPath, "utf8")
   } catch (error) {
-    const code = error instanceof Error && "code" in error ? String(error.code) : "unknown"
-
     throw new AuditSigningKeyError(
-      `The audit signing key file ${keyPath}, named by ${AUDIT_SIGNING_KEY_FILE_VARIABLE}, cannot be read (${code}). Create one with \`${GENERATE_AUDIT_SIGNING_KEY_COMMAND} --output <file>\`.`
+      `The audit signing key file ${keyPath}, named by ${AUDIT_SIGNING_KEY_FILE_VARIABLE}, cannot be read (${errorCode(error)}). Create one with \`${GENERATE_AUDIT_SIGNING_KEY_COMMAND} --output <file>\`.`
     )
   }
 
@@ -145,6 +199,35 @@ function parseSeed(contents: string): Buffer | null {
   const seed = Buffer.from(text, "base64")
 
   return seed.length === SEED_BYTES && seed.toString("base64") === text ? seed : null
+}
+
+function configuredKeyPath(environment: Environment): string {
+  const configuredPath = environment[AUDIT_SIGNING_KEY_FILE_VARIABLE]?.trim()
+
+  if (!configuredPath) {
+    throw new AuditSigningKeyError(
+      `${AUDIT_SIGNING_KEY_FILE_VARIABLE} is not set. Point it at the audit signing key file, or create one with \`${GENERATE_AUDIT_SIGNING_KEY_COMMAND} --output <file>\`.`
+    )
+  }
+
+  return resolveAuditSigningKeyPath(configuredPath)
+}
+
+async function writeSeedFile(filePath: string, seed: Buffer): Promise<void> {
+  await writeSeed(await open(filePath, "wx", 0o600), seed)
+}
+
+async function writeSeed(handle: Awaited<ReturnType<typeof open>>, seed: Buffer): Promise<void> {
+  try {
+    await handle.writeFile(`${seed.toString("base64")}\n`, "utf8")
+    await handle.sync()
+  } finally {
+    await handle.close()
+  }
+}
+
+function errorCode(error: unknown): string {
+  return error instanceof Error && "code" in error ? String(error.code) : "unknown"
 }
 
 function isErrorCode(error: unknown, code: string): boolean {

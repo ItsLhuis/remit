@@ -1,8 +1,14 @@
 import { randomBytes } from "node:crypto"
+import { setTimeout as sleep } from "node:timers/promises"
 
 import { sql } from "drizzle-orm"
 
-import { type AuditSealerStatus, recordAuditSealerStatus } from "@/lib/audit"
+import {
+  type AuditActor,
+  type AuditSealerStatus,
+  recordAuditSealerStatus,
+  writeAuditEntry
+} from "@/lib/audit"
 
 import { logger } from "@/lib/logger"
 
@@ -34,6 +40,12 @@ const BUSY_PASS: FinishedPass = { result: { status: "busy" }, sealerStatus: null
 // behind a slow one.
 const PASS_BUDGET_MS = 4_000
 
+// An adoption waits out a sealing pass holding the lock, as a forced checkpoint does
+// (`checkpointWrites.ts`); only a restore holds it for longer.
+const ADOPT_LOCK_ATTEMPTS = 30
+
+const ADOPT_LOCK_RETRY_MS = 500
+
 type LastSeal = {
   seal_no: string
   epoch: number
@@ -52,12 +64,20 @@ type SealChain = {
   watermark: string
 }
 
+// `sealsEveryVisibleRow` is set only for the seals that start an epoch (`adoptAuditEpoch`).
 type PassContext = {
   horizon: string
   bound: string
   candidate: WatermarkCandidate
   batchSize: number
   budgetMs: number
+  sealsEveryVisibleRow: boolean
+}
+
+type PassSnapshot = {
+  acquired: boolean
+  horizon: string
+  xid: string
 }
 
 type StallReason = "horizon_behind_seal" | "unencodable_row"
@@ -84,6 +104,19 @@ type FinishedPass = {
   sealerStatus: AuditSealerStatus | null
 }
 
+export type AuditEpochAdoption =
+  | { status: "busy" | "not_moved" }
+  | { status: "adopted"; epoch: number; sealNo: string; seals: number; rows: number }
+
+export type AdoptionActor = Extract<AuditActor, { type: "host_cli" }>
+
+type FinishedAdoption = {
+  adoption: AuditEpochAdoption
+  sealerStatus: AuditSealerStatus | null
+}
+
+const BUSY_ADOPTION: FinishedAdoption = { adoption: { status: "busy" }, sealerStatus: null }
+
 // One pass of `audit.seal.sweep` (design "Sealer"). It seals, in `seq` order, the rows every
 // transaction below the horizon committed, reading only above the current epoch's watermark, and
 // writes one seal per batch. A pass that cannot move on stops with an error and the stalled status
@@ -104,7 +137,8 @@ export async function runAuditSealingPass(
     (transaction) =>
       sealInTransaction(transaction, sequenceBound, {
         batchSize: options.batchSize ?? SEAL_BATCH_SIZE,
-        budgetMs: options.budgetMs ?? PASS_BUDGET_MS
+        budgetMs: options.budgetMs ?? PASS_BUDGET_MS,
+        sealsEveryVisibleRow: false
       }),
     { isolationLevel: "repeatable read" }
   )
@@ -116,22 +150,116 @@ export async function runAuditSealingPass(
   return pass.result
 }
 
+// `remit:audit adopt`, which the command runs only after verification passed. When the database
+// moved to a cluster whose transaction ids start below the current epoch's last seal, the sealer
+// stops (`horizon_behind_seal`) rather than guess. Adopting starts a new epoch: its first seals
+// record this cluster's horizon, so the sealer's check compares against them from then on, and they
+// seal every committed row no seal holds, whatever its transaction id. Rows carried over from the
+// old cluster hold ids this cluster may not reach for a long time, so the horizon rule alone would
+// leave them unsealed. Every transaction below the horizon has ended and the snapshot sees what it
+// committed, so nothing below the horizon is left behind, which is what the caught-up flag on the
+// last of these seals claims. The `audit.chain.adopted` entry is written in the same transaction,
+// so the epoch's first seals hold it.
+//
+// It returns `not_moved` when the horizon is not below the last seal: nothing moved, and a new
+// epoch would only reset what verification bounds by the old one.
+export async function adoptAuditEpoch(actor: AdoptionActor): Promise<AuditEpochAdoption> {
+  for (let attempt = 1; ; attempt += 1) {
+    const sequenceBound = await readSequenceBound()
+    const finished = await database.transaction(
+      (transaction) => adoptInTransaction(transaction, sequenceBound, actor),
+      { isolationLevel: "repeatable read" }
+    )
+
+    if (finished.adoption.status !== "busy" || attempt >= ADOPT_LOCK_ATTEMPTS) {
+      if (finished.sealerStatus) await recordAuditSealerStatus(finished.sealerStatus)
+
+      return finished.adoption
+    }
+
+    await sleep(ADOPT_LOCK_RETRY_MS)
+  }
+}
+
+async function adoptInTransaction(
+  transaction: SealTransaction,
+  sequenceBound: string,
+  actor: AdoptionActor
+): Promise<FinishedAdoption> {
+  const snapshot = await takePassSnapshot(transaction)
+
+  if (!snapshot?.acquired) return BUSY_ADOPTION
+
+  const lastSeal = await readLastSeal(transaction)
+
+  if ((await readCommittedLastSealNo()) !== (lastSeal?.seal_no ?? null)) return BUSY_ADOPTION
+
+  if (!lastSeal || !isHorizonBehindSeal(snapshot.horizon, lastSeal.horizon)) {
+    return { adoption: { status: "not_moved" }, sealerStatus: null }
+  }
+
+  const chain: SealChain = {
+    sealNo: BigInt(lastSeal.seal_no) + 1n,
+    epoch: lastSeal.epoch + 1,
+    previousChainHash: Buffer.from(lastSeal.chain_hash, "hex"),
+    genesisNonce: null,
+    watermark: lastSeal.watermark
+  }
+  const sealNo = chain.sealNo.toString()
+  const epoch = chain.epoch
+  const candidate = { seq: sequenceBound, xid: snapshot.xid }
+
+  await writeAuditEntry(transaction, "audit.chain.adopted", {
+    actor,
+    target: { type: "instance", id: null },
+    metadata: { epoch, sealNo }
+  })
+
+  const pass = await sealBatches(
+    transaction,
+    {
+      horizon: snapshot.horizon,
+      // Only this pass's candidate: the last seal's transaction id was taken on the cluster the
+      // database left and says nothing about this one.
+      bound: chooseWatermarkBound({
+        watermark: lastSeal.watermark,
+        horizon: snapshot.horizon,
+        candidates: [candidate]
+      }),
+      candidate,
+      batchSize: SEAL_BATCH_SIZE,
+      budgetMs: Number.POSITIVE_INFINITY,
+      sealsEveryVisibleRow: true
+    },
+    chain
+  )
+
+  // Thrown, so the transaction rolls back and no half-sealed epoch is left: the encoding refused a
+  // row, which the sealer's log names by `seq`.
+  if (pass.result.status !== "sealed") {
+    throw new Error(
+      "An audit row the encoding refuses stops the adoption, and nothing was adopted. The error logged before this one names its seq."
+    )
+  }
+
+  return {
+    adoption: {
+      status: "adopted",
+      epoch,
+      sealNo,
+      seals: pass.result.seals,
+      rows: pass.result.rows
+    },
+    sealerStatus: pass.sealerStatus
+  }
+}
+
 async function sealInTransaction(
   transaction: SealTransaction,
   sequenceBound: string,
-  limits: Pick<PassContext, "batchSize" | "budgetMs">
+  limits: Pick<PassContext, "batchSize" | "budgetMs" | "sealsEveryVisibleRow">
 ): Promise<FinishedPass> {
-  // One statement, so the snapshot it takes comes before the transaction id it assigns, and in an
-  // idle database the two are equal: the pass's own candidate is then cashed at once.
-  const [snapshot] = await transaction.execute<{
-    acquired: boolean
-    horizon: string
-    xid: string
-  }>(sql`
-    SELECT pg_try_advisory_xact_lock(${AUDIT_SEALER_LOCK_ID}::bigint) AS acquired,
-      pg_snapshot_xmin(pg_current_snapshot())::text AS horizon,
-      pg_current_xact_id()::text AS xid
-  `)
+  const snapshot = await takePassSnapshot(transaction)
 
   if (!snapshot?.acquired) return BUSY_PASS
 
@@ -251,6 +379,18 @@ async function sealBatches(
   } while (Date.now() - startedAt < context.budgetMs)
 
   return finishPass(transaction, { stalled: null, watermark: chain.watermark, seals, rows })
+}
+
+// One statement, so the snapshot it takes comes before the transaction id it assigns, and in an
+// idle database the two are equal: the pass's own candidate is then cashed at once.
+async function takePassSnapshot(transaction: SealTransaction): Promise<PassSnapshot | undefined> {
+  const [snapshot] = await transaction.execute<PassSnapshot>(sql`
+    SELECT pg_try_advisory_xact_lock(${AUDIT_SEALER_LOCK_ID}::bigint) AS acquired,
+      pg_snapshot_xmin(pg_current_snapshot())::text AS horizon,
+      pg_current_xact_id()::text AS xid
+  `)
+
+  return snapshot
 }
 
 // Seal 0 starts the chain from a fresh nonce: its previous chain hash is the genesis hash, which is
@@ -389,7 +529,8 @@ async function readCommittedLastSealNo(): Promise<string | null> {
 
 // An index range on `seq` above the cursor, never a scan of the whole table (A45). Rows with
 // `tx_id` at or above the horizon are left for a later pass: their transactions may still be open.
-// It reads one row more than a batch, which tells the pass whether the batch is its last.
+// The seals that start an epoch take every row the snapshot sees instead (`adoptAuditEpoch`). It
+// reads one row more than a batch, which tells the pass whether the batch is its last.
 async function selectSealableRows(
   transaction: SealTransaction,
   cursor: string,
@@ -401,13 +542,18 @@ async function selectSealableRows(
 // Exported so `__tests__/sealer.integration.test.ts` can EXPLAIN the exact statement a pass runs.
 export function sealableRowsQuery(
   cursor: string,
-  context: Pick<PassContext, "horizon" | "batchSize">
+  context: Pick<PassContext, "horizon" | "batchSize"> &
+    Partial<Pick<PassContext, "sealsEveryVisibleRow">>
 ) {
+  const belowHorizon = context.sealsEveryVisibleRow
+    ? sql``
+    : sql`AND a.tx_id < ${context.horizon}::xid8`
+
   return sql`
     SELECT ${AUDIT_ROW_COLUMNS}
     FROM audit_logs a
     WHERE a.seq > ${cursor}::bigint
-      AND a.tx_id < ${context.horizon}::xid8
+      ${belowHorizon}
       AND NOT EXISTS (SELECT 1 FROM audit_sealed_rows s WHERE s.seq = a.seq)
     ORDER BY a.seq
     LIMIT ${context.batchSize + 1}

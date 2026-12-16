@@ -1,0 +1,2 @@
+ALTER TABLE "evidence_checkpoints" ADD COLUMN "endorses_key_id" text;--> statement-breakpoint
+ALTER TABLE "evidence_checkpoints" ADD CONSTRAINT "chk_evidence_checkpoints_endorses_key_id" CHECK ("evidence_checkpoints"."endorses_key_id" ~ '^[0-9a-f]{64}$' AND "evidence_checkpoints"."endorses_key_id" <> "evidence_checkpoints"."key_id");

@@ -2,6 +2,8 @@ import chalk from "chalk"
 
 import { type VerifyFinding, type VerifyFindingCode } from "@/features/auditChain/services"
 
+import { type AuditAdoptReport } from "./runAdopt"
+import { type AuditRotateKeyReport } from "./runRotateKey"
 import { type AuditVerifyCheckpoint, type AuditVerifyReport } from "./runVerify"
 
 const FINDING_TEXT: Record<VerifyFindingCode, string> = {
@@ -26,7 +28,8 @@ const FINDING_TEXT: Record<VerifyFindingCode, string> = {
     "The anchor log holds a newer checkpoint and no fork line explains it: the database was rolled back outside remit:restore.",
   anchor_log_broken: "An anchor line does not name the line before it.",
   anchor_signature_invalid: "An anchor line's signature does not verify.",
-  anchor_key_unendorsed: "The signing key changed with no key_reset line.",
+  anchor_key_unendorsed:
+    "The signing key changed with neither a checkpoint of the old key endorsing it nor a key_reset line.",
   anchor_key_missing: "An anchored key is not in audit_signing_keys.",
   encoding_version_unknown: "A row was sealed under an encoding version this build does not know.",
   anchor_log_missing: "The database holds checkpoints but this anchor holds no line.",
@@ -73,6 +76,53 @@ export function formatAuditVerifyReport(report: AuditVerifyReport): string {
       ? ["Findings:", ...report.findings.map(formatFinding)]
       : ["Findings: none"])
   ].join("\n")
+}
+
+const RESTART_WORKER =
+  "Restart the worker so it signs with the new key: it reads the key only when it starts."
+
+const ADOPT_OUTCOME_TEXT: Record<Exclude<AuditAdoptReport["outcome"], "adopted">, string> = {
+  not_verified: "Nothing adopted: the chain did not verify.",
+  not_moved:
+    "Nothing adopted: the horizon is not below the last seal, so the database has not moved to another cluster.",
+  busy: "Nothing adopted: another holder kept the sealer's lock, which only a restore does for long."
+}
+
+export function formatAuditAdoptReport(report: AuditAdoptReport): string {
+  const verification = formatAuditVerifyReport(report.verify)
+
+  if (report.outcome !== "adopted") {
+    return [verification, "", ADOPT_OUTCOME_TEXT[report.outcome]].join("\n")
+  }
+
+  const { adoption } = report
+
+  return [
+    verification,
+    "",
+    `Adopted: epoch ${adoption.epoch} starts at seal ${adoption.sealNo}, ${adoption.seals} seals holding ${adoption.rows} rows.`,
+    `Epoch checkpoint: ${formatCheckpoint(report.checkpoint)}`
+  ].join("\n")
+}
+
+export function formatAuditRotateKeyReport(report: AuditRotateKeyReport): string {
+  switch (report.outcome) {
+    case "rotated":
+      return [
+        `Signing key rotated: key ${report.keyId} replaces key ${report.previousKeyId}, which endorsed it in checkpoint ${report.checkpointNo}.`,
+        RESTART_WORKER
+      ].join("\n")
+    case "reset":
+      return [
+        `Signing key reset: key ${report.keyId} replaces a lost key, introduced by a key_reset line that verify reports as a warning.`,
+        `Checkpoint: ${formatCheckpoint(report.checkpoint)}`,
+        RESTART_WORKER
+      ].join("\n")
+    case "busy":
+      return "Signing key not rotated: another holder kept the sealer's lock. Nothing changed."
+    case "no_seal":
+      return "Signing key not rotated: nothing is sealed yet, so no checkpoint can endorse a new key. Nothing changed."
+  }
 }
 
 function formatCheckpoint(checkpoint: AuditVerifyCheckpoint): string {

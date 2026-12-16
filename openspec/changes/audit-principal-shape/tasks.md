@@ -251,7 +251,7 @@ passes `pnpm lint` and `pnpm typecheck`. Each task that changes behaviour adds i
   - Verify: `IT features/auditChain scripts`,
     `pnpm exec vitest run apps/web/features/auditChain tests/docs/packaging.test.ts`
 
-- [ ] 14. `remit:audit adopt` and `rotate-key [--lost]` (A38)
+- [x] 14. `remit:audit adopt` and `rotate-key [--lost]` (A38)
   - Do:
     - `adopt` records a new epoch after verify passes.
     - `rotate-key` makes the old key sign a checkpoint that endorses the new `key_id`.

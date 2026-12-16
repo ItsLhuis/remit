@@ -51,6 +51,21 @@ function signHead(sealNo: "0" | "1", key: CheckpointSigner = signer, overrides =
   )
 }
 
+// The checkpoint `remit:audit rotate-key` takes: the head signed by `key`, naming the key after it.
+function signEndorsement(sealNo: "0" | "1", key: CheckpointSigner, endorsed: CheckpointSigner) {
+  const head = signHead(sealNo, key)
+
+  return signCheckpoint(
+    {
+      instance: INSTANCE,
+      audit: head.body.streams.audit,
+      createdAtMicros: head.body.created_at,
+      endorsesKeyId: signHead(sealNo, endorsed).keyId
+    },
+    key
+  )
+}
+
 function stored(checkpointNo: string, signed: ReturnType<typeof signHead>): StoredCheckpoint {
   return {
     checkpointNo,
@@ -221,6 +236,38 @@ describe("anchored checkpoints", () => {
 
     expect(found(result)).toEqual([
       { code: "anchor_key_unendorsed", checkpointNo: null, line: 2, count: null }
+    ])
+  })
+
+  test("it should trust a key a checkpoint signed by a trusted key endorses, with no finding", () => {
+    const endorsing = signEndorsement("0", signer, otherSigner)
+    const second = signHead("1", otherSigner)
+    const result = checkCheckpoints(
+      evidence({
+        checkpointsInOrder: [stored("0", endorsing), stored("1", second)],
+        log: logText([endorsing.entry, second.entry])
+      })
+    )
+
+    expect(found(result)).toEqual([])
+    expect(result.latestAnchored).toEqual({ sealNo: "1", chainHash: "02".repeat(32) })
+  })
+
+  test("it should not trust a key an untrusted key endorses", () => {
+    const thirdSigner = makeSigner()
+    const result = checkCheckpoints(
+      evidence({
+        log: logText([
+          signHead("0").entry,
+          signEndorsement("0", otherSigner, thirdSigner).entry,
+          signHead("1", thirdSigner).entry
+        ])
+      })
+    )
+
+    expect(found(result)).toEqual([
+      { code: "anchor_key_unendorsed", checkpointNo: null, line: 2, count: null },
+      { code: "anchor_key_unendorsed", checkpointNo: null, line: 3, count: null }
     ])
   })
 

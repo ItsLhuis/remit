@@ -7,7 +7,8 @@ export {
   computeKeyId,
   isCheckpointDue,
   parseCheckpointBody,
-  signCheckpoint
+  signCheckpoint,
+  signKeyReset
 } from "./checkpoint"
 
 export { type AuditRowInput } from "./encoding"

@@ -3,6 +3,7 @@ import { type AuditEventMap } from "@/lib/audit/events"
 
 import {
   type AuditChainVerification,
+  type AuditCheckpointResult,
   takeForcedAuditCheckpoint,
   verifyAuditChain
 } from "@/features/auditChain/server"
@@ -138,8 +139,12 @@ async function takeVerifiedCheckpoint(input: RunAuditVerifyInput): Promise<Audit
     return { taken: false, reason: "no_signing_key" }
   }
 
-  const result = await takeForcedAuditCheckpoint(signer, { logPath: input.anchorLogPath })
+  return describeCheckpoint(
+    await takeForcedAuditCheckpoint(signer, { logPath: input.anchorLogPath })
+  )
+}
 
+export function describeCheckpoint(result: AuditCheckpointResult): AuditVerifyCheckpoint {
   switch (result.status) {
     case "taken":
       return { taken: true, checkpointNo: result.checkpointNo }

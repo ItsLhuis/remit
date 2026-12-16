@@ -8,11 +8,15 @@ import { afterEach, beforeEach, describe, expect, test } from "vitest"
 import { findWorkspaceRoot } from "@/lib/config/workspaceRoot"
 
 import {
+  assertAuditSigningKeyLost,
   AUDIT_SIGNING_KEY_FILE_VARIABLE,
   AuditSigningKeyError,
   createAuditSigningKeyFile,
+  discardStagedAuditSigningKey,
+  installAuditSigningKey,
   loadAuditSigningKey,
-  resolveAuditSigningKeyPath
+  resolveAuditSigningKeyPath,
+  stageAuditSigningKey
 } from "../signingKey"
 
 let directory: string
@@ -110,6 +114,65 @@ describe("audit signing key", () => {
   test("it should resolve a relative key path against the workspace root", () => {
     expect(resolveAuditSigningKeyPath("secrets/audit-signing.key")).toBe(
       path.join(findWorkspaceRoot(), "secrets", "audit-signing.key")
+    )
+  })
+})
+
+describe("replacing the audit signing key", () => {
+  test("it should stage a new key beside the file, leave the old one until installed, then replace it", async () => {
+    const keyPath = path.join(directory, "audit-signing.key")
+    const environment = { [AUDIT_SIGNING_KEY_FILE_VARIABLE]: keyPath }
+    const old = await createAuditSigningKeyFile(keyPath, { keepExisting: false })
+
+    const staged = await stageAuditSigningKey(environment)
+    const beforeInstall = await loadAuditSigningKey(environment)
+
+    await installAuditSigningKey(staged)
+
+    expect(staged.stagedPath).toBe(`${keyPath}.next`)
+    expect(beforeInstall.publicKey.equals(old.key.publicKey)).toBe(true)
+    expect((await loadAuditSigningKey(environment)).publicKey.equals(staged.key.publicKey)).toBe(
+      true
+    )
+    await expect(stat(staged.stagedPath)).rejects.toThrow(/ENOENT/)
+  })
+
+  test("it should replace a staged key a stopped run left, and discard one on request", async () => {
+    const keyPath = path.join(directory, "audit-signing.key")
+    const environment = { [AUDIT_SIGNING_KEY_FILE_VARIABLE]: keyPath }
+
+    await writeFile(`${keyPath}.next`, "left behind\n")
+
+    const staged = await stageAuditSigningKey(environment)
+    const stagedText = await readFile(staged.stagedPath, "utf8")
+
+    await discardStagedAuditSigningKey(staged)
+
+    expect(Buffer.from(stagedText.trim(), "base64")).toHaveLength(32)
+    await expect(stat(staged.stagedPath)).rejects.toThrow(/ENOENT/)
+  })
+
+  test("it should take a key as lost only when the file is missing or holds no seed", async () => {
+    const keyPath = path.join(directory, "audit-signing.key")
+    const environment = { [AUDIT_SIGNING_KEY_FILE_VARIABLE]: keyPath }
+
+    await expect(assertAuditSigningKeyLost(environment)).resolves.toBeUndefined()
+
+    await writeFile(keyPath, "damaged\n")
+    await expect(assertAuditSigningKeyLost(environment)).resolves.toBeUndefined()
+
+    await rm(keyPath)
+    await createAuditSigningKeyFile(keyPath, { keepExisting: false })
+    await expect(assertAuditSigningKeyLost(environment)).rejects.toThrow(
+      /still holds a key.*pnpm remit:audit rotate-key/
+    )
+  })
+
+  test("it should refuse to take a key file it cannot read as lost", async () => {
+    const environment = { [AUDIT_SIGNING_KEY_FILE_VARIABLE]: directory }
+
+    await expect(assertAuditSigningKeyLost(environment)).rejects.toThrow(
+      /cannot be read \(EISDIR\), and may still hold the key/
     )
   })
 })

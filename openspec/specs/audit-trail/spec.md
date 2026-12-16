@@ -192,8 +192,9 @@ The `remit:*` commands load the database only after their environment, so they b
 (`apps/web/scripts/core/audit/operationalAudit.ts`) inserts them through `insertAuditRowWithDrizzle`
 (`apps/web/lib/audit/drizzleInsert.ts`), which takes the executor and table as arguments, and key
 rotation, holding only a postgres.js client, through `insertAuditRowWithPostgres`
-(`apps/web/lib/audit/postgresInsert.ts`). Who each writing path names as its actor is
-`openspec/specs/audit-actors/spec.md`.
+(`apps/web/lib/audit/postgresInsert.ts`), as the signing key changes in
+`apps/web/features/auditChain/checkpointWrites.ts` do on the connection that holds the anchor lock.
+Who each writing path names as its actor is `openspec/specs/audit-actors/spec.md`.
 
 `apps/web/database/schema/auditLogs.ts` declares the table, its indexes and the two principal
 checks. `apps/web/drizzle/migrations/0001_insert_only_guards.sql` holds the UPDATE, DELETE and

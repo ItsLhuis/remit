@@ -145,11 +145,11 @@ Enforced by: `apps/web/lib/auditChain/__tests__/anchorLog.test.ts` `apps/web/fea
 The system SHALL read the 32-byte Ed25519 seed, base64, from the file `REMIT_AUDIT_SIGNING_KEY_FILE`
 names, and the web server's environment schema SHALL declare neither that variable nor the key. The
 worker SHALL refuse to start without a readable key, naming `pnpm remit:generate-audit-signing-key`
-and the variable. Only the sealer's job module, the auditChain server door and the commands SHALL
-import the key loader. Nothing SHALL overwrite a key file. In Compose only `worker` SHALL receive
-the key, as a file secret. Before they start the stack, the installer and the upgrade SHALL create
-the file at the path Compose resolves when missing, make it readable only by the image's user, and
-refuse a path that is not a regular file or lies inside the data directory `app` mounts.
+and the variable. Only the sealer's job, the auditChain server door and the commands SHALL import
+the key loader. Only `remit:audit rotate-key` SHALL replace a key file. In Compose only `worker`
+SHALL get the key, as a file secret. Before starting the stack, the installer and the upgrade SHALL
+create the file at the path Compose resolves when missing, make it readable only by the image's
+user, and refuse a path that is not a regular file or lies in the data directory `app` mounts.
 
 #### Scenario: The worker starts without a key
 
@@ -286,10 +286,10 @@ database fill a lost log with its own history.
 ### D5: The key is a file only the worker reads, never an environment variable
 
 The web process validates `lib/config/envSchema.ts` and reads the root `.env` in development, so the
-key is a file whose path only the worker and the commands read, and that schema never declares it. A
-key file is never overwritten, because a replaced key signs checkpoints no earlier key endorsed.
-Rejected: deriving the key from `REMIT_ENCRYPTION_KEY`, which a rotation would orphan and whose leak
-would grant both decryption and forgery; the key in `.env`.
+key is a file whose path only the worker and the commands read, and that schema never declares it.
+Only `remit:audit rotate-key` replaces it: a key swapped otherwise signs checkpoints no earlier key
+endorsed. Rejected: deriving it from `REMIT_ENCRYPTION_KEY`, which a rotation would orphan and whose
+leak would grant both decryption and forgery; the key in `.env`.
 
 ## Known limits
 

@@ -15,6 +15,7 @@ import {
   isCheckpointDue,
   parseCheckpointBody,
   signCheckpoint,
+  signKeyReset,
   verifyAnchorStatementSignature,
   verifyCheckpointSignature
 } from "../checkpoint"
@@ -268,6 +269,23 @@ describe("signed checkpoint", () => {
     ).toBe(false)
   })
 
+  test("it should sign the key it endorses into the body, so the endorsement cannot be moved", () => {
+    const { signer } = makeSigner()
+    const endorsed = computeKeyId(makeSigner().rawPublicKey)
+
+    const signed = signCheckpoint({ ...content, endorsesKeyId: endorsed }, signer)
+    const withoutEndorsement = { ...signed.body }
+
+    delete withoutEndorsement.endorses
+
+    expect(signed.body.endorses).toBe(endorsed)
+    expect(verifyCheckpointSignature(signed.body, signed.publicKey, signed.signature)).toBe(true)
+    expect(verifyCheckpointSignature(withoutEndorsement, signed.publicKey, signed.signature)).toBe(
+      false
+    )
+    expect(signCheckpoint(content, signer).body).not.toHaveProperty("endorses")
+  })
+
   test("it should not verify a body that names another key, even when the signature checks out", () => {
     const { signer, rawPublicKey } = makeSigner()
     const misnamed = { ...body, key_id: computeKeyId(makeSigner().rawPublicKey) }
@@ -297,6 +315,26 @@ describe("fork and key_reset signatures", () => {
       )
     ).toBe(false)
     expect(verifyAnchorStatementSignature("fork", { ratio: 0.5 }, publicKey, signature)).toBe(false)
+  })
+
+  test("it should sign a key_reset under the key it introduces, naming that key and the chain", () => {
+    const { signer, rawPublicKey } = makeSigner()
+
+    const entry = signKeyReset({ instance: GENESIS, createdAtMicros: "1765280160000000" }, signer)
+
+    expect(entry).toMatchObject({
+      kind: "key_reset",
+      body: {
+        format: "remit-key-reset-v1",
+        instance: GENESIS,
+        key_id: computeKeyId(rawPublicKey),
+        created_at: "1765280160000000"
+      },
+      public_key: rawPublicKey.toString("base64")
+    })
+    expect(
+      verifyAnchorStatementSignature("key_reset", entry.body, entry.public_key, entry.signature)
+    ).toBe(true)
   })
 })
 
