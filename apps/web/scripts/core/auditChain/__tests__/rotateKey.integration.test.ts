@@ -2,7 +2,7 @@ import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import path from "node:path"
 
-import { afterEach, beforeEach, expect, test } from "vitest"
+import { afterEach, beforeEach, expect, test, vi } from "vitest"
 
 import { writeAuditEntry } from "@/lib/audit"
 
@@ -14,6 +14,7 @@ import {
 
 import * as schema from "@/database/schema"
 
+import { AUDIT_SEALER_LOCK_ID } from "@/features/auditChain/chainTransaction"
 import { takeForcedAuditCheckpoint } from "@/features/auditChain/server"
 import { computeKeyId } from "@/features/auditChain/services"
 import { runAuditSealingPass } from "@/features/auditChain/systemWrites"
@@ -22,6 +23,13 @@ import { client, database } from "@/tests/integration/database"
 
 import { runAuditRotateKey } from "../runRotateKey"
 import { runAuditVerify } from "../runVerify"
+
+// The wait for the sealer's lock, about fifteen seconds, ends at once, so a test holding the lock
+// stays quick.
+vi.mock("node:timers/promises", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("node:timers/promises")>()),
+  setTimeout: async () => undefined
+}))
 
 let directory: string
 let logPath: string
@@ -210,4 +218,69 @@ test("a staged key left by a run that stopped before anchoring is replaced by th
     outcome: "rotated",
     keyId: computeKeyId((await loadAuditSigningKey(environment)).publicKey)
   })
+})
+
+test("a rotation refuses while another holder has the sealer's lock and leaves the key file as it was", async () => {
+  const old = await createAuditSigningKeyFile(keyPath, { keepExisting: false })
+  await sealEntries(1)
+
+  const holder = await client.reserve()
+
+  try {
+    await holder`SELECT pg_advisory_lock(${AUDIT_SEALER_LOCK_ID}::bigint)`
+
+    const report = await runAuditRotateKey({ lost: false, anchorLogPath: logPath, environment })
+
+    expect(report).toEqual({ outcome: "busy", exitCode: 2 })
+    expect((await loadAuditSigningKey(environment)).publicKey.equals(old.key.publicKey)).toBe(true)
+    await expect(stat(`${keyPath}.next`)).rejects.toThrow(/ENOENT/)
+    expect(await readKeyEntries("audit.signing_key.rotated")).toEqual([])
+  } finally {
+    await holder`SELECT pg_advisory_unlock(${AUDIT_SEALER_LOCK_ID}::bigint)`
+    holder.release()
+  }
+})
+
+test("a rotation that cannot read the current key fails and names the lost-key reset", async () => {
+  await sealEntries(1)
+
+  const rotation = runAuditRotateKey({ lost: false, anchorLogPath: logPath, environment })
+
+  await expect(rotation).rejects.toThrow(/rotate-key --lost/)
+  await expect(stat(`${keyPath}.next`)).rejects.toThrow(/ENOENT/)
+  expect(await readKeyEntries("audit.signing_key.rotated")).toEqual([])
+})
+
+// The key change commits before its anchor line is appended, so a failed append leaves an entry
+// naming a key that was discarded; the failure names that key so the entry can be explained.
+test("a rotation whose anchor line cannot be written discards the new key and names the one its entry records", async () => {
+  const old = await createAuditSigningKeyFile(keyPath, { keepExisting: false })
+  await sealEntries(1)
+  await writeFile(path.join(directory, "audit"), "a file where the directory should be")
+
+  const rotation = runAuditRotateKey({ lost: false, anchorLogPath: logPath, environment })
+
+  await rotation.catch(() => undefined)
+
+  const entries = await readKeyEntries("audit.signing_key.rotated")
+
+  expect(entries).toHaveLength(1)
+  await expect(rotation).rejects.toThrow(String(entries[0]?.metadata.keyId))
+  expect((await loadAuditSigningKey(environment)).publicKey.equals(old.key.publicKey)).toBe(true)
+  await expect(stat(`${keyPath}.next`)).rejects.toThrow(/ENOENT/)
+})
+
+test("a lost-key reset whose anchor line cannot be written discards the new key and names the one its entry records", async () => {
+  await writeFile(path.join(directory, "audit"), "a file where the directory should be")
+
+  const reset = runAuditRotateKey({ lost: true, anchorLogPath: logPath, environment })
+
+  await reset.catch(() => undefined)
+
+  const entries = await readKeyEntries("audit.signing_key.reset")
+
+  expect(entries).toHaveLength(1)
+  await expect(reset).rejects.toThrow(String(entries[0]?.metadata.keyId))
+  await expect(stat(keyPath)).rejects.toThrow(/ENOENT/)
+  await expect(stat(`${keyPath}.next`)).rejects.toThrow(/ENOENT/)
 })

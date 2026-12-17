@@ -22,6 +22,8 @@ const ROTATE_ACTOR: KeyChangeActor = { type: "host_cli", command: "remit:audit" 
 
 const NOT_ROTATED = 2
 
+type KeyChangeEvent = "audit.signing_key.reset" | "audit.signing_key.rotated"
+
 export type AuditRotateKeyReport =
   | {
       outcome: "rotated"
@@ -43,6 +45,10 @@ export class AuditKeyInstallError extends Error {
   override name = "AuditKeyInstallError"
 }
 
+export class AuditKeyNotAnchoredError extends Error {
+  override name = "AuditKeyNotAnchoredError"
+}
+
 // `remit:audit rotate-key [--lost]` (`openspec/specs/audit-chain-operations/spec.md`). Both replace
 // the key file only after the change is committed and anchored, so a run that stops before leaves
 // the key in place and a clean re-run; the new seed waits beside it (`stageAuditSigningKey`) until
@@ -59,7 +65,7 @@ export async function runAuditRotateKey(
 async function rotateKey(input: RunAuditRotateKeyInput): Promise<AuditRotateKeyReport> {
   const current = await loadCurrentKey(input)
   const staged = await stageAuditSigningKey(input.environment)
-  const result = await discardOnFailure(staged, () =>
+  const result = await discardOnFailure(staged, "audit.signing_key.rotated", () =>
     takeEndorsingAuditCheckpoint(
       current,
       { publicKey: staged.key.publicKey, actor: ROTATE_ACTOR },
@@ -100,7 +106,7 @@ async function resetLostKey(input: RunAuditRotateKeyInput): Promise<AuditRotateK
   const staged = await stageAuditSigningKey(input.environment)
   const keyId = computeKeyId(staged.key.publicKey)
 
-  await discardOnFailure(staged, () =>
+  await discardOnFailure(staged, "audit.signing_key.reset", () =>
     anchorAuditKeyReset(staged.key, ROTATE_ACTOR, { logPath: input.anchorLogPath })
   )
   await install(staged, `A key_reset line introduced key ${keyId}`)
@@ -124,9 +130,13 @@ async function loadCurrentKey(input: RunAuditRotateKeyInput) {
   }
 }
 
-// A staged key that failed to be anchored was never trusted by anything, so it is removed.
+// A staged key that failed to be anchored is trusted by nothing, so it is removed. The key change's
+// transaction commits before its line is appended (`checkpointWrites.ts`), so a failed append
+// leaves an entry and a public key for a key that never took effect: the error names that key, so
+// the operator can tell the entry apart from a change that did.
 async function discardOnFailure<Result>(
   staged: StagedAuditSigningKey,
+  entryEvent: KeyChangeEvent,
   work: () => Promise<Result>
 ): Promise<Result> {
   try {
@@ -134,7 +144,12 @@ async function discardOnFailure<Result>(
   } catch (error) {
     await discardStagedAuditSigningKey(staged)
 
-    throw error
+    const reason = error instanceof Error ? error.message : String(error)
+
+    throw new AuditKeyNotAnchoredError(
+      `${reason} The new key ${computeKeyId(staged.key.publicKey)} was discarded and is not installed. If an ${entryEvent} entry names it, that change was recorded but never anchored: verification never trusts the key, and a re-run records another change.`,
+      { cause: error }
+    )
   }
 }
 

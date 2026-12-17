@@ -56,8 +56,11 @@ export async function loadAuditSigningKey(
 // The first step of replacing the key (`remit:audit rotate-key`): a new seed in `<key file>.next`,
 // synced, while the key file itself is untouched. The caller anchors the change first and moves the
 // staged file into place only after (`installAuditSigningKey`), so a run that stops in between
-// leaves the old key in place. A staged file a stopped run left behind is replaced: no anchored
-// line can rely on it, since it was never installed.
+// leaves the old key in place. A staged file a stopped run left behind is replaced, even one an
+// anchored line already endorsed because that run failed to move it into place. Losing it is
+// harmless: endorsing a key retires none, so the key file's key that endorsed it stays trusted. A
+// key a `key_reset` line introduced is replaced the same way: what it signed verifies by its stored
+// public key, and the re-run introduces another.
 export async function stageAuditSigningKey(
   environment: Environment = process.env
 ): Promise<StagedAuditSigningKey> {

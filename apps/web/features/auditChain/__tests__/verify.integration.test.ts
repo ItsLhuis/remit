@@ -101,16 +101,21 @@ test("a chain nobody touched verifies, and since starts after the newest anchore
   })
 })
 
-test("a chain past ten seals, ten checkpoints and seq 10 is checkpointed at its head and verifies", async () => {
+test("a chain past seal 10, checkpoint 10 and seq 10 is numbered and checkpointed at its head and verifies", async () => {
   await writeEntries(9)
   await seal()
   await writeEntries(2)
   await seal()
 
-  for (let pass = 0; pass < 10; pass += 1) {
+  const checkpointNos: string[] = []
+
+  for (let pass = 0; pass < 12; pass += 1) {
     await writeEntries(1)
     await seal()
-    await takeForcedAuditCheckpoint(signer, { logPath })
+
+    const taken = await takeForcedAuditCheckpoint(signer, { logPath })
+
+    checkpointNos.push(taken.status === "taken" ? taken.checkpointNo : taken.status)
   }
 
   const [checkpoint] = await client<{ checkpoint_no: string; audit_seal_no: string }[]>`
@@ -121,7 +126,8 @@ test("a chain past ten seals, ten checkpoints and seq 10 is checkpointed at its 
   `
   const result = await verify()
 
-  expect(checkpoint).toEqual({ checkpoint_no: "9", audit_seal_no: "11" })
+  expect(checkpointNos).toEqual(Array.from({ length: 12 }, (_, index) => String(index)))
+  expect(checkpoint).toEqual({ checkpoint_no: "11", audit_seal_no: "13" })
   expect(result).toMatchObject({ outcome: "verified", findings: [] })
 })
 

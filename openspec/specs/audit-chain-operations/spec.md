@@ -150,6 +150,11 @@ would only reset what verification bounds by the earlier epoch.
 
 - Rotation retires no key: a leaked old key still signs checkpoints verification trusts
   (`services/verifyAnchors.ts`)
+- A recorded key change can be one whose anchoring failed: the `audit.signing_key.rotated` or
+  `audit.signing_key.reset` entry and the new public key commit before the anchor line is appended,
+  so a failed append leaves them while the staged seed is discarded, and a re-run records another
+  change. The failure names the discarded key's id (`runRotateKey.ts`); verification never trusts
+  that key, as no anchor line endorses or introduces it
 - Replacing the key needs write access to the key file's directory. Where the key file is a
   read-only mount, such as a Compose file secret, `rotate-key` fails before anchoring if it cannot
   stage the new seed, or after anchoring names the staged seed to move by hand (`runRotateKey.ts`)

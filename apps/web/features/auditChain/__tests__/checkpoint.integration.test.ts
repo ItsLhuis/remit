@@ -86,7 +86,7 @@ async function readCheckpoints(): Promise<StoredCheckpoint[]> {
         (extract(epoch FROM created_at) * 1000000)::bigint::text AS created_at_micros, key_id,
         signature
       FROM evidence_checkpoints
-      ORDER BY checkpoint_no
+      ORDER BY evidence_checkpoints.checkpoint_no
     `)
   ]
 }

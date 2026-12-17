@@ -3,12 +3,13 @@ import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import path from "node:path"
 
-import { afterEach, beforeEach, expect, test } from "vitest"
+import { afterEach, beforeEach, expect, test, vi } from "vitest"
 
 import { writeAuditEntry } from "@/lib/audit"
 
 import * as schema from "@/database/schema"
 
+import { AUDIT_SEALER_LOCK_ID } from "@/features/auditChain/chainTransaction"
 import { type CheckpointSigner, computeChainHash } from "@/features/auditChain/services"
 import { runAuditSealingPass } from "@/features/auditChain/systemWrites"
 
@@ -16,6 +17,13 @@ import { client, database } from "@/tests/integration/database"
 
 import { runAuditAdopt } from "../runAdopt"
 import { runAuditVerify } from "../runVerify"
+
+// The waits for the sealer's lock, about fifteen seconds each for the verification's checkpoint and
+// for the adoption, end at once, so a test holding the lock stays within its timeout.
+vi.mock("node:timers/promises", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("node:timers/promises")>()),
+  setTimeout: async () => undefined
+}))
 
 // How far below the old cluster's transaction ids the new cluster starts.
 const CLUSTER_ID_DROP = 1_000_000n
@@ -68,7 +76,7 @@ async function simulateClusterMove(): Promise<void> {
       row_count::text, rows_digest, chain_hash,
       (extract(epoch FROM sealed_at) * 1000000)::bigint::text AS sealed_at_micros
     FROM audit_seals
-    ORDER BY seal_no DESC
+    ORDER BY audit_seals.seal_no DESC
     LIMIT 2
   `
 
@@ -128,7 +136,15 @@ function verify() {
 
 async function readSeals() {
   return client<{ seal_no: string; epoch: number; first_seq: string; last_seq: string }[]>`
-    SELECT seal_no::text, epoch, first_seq::text, last_seq::text FROM audit_seals ORDER BY seal_no
+    SELECT seal_no::text, epoch, first_seq::text, last_seq::text
+    FROM audit_seals
+    ORDER BY audit_seals.seal_no
+  `
+}
+
+async function readAdoptedEntries() {
+  return client<{ seq: string }[]>`
+    SELECT seq::text FROM audit_logs WHERE event = 'audit.chain.adopted'
   `
 }
 
@@ -200,6 +216,48 @@ test("adopt refuses when the database has not moved", async () => {
 
   expect(report).toMatchObject({ outcome: "not_moved", exitCode: 2 })
   expect((await readSeals()).map((seal) => seal.epoch)).toEqual([0])
+})
+
+test("adopt rolls back when a row the encoding refuses waits to be sealed", async () => {
+  await writeEntries(2)
+  await runAuditSealingPass()
+  await writeEntries(2)
+  await runAuditSealingPass()
+  await simulateClusterMove()
+  await writeEntries(2)
+  await client`
+    INSERT INTO audit_logs (event, actor_type, actor_id, auth_method, metadata)
+    VALUES ('settings.mcp.updated', 'system', 'probe', 'none', '{"count": 1.0}'::jsonb)
+  `
+
+  const adoption = adopt()
+
+  await expect(adoption).rejects.toThrow(/encoding refuses/)
+  expect((await readSeals()).map((seal) => seal.epoch)).toEqual([0, 0])
+  expect(await readAdoptedEntries()).toEqual([])
+})
+
+test("adopt refuses while another holder has the sealer's lock", async () => {
+  await writeEntries(2)
+  await runAuditSealingPass()
+  await writeEntries(2)
+  await runAuditSealingPass()
+  await simulateClusterMove()
+
+  const holder = await client.reserve()
+
+  try {
+    await holder`SELECT pg_advisory_lock(${AUDIT_SEALER_LOCK_ID}::bigint)`
+
+    const report = await adopt()
+
+    expect(report).toMatchObject({ outcome: "busy", exitCode: 2 })
+    expect((await readSeals()).map((seal) => seal.epoch)).toEqual([0, 0])
+    expect(await readAdoptedEntries()).toEqual([])
+  } finally {
+    await holder`SELECT pg_advisory_unlock(${AUDIT_SEALER_LOCK_ID}::bigint)`
+    holder.release()
+  }
 })
 
 function makeSigner(): CheckpointSigner {
