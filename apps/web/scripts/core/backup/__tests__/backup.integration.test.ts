@@ -7,13 +7,18 @@ import { createGunzip } from "node:zlib"
 
 import { eq } from "drizzle-orm"
 
-import { afterEach, beforeEach, expect, test } from "vitest"
+import { afterEach, beforeEach, expect, test, vi } from "vitest"
 
+import { writeAuditEntry } from "@/lib/audit"
+
+import { anchorLogPath, readAnchorLogText } from "@/lib/auditChain/anchorLog"
 import { storage } from "@/lib/storage/s3"
 
 import { auditLogs, settings } from "@/database/schema"
 
-import { database } from "@/tests/integration/database"
+import { runAuditSealingPass } from "@/features/auditChain/systemWrites"
+
+import { client, database } from "@/tests/integration/database"
 
 import { decryptStream, readArchiveHeader } from "../../archive/header"
 import { startS3TestServer } from "../../destination/testing/s3TestServer"
@@ -33,6 +38,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   process.env.PATH = originalPath
+  vi.unstubAllEnvs()
 })
 
 test("writes a decryptable local archive carrying the database and every stored file", async () => {
@@ -107,8 +113,8 @@ test("writes a decryptable local archive carrying the database and every stored 
     .from(auditLogs)
     .where(eq(auditLogs.event, "instance.backup.completed"))
 
-  expect(header.archiveFormatVersion).toBe(2)
-  expect(manifest.archiveFormatVersion).toBe(2)
+  expect(header.archiveFormatVersion).toBe(3)
+  expect(manifest.archiveFormatVersion).toBe(3)
   expect(manifest.destination).toBe("local")
   expect(manifest.encryption?.keyFingerprint).toBe(`sha256:${header.keyFingerprint}`)
   expect(databaseDump).toBeDefined()
@@ -236,20 +242,110 @@ test("preserves the previous successful backup timestamp when remote upload fail
   await rm(tempRoot, { recursive: true, force: true })
 })
 
+test("signs a checkpoint of the audit chain before the dump, anchors it, and records it in the manifest", async () => {
+  const tempRoot = await makeTempDirectory()
+  const outputPath = path.join(tempRoot, "backups", "anchored.remitbak")
+  const shimDir = path.join(tempRoot, "bin")
+  const witnessPath = path.join(tempRoot, "checkpoints-before-dump.txt")
+  await mkdir(shimDir, { recursive: true })
+  await writePgDumpShim(shimDir, witnessPath)
+  for (let entry = 0; entry < 3; entry += 1) {
+    await writeAuditEntry(database, "settings.mcp.updated", {
+      actor: { type: "system", name: "probe", onBehalfOfUserId: null, authMethod: "none" },
+      metadata: { enabled: true }
+    })
+  }
+  await runAuditSealingPass()
+
+  process.env.PATH = `${shimDir}${path.delimiter}${originalPath ?? ""}`
+
+  const { runBackup } = await import("../runBackup")
+  const schema = await import("@/database/schema")
+  const result = await runBackup(database, schema, {
+    databaseUrl: "postgresql://remit_test:remit_test@localhost:5433/remit_test",
+    dryRun: false,
+    encryptionKey: Buffer.from("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", "base64"),
+    help: false,
+    output: outputPath,
+    remitDataDir: tempRoot,
+    skipStatusUpdate: true,
+    yes: true
+  })
+
+  const anchorLines = (await readAnchorLogText(anchorLogPath(tempRoot)))?.trim().split("\n") ?? []
+  const anchored = JSON.parse(anchorLines.at(-1) ?? "{}") as { signature?: string }
+  const [stored] = await client<{ signature: string; audit_seal_no: string }[]>`
+    SELECT signature, audit_seal_no::text FROM evidence_checkpoints
+  `
+
+  expect(result.manifest.auditCheckpoint).toMatchObject({
+    kind: "checkpoint",
+    body: { streams: { audit: { seal_no: "0", last_seq: "3", row_count: "3" } } }
+  })
+  expect(anchorLines).toHaveLength(1)
+  expect(anchored.signature).toBe(result.manifest.auditCheckpoint?.signature)
+  expect(stored).toEqual({
+    signature: result.manifest.auditCheckpoint?.signature,
+    audit_seal_no: "0"
+  })
+  expect((await readFile(witnessPath, "utf8")).trim()).toBe("1")
+
+  await rm(tempRoot, { recursive: true, force: true })
+})
+
+test("refuses a backup where no audit signing key is readable, before it dumps anything", async () => {
+  const tempRoot = await makeTempDirectory()
+  const outputPath = path.join(tempRoot, "backups", "unsigned.remitbak")
+  const shimDir = path.join(tempRoot, "bin")
+  await mkdir(shimDir, { recursive: true })
+  await writePgDumpShim(shimDir)
+  vi.stubEnv("REMIT_AUDIT_SIGNING_KEY_FILE", path.join(tempRoot, "missing.key"))
+
+  process.env.PATH = `${shimDir}${path.delimiter}${originalPath ?? ""}`
+
+  const { runBackup } = await import("../runBackup")
+  const schema = await import("@/database/schema")
+
+  await expect(
+    runBackup(database, schema, {
+      databaseUrl: "postgresql://remit_test:remit_test@localhost:5433/remit_test",
+      dryRun: false,
+      encryptionKey: Buffer.from("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", "base64"),
+      help: false,
+      output: outputPath,
+      remitDataDir: tempRoot,
+      skipStatusUpdate: true,
+      yes: true
+    })
+  ).rejects.toThrow(/Refusing backup: a backup signs a checkpoint.*REMIT_AUDIT_SIGNING_KEY_FILE/)
+  await expect(readFile(outputPath)).rejects.toThrow()
+
+  await rm(tempRoot, { recursive: true, force: true })
+})
+
 async function makeTempDirectory(): Promise<string> {
   return await import("node:fs/promises").then((fs) =>
     fs.mkdtemp(path.join(os.tmpdir(), "remit-backup-"))
   )
 }
 
-async function writePgDumpShim(directory: string): Promise<void> {
+// With `witnessPath`, the shim first writes how many checkpoints the database holds as `pg_dump`
+// starts, which is what tells a checkpoint taken before the dump from one taken after it.
+async function writePgDumpShim(directory: string, witnessPath?: string): Promise<void> {
+  const exec =
+    "docker compose -f ../../docker-compose.test.yml exec -T -e PGPASSWORD=remit_test database_test"
+  const witness = witnessPath
+    ? `${exec} psql -U remit_test -d remit_test -tAc "SELECT count(*) FROM evidence_checkpoints" > "${witnessPath}"`
+    : null
+
   if (process.platform === "win32") {
     const scriptPath = path.join(directory, "pg_dump.cmd")
     await writeFile(
       scriptPath,
       [
         "@echo off",
-        "docker compose -f ../../docker-compose.test.yml exec -T -e PGPASSWORD=remit_test database_test pg_dump -U remit_test -d remit_test %*"
+        ...(witness ? [witness] : []),
+        `${exec} pg_dump -U remit_test -d remit_test %*`
       ].join("\r\n")
     )
     return
@@ -260,7 +356,8 @@ async function writePgDumpShim(directory: string): Promise<void> {
     scriptPath,
     [
       "#!/usr/bin/env sh",
-      'docker compose -f ../../docker-compose.test.yml exec -T -e PGPASSWORD=remit_test database_test pg_dump -U remit_test -d remit_test "$@"'
+      ...(witness ? [witness] : []),
+      `${exec} pg_dump -U remit_test -d remit_test "$@"`
     ].join("\n")
   )
   await chmod(scriptPath, 0o755)

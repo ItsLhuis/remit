@@ -18,6 +18,7 @@ import { pathExists } from "../utils/fs"
 
 import { type BackupCliOptions } from "./args"
 import {
+  type BackupAuditCheckpoint,
   BackupCliError,
   executeBackup,
   redactBackupReason,
@@ -40,7 +41,9 @@ type ListedObjectTotals = {
 
 const BACKUP_ACTOR = { type: "host_cli", command: "remit:backup" } as const
 
+// `auditCheckpoint` is `take` unless a command takes the backup on its way (`BackupAuditCheckpoint`).
 export type RunBackupOptions = BackupCliOptions & {
+  auditCheckpoint?: BackupAuditCheckpoint
   databaseUrl: string
   destinationOverride?: BackupDestination
   encryptionKey: Buffer
@@ -107,6 +110,7 @@ export async function runBackup(
     const result = await executeBackup(database, schema, {
       ...options,
       actor: BACKUP_ACTOR,
+      auditCheckpoint: options.auditCheckpoint ?? "take",
       onPlanned: async (plan) => {
         planSpinner.stop("Backup plan ready.")
         progress.planned = true
@@ -180,6 +184,7 @@ async function runBackupDryRun(
       archivePath: plan.archiveUri,
       manifest: buildBackupManifest({
         appVersion: pkg.version,
+        auditCheckpoint: null,
         checksumsSha256: "0".repeat(64),
         components: {
           database: { size: 0, sha256: "0".repeat(64) },

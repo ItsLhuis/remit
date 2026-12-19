@@ -80,7 +80,8 @@ async function runScheduledBackup(): Promise<void> {
       encryptionKey: Buffer.from(env.REMIT_ENCRYPTION_KEY, "base64"),
       output: null,
       remitDataDir: env.REMIT_DATA_DIR,
-      actor: SCHEDULED_BACKUP_ACTOR
+      actor: SCHEDULED_BACKUP_ACTOR,
+      auditCheckpoint: "take"
     })
 
     logger.info(

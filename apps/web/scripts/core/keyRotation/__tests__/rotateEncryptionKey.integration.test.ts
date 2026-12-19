@@ -290,6 +290,7 @@ async function buildMinimalArchive(encryptionKey: Buffer): Promise<Buffer> {
   const checksums = Buffer.from(`${sha256(databaseDump)}  database/remit.dump\n`, "utf8")
   const manifest = buildBackupManifest({
     appVersion: pkg.version,
+    auditCheckpoint: null,
     checksumsSha256: sha256Hex(checksums),
     components: {
       database: {

@@ -3,6 +3,7 @@ import path from "node:path"
 
 import * as p from "@clack/prompts"
 
+import { anchorLogPath, readAnchorLogText } from "@/lib/auditChain/anchorLog"
 import { acquireBackupLock, findBackupLockHolder } from "@/lib/backups/backupLock"
 import { describeBackupLockHolder } from "@/lib/backups/backupLockHolder"
 
@@ -12,10 +13,21 @@ import pkg from "@/package.json"
 import { buildPreRestoreSnapshotPath, formatArchiveTimestamp } from "../backup/filename"
 
 import { deleteObjectsAbsentFromArchive, putArchivedObjects } from "./applyObjects"
-import { getRestoreHelpText, parseRestoreArgs } from "./args"
+import { getRestoreHelpText, parseRestoreArgs, type RestoreCliOptions } from "./args"
+import {
+  type ArchiveAnchor,
+  checkArchiveAnchor,
+  describeArchiveAnchor,
+  judgeRestoredChain,
+  loadRestoreSigner,
+  readSupersededCheckpoint,
+  restoredChainAnchors,
+  toCheckpointHead
+} from "./auditChain"
 import {
   cleanupRuntimeState,
   replayPreRestoreAuditTrail,
+  RESTORE_ACTOR,
   writeAbortAuditIfAllowed,
   writeRestoreAudit,
   type RestoreRuntimeState
@@ -55,6 +67,7 @@ export async function runRestore(): Promise<void> {
   p.intro("Remit restore")
 
   const state: RestoreRuntimeState = {
+    auditChainHold: null,
     auditTrail: [],
     backupLock: null,
     client: null,
@@ -110,6 +123,12 @@ export async function runRestore(): Promise<void> {
       workDir: state.workDir
     })
 
+    const anchorPath = anchorLogPath(remitDataDir)
+    const archiveAnchor = checkArchiveAnchor(verified.manifest, await readAnchorLogText(anchorPath))
+    const anchorWarning = describeArchiveAnchor(archiveAnchor)
+
+    if (anchorWarning) p.log.warn(anchorWarning)
+
     const databaseName = getDatabaseName(env.DATABASE_URL)
     const schemaComparison = compareArchiveSchema(
       verified.manifest.schemaMigrationId,
@@ -162,6 +181,7 @@ export async function runRestore(): Promise<void> {
     }
 
     const { client, database, schema } = state
+    const signer = await loadRestoreSigner()
 
     // Held from before the snapshot until the process ends, and taken before the started entry so a
     // refused restore leaves no trail of having begun. The snapshot runs the backup pipeline under
@@ -225,7 +245,25 @@ export async function runRestore(): Promise<void> {
       )
     }
 
-    const { storage } = await import("@/lib/storage/s3")
+    const [{ storage }, auditChain] = await Promise.all([
+      import("@/lib/storage/s3"),
+      import("@/features/auditChain/server")
+    ])
+
+    // Held from here until the process ends (design "Restore ordering"): no sealing pass or
+    // checkpoint runs while the database is swapped, migrated, checked and sealed into its epoch.
+    // The anchor log is read once it is held, so its newest checkpoint is still the newest when the
+    // fork line names it.
+    state.auditChainHold = await auditChain.holdAuditChain()
+
+    if (!state.auditChainHold) {
+      throw new RestoreCliError(
+        "Refusing restore: the audit sealer stayed busy. Run pnpm remit:restore again.",
+        "audit-chain-busy"
+      )
+    }
+
+    const supersededCheckpoint = readSupersededCheckpoint(await readAnchorLogText(anchorPath))
 
     // The order is what keeps a failure repairable without an atomic swap: files are
     // written and verified first, the database is replaced in one transaction second, and only then
@@ -240,7 +278,36 @@ export async function runRestore(): Promise<void> {
     // per stale object and the step most likely to fail, and a failure there must leave a migrated
     // database with its operation trail rather than an older schema under a newer build.
     await runPostRestoreMigrations(env.DATABASE_URL)
+    await checkRestoredAuditChain(state, {
+      archiveAnchor,
+      archivePath: formatRestoreSourceForAudit(restoreSource),
+      operationId,
+      options: parsed.data,
+      verifyAuditChain: auditChain.verifyAuditChain
+    })
+
+    const restoredEpoch = await state.auditChainHold.sealRestoredEpoch(RESTORE_ACTOR, operationId)
+    const restoredCheckpoint = archiveAnchor.checkpoint
+      ? toCheckpointHead(archiveAnchor.checkpoint.body.streams.audit)
+      : null
+
     await replayPreRestoreAuditTrail(state)
+
+    // Only once the restored database is sealed into its epoch, so the line names that epoch; and
+    // only when the log holds a checkpoint the restore can supersede.
+    if (supersededCheckpoint) {
+      await auditChain.anchorAuditFork(
+        signer,
+        {
+          restored: restoredCheckpoint,
+          superseded: supersededCheckpoint,
+          epoch: String(restoredEpoch.epoch),
+          sealNo: restoredEpoch.sealNo,
+          snapshot: state.snapshotPath
+        },
+        { logPath: anchorPath }
+      )
+    }
 
     await deleteObjectsAbsentFromArchive(storage, verified.objects)
 
@@ -248,7 +315,11 @@ export async function runRestore(): Promise<void> {
       operationId,
       archiveAppVersion: verified.manifest.appVersion,
       archivePath: formatRestoreSourceForAudit(restoreSource),
-      snapshotPath: state.snapshotPath
+      snapshotPath: state.snapshotPath,
+      restoredCheckpoint: restoredCheckpoint && toAuditCheckpoint(restoredCheckpoint),
+      supersededCheckpoint: supersededCheckpoint && toAuditCheckpoint(supersededCheckpoint),
+      epoch: restoredEpoch.epoch,
+      sealNo: restoredEpoch.sealNo
     })
 
     p.outro("Restore complete.")
@@ -271,6 +342,50 @@ export async function runRestore(): Promise<void> {
 
     process.exit(exitCode)
   }
+}
+
+// Design "Restore ordering", step 5: the restored chain recomputed against the archive's
+// checkpoint, after the migrations and before anything is sealed onto it. A chain that does not
+// verify stops the restore with the restored database in place, which only the pre-restore snapshot
+// undoes, unless `--accept-unverified-audit` overrides it, and the override is recorded.
+async function checkRestoredAuditChain(
+  state: RestoreRuntimeState,
+  input: {
+    archiveAnchor: ArchiveAnchor
+    archivePath: string
+    operationId: string
+    options: RestoreCliOptions
+    verifyAuditChain: typeof import("@/features/auditChain/server").verifyAuditChain
+  }
+): Promise<void> {
+  const verification = await input.verifyAuditChain({
+    since: false,
+    loadAnchors: async () => restoredChainAnchors(input.archivePath, input.archiveAnchor.checkpoint)
+  })
+  const check = judgeRestoredChain(verification.findings)
+
+  if (check.verified) return
+
+  const codes = check.findingCodes.join(", ")
+
+  if (!input.options.acceptUnverifiedAudit) {
+    throw new RestoreCliError(
+      `Restore stopped: the restored audit log does not verify against the archive's checkpoint (${codes}). The restored database is in place; restore the pre-restore snapshot ${state.snapshotPath ?? ""} to go back, or run this restore again with --accept-unverified-audit to finish it.`,
+      "audit-chain-unverified"
+    )
+  }
+
+  p.log.warn(`The restored audit log does not verify (${codes}); --accept-unverified-audit given.`)
+
+  await writeRestoreAudit(state, "instance.restore.audit_unverified", {
+    operationId: input.operationId,
+    archivePath: input.archivePath,
+    findingCodes: check.findingCodes
+  })
+}
+
+function toAuditCheckpoint(head: { seal_no: string; chain_hash: string }) {
+  return { sealNo: head.seal_no, chainHash: head.chain_hash }
 }
 
 function formatRestoreError(error: unknown): string {

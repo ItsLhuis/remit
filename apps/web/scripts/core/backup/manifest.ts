@@ -1,5 +1,7 @@
 import { type StorageBucketName } from "@/lib/storage/bucketNames"
 
+import { type CheckpointEntry } from "@/features/auditChain/services"
+
 import {
   ARCHIVE_FORMAT_VERSION,
   ENCRYPTION_ALGORITHM_NAME,
@@ -25,6 +27,7 @@ export type BackupComponentDescriptor = {
 
 export type BackupManifestInput = {
   appVersion: string
+  auditCheckpoint: CheckpointEntry | null
   checksumsSha256: string
   components: BackupComponentDescriptor
   createdAt: string
@@ -55,6 +58,10 @@ export type BackupManifest = {
     }
   }
   destination: BackupDestination
+  // The signed checkpoint of the audit chain the database dump holds, with the public key that
+  // verifies it: what a restore checks the restored chain against. Null when nothing was sealed
+  // yet, so there was nothing to anchor.
+  auditCheckpoint: CheckpointEntry | null
 }
 
 export function buildBackupManifest(input: BackupManifestInput): BackupManifest {
@@ -83,7 +90,8 @@ export function buildBackupManifest(input: BackupManifestInput): BackupManifest 
         contentTypes: input.components.objects.contentTypes
       }
     },
-    destination: input.destination
+    destination: input.destination,
+    auditCheckpoint: input.auditCheckpoint
   }
 }
 

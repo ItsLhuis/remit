@@ -129,6 +129,19 @@ Between steps 1 and 4 the store holds files of both states. No backup can archiv
 restore holds the backup lock throughout, so a scheduled backup that falls due skips its occurrence
 and a manual one is refused ([Concurrency](#concurrency)).
 
+## Audit log
+
+Restore needs the audit signing key `REMIT_AUDIT_SIGNING_KEY_FILE` names and refuses without it. It
+refuses, before anything is applied, an archive whose audit checkpoint does not verify, and warns
+when the archive carries none (format 2) or is signed by a key the anchor log has never seen. It
+holds the audit sealer's lock from before the database is replaced until it exits, checks the
+restored audit log against the archive's checkpoint, and stops if it does not verify; the restored
+database is then in place and the pre-restore snapshot is the way back. `--accept-unverified-audit`
+finishes such a restore and is audited. It then seals the restored log into a new epoch and appends
+a signed `fork` line to `<REMIT_DATA_DIR>/audit/anchors.jsonl`, which `remit:audit verify` reports
+as the warning `anchor_forked`. The anchor log is never in an archive and is only appended to
+(`openspec/specs/audit-chain-operations/spec.md`).
+
 ## Database and file effects
 
 Database restore uses:
@@ -168,8 +181,11 @@ The following must never appear in operator output or audit metadata:
 - `instance.restore.started` - `operationId`, `archiveAppVersion`, `archivePath`, and
   `schemaMigrationId`.
 - `instance.restore.snapshot_taken` - `operationId`, `archivePath`, and `snapshotPath`.
-- `instance.restore.completed` - `operationId`, `archiveAppVersion`, `archivePath`, and
-  `snapshotPath`.
+- `instance.restore.completed` - `operationId`, `archiveAppVersion`, `archivePath`, `snapshotPath`,
+  the restored and superseded checkpoints, and the new `epoch` and its `sealNo`.
+- `instance.restore.audit_unverified` - `operationId`, `archivePath`, and the `findingCodes`, when
+  `--accept-unverified-audit` overrode a failed check.
+- `audit.chain.restored` - `operationId`, `epoch`, and `sealNo`, sealed in the new epoch.
 - `instance.restore.aborted` - `operationId`, `archivePath`, redacted `reason`, and `snapshotPath`
   when available.
 

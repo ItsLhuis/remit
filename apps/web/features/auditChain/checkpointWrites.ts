@@ -16,11 +16,14 @@ import { AUDIT_SEALER_LOCK_ID, readClockMicros, timestampFromMicros } from "./ch
 import {
   type AnchorEntry,
   buildAnchorLine,
+  type CheckpointEntry,
   type CheckpointSigner,
   computeGenesisHash,
   computeKeyId,
+  type ForkContent,
   isCheckpointDue,
   signCheckpoint,
+  signFork,
   signKeyReset
 } from "./services"
 
@@ -54,10 +57,18 @@ type LastCheckpoint = {
 }
 
 type InsertedCheckpoint =
-  { status: "busy" | "not_due" } | { status: "taken"; checkpointNo: string; entry: AnchorEntry }
+  { status: "busy" | "not_due" } | { status: "taken"; checkpointNo: string; entry: CheckpointEntry }
 
+// A taken checkpoint carries its signed entry, which a backup archive's manifest records
+// (`scripts/core/backup/executeBackup.ts`).
 export type AuditCheckpointResult =
-  { status: "busy" | "not_due" } | { status: "taken"; checkpointNo: string; anchorLine: string }
+  | { status: "busy" | "not_due" }
+  | {
+      status: "taken"
+      checkpointNo: string
+      anchorLine: string
+      entry: CheckpointEntry
+    }
 
 type AuditCheckpointOptions = {
   logPath?: string
@@ -146,6 +157,31 @@ export async function anchorAuditKeyReset(
   })
 }
 
+// What `remit:restore` names in its `fork` line beyond the chain and the time, which this reads.
+export type AuditForkContent = Omit<ForkContent, "instance" | "createdAtMicros">
+
+// The `fork` line `remit:restore` appends once the restored database is sealed into its own epoch,
+// signed by the instance's key. The key is stored too, so a database restored from before a
+// rotation holds the key that signs from now on. Like `anchorAuditKeyReset`, it takes no sealer
+// lock, which the restore itself holds (`holdAuditChain` in `restoreHold.ts`): no checkpoint can
+// be taken meanwhile, so the newest checkpoint the restore read from the log is still the newest.
+export async function anchorAuditFork(
+  signer: CheckpointSigner,
+  fork: AuditForkContent,
+  options: AuditCheckpointOptions = {}
+): Promise<{ anchorLine: string }> {
+  const logPath = options.logPath ?? anchorLogPath(env.REMIT_DATA_DIR)
+
+  return holdAnchorLock(async (connection) => {
+    const entry = await inTransaction(connection, () => insertFork(connection, signer, fork))
+    const anchorLine = await appendAnchorLine(logPath, (previousLine) =>
+      buildAnchorLine(entry, previousLine)
+    )
+
+    return { anchorLine }
+  })
+}
+
 async function takeAuditCheckpoint(
   signer: CheckpointSigner,
   mode: CheckpointMode,
@@ -165,7 +201,12 @@ async function takeAuditCheckpoint(
       buildAnchorLine(inserted.entry, previousLine)
     )
 
-    return { status: "taken", checkpointNo: inserted.checkpointNo, anchorLine }
+    return {
+      status: "taken",
+      checkpointNo: inserted.checkpointNo,
+      anchorLine,
+      entry: inserted.entry
+    }
   })
 }
 
@@ -352,6 +393,26 @@ async function insertKeyReset(
       metadata: { keyId: computeKeyId(signer.publicKey) }
     })
   )
+
+  return entry
+}
+
+async function insertFork(
+  connection: ReservedConnection,
+  signer: CheckpointSigner,
+  fork: AuditForkContent
+): Promise<AnchorEntry> {
+  const transaction = onReservedConnection(connection)
+  const entry = signFork(
+    {
+      ...fork,
+      instance: await readInstanceOrNull(transaction),
+      createdAtMicros: await readClockMicros(transaction)
+    },
+    signer
+  )
+
+  await insertSigningKey(transaction, signer.publicKey)
 
   return entry
 }

@@ -6,6 +6,8 @@ import { type AuditEventMap } from "@/lib/audit/events"
 
 import { releaseBackupLock } from "@/lib/backups/backupLock"
 
+import { type AuditChainHold } from "@/features/auditChain/server"
+
 import { writeOperationalAudit } from "../audit/operationalAudit"
 
 import { type RestoreCliOptions } from "./args"
@@ -21,6 +23,7 @@ export type RestoreAuditEvent =
   | "instance.restore.snapshot_taken"
   | "instance.restore.completed"
   | "instance.restore.aborted"
+  | "instance.restore.audit_unverified"
 
 export type RestoreAuditRecord = {
   event: RestoreAuditEvent
@@ -28,6 +31,7 @@ export type RestoreAuditRecord = {
 }
 
 export type RestoreRuntimeState = {
+  auditChainHold: AuditChainHold | null
   auditTrail: RestoreAuditRecord[]
   backupLock: postgres.ReservedSql | null
   client: DatabaseClient | null
@@ -39,7 +43,7 @@ export type RestoreRuntimeState = {
   workDir: string | null
 }
 
-const RESTORE_ACTOR = { type: "host_cli", command: "remit:restore" } as const
+export const RESTORE_ACTOR = { type: "host_cli", command: "remit:restore" } as const
 
 export async function writeRestoreAudit<TEvent extends RestoreAuditEvent>(
   state: RestoreRuntimeState,
@@ -53,7 +57,13 @@ export async function writeRestoreAudit<TEvent extends RestoreAuditEvent>(
     )
   }
 
-  if (event !== "instance.restore.completed" && event !== "instance.restore.aborted") {
+  // Only what the restored dump will replace is replayed: an entry written once the database is
+  // applied lands in the restored database already.
+  if (
+    !state.databaseApplied &&
+    event !== "instance.restore.completed" &&
+    event !== "instance.restore.aborted"
+  ) {
     state.auditTrail.push({ event, metadata })
   }
 
@@ -158,8 +168,10 @@ export async function cleanupRuntimeState(state: RestoreRuntimeState): Promise<v
   ])
 
   await releaseBackupLock(state.backupLock).catch(() => undefined)
+  await state.auditChainHold?.release().catch(() => undefined)
 
   state.backupLock = null
+  state.auditChainHold = null
 
   if (state.client) {
     await state.client.end()

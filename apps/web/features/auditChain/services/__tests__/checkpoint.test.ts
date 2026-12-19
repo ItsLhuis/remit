@@ -11,10 +11,14 @@ import {
   type CheckpointSigner,
   computeKeyId,
   encodeSigningInput,
+  explainsCheckpoint,
+  type ForkBody,
   hashAnchorLine,
   isCheckpointDue,
   parseCheckpointBody,
+  parseCheckpointEntry,
   signCheckpoint,
+  signFork,
   signKeyReset,
   verifyAnchorStatementSignature,
   verifyCheckpointSignature
@@ -49,9 +53,21 @@ const checkpointEntry: AnchorEntry = {
   signature: SIGNATURE
 }
 
+const forkBody: ForkBody = {
+  format: "remit-fork-v1",
+  instance: GENESIS,
+  restored: { seal_no: "1", chain_hash: CHAIN_HASH },
+  superseded: { seal_no: "5", chain_hash: "cd".repeat(32) },
+  epoch: "1",
+  seal_no: "3",
+  snapshot: "/data/backups/snapshot.pre-restore.remitbak",
+  key_id: KEY_ID,
+  created_at: "1765280160000000"
+}
+
 const forkEntry: AnchorEntry = {
   kind: "fork",
-  body: { restored_seal_no: "1", superseded_seal_no: "5" },
+  body: forkBody,
   public_key: PUBLIC_KEY,
   signature: SIGNATURE
 }
@@ -338,10 +354,73 @@ describe("fork and key_reset signatures", () => {
   })
 })
 
+describe("fork lines", () => {
+  test("it should sign the restored and superseded checkpoints, the epoch and the snapshot under the instance's key", () => {
+    const { signer, rawPublicKey } = makeSigner()
+
+    const entry = signFork(
+      {
+        instance: GENESIS,
+        restored: forkBody.restored,
+        superseded: forkBody.superseded,
+        epoch: "1",
+        sealNo: "3",
+        snapshot: forkBody.snapshot,
+        createdAtMicros: forkBody.created_at
+      },
+      signer
+    )
+
+    expect(entry).toMatchObject({
+      kind: "fork",
+      body: { ...forkBody, key_id: computeKeyId(rawPublicKey) }
+    })
+    expect(
+      verifyAnchorStatementSignature("fork", entry.body, entry.public_key, entry.signature)
+    ).toBe(true)
+    expect(checkAnchorLog([buildAnchorLine(entry, null)]).intact).toBe(true)
+  })
+
+  test("it should explain only the checkpoints past the restored one, up to the superseded one", () => {
+    const atSeal = (sealNo: string) => ({
+      ...body,
+      streams: { audit: { ...body.streams.audit, seal_no: sealNo } }
+    })
+
+    expect(
+      ["1", "2", "5", "6"].map((sealNo) => explainsCheckpoint(forkBody, atSeal(sealNo)))
+    ).toEqual([false, true, true, false])
+  })
+
+  test("it should explain from the restore's first seal when the archive carried no checkpoint", () => {
+    const unanchored = { ...forkBody, restored: null }
+    const atSeal = (sealNo: string) => ({
+      ...body,
+      streams: { audit: { ...body.streams.audit, seal_no: sealNo } }
+    })
+
+    expect(["2", "3", "5"].map((sealNo) => explainsCheckpoint(unanchored, atSeal(sealNo)))).toEqual(
+      [false, true, true]
+    )
+  })
+
+  test("it should not read a fork line whose body is outside the format", () => {
+    const line = buildAnchorLine(forkEntry, null).replace('"epoch":"1"', '"epoch":"one"')
+
+    expect(checkAnchorLog([line])).toEqual({ intact: false, brokenAt: 0 })
+  })
+})
+
 describe("stored checkpoint bodies", () => {
   test("it should read back a body in the format and refuse one outside it", () => {
     expect(parseCheckpointBody(body)).toEqual(body)
     expect(parseCheckpointBody({ ...body, format: "remit-checkpoint-v2" })).toBeNull()
+  })
+
+  test("it should read back a signed checkpoint as an archive carries it, and refuse a malformed one", () => {
+    expect(parseCheckpointEntry(checkpointEntry)).toEqual(checkpointEntry)
+    expect(parseCheckpointEntry({ ...checkpointEntry, public_key: "short" })).toBeNull()
+    expect(parseCheckpointEntry({ ...checkpointEntry, kind: "fork" })).toBeNull()
   })
 })
 

@@ -3,7 +3,10 @@ import {
   canonicalizeCheckpointBody,
   checkAnchorLog,
   type CheckpointBody,
+  type CheckpointEntry,
   computeKeyId,
+  explainsCheckpoint,
+  type ForkBody,
   verifyAnchorStatementSignature,
   verifyCheckpointSignature
 } from "./checkpoint"
@@ -17,12 +20,18 @@ import {
 } from "./verify"
 
 // Where checkpoints were anchored outside the database: the instance's own anchor log, another
-// copy of anchor lines (`--anchor <file>`), or a backup archive. `text` is the whole file, null when
-// it does not exist. An archive written before archive format 3 carries no checkpoint, so it
-// anchors nothing.
+// copy of anchor lines (`--anchor <file>`), or a backup archive and the checkpoint its manifest
+// carries. `text` is the whole file, null when it does not exist. An archive of format 2, or one of
+// format 3 taken before anything was sealed, carries no checkpoint, so it anchors nothing.
 export type AnchorSource =
   | { kind: "log" | "file"; name: string; text: string | null }
+  | { kind: "archive"; name: string; checkpoint: CheckpointEntry }
   | { kind: "unanchored_archive"; name: string }
+
+export type AnchorLogHead = {
+  latest: CheckpointBody | null
+  keyIds: ReadonlySet<string>
+}
 
 // A stored checkpoint: `body` is null when its columns fall outside the checkpoint format.
 export type StoredCheckpoint = {
@@ -57,6 +66,8 @@ type CheckpointLine = Extract<AnchorLine, { kind: "checkpoint" }>
 
 type StatementLine = Exclude<AnchorLine, CheckpointLine>
 
+type ForkAt = { line: number; body: ForkBody }
+
 type AnchorAt = { anchor: string; line: number }
 
 type CheckContext = {
@@ -66,12 +77,12 @@ type CheckContext = {
 }
 
 // What a walk over one source's lines learns: the keys it trusts, the checkpoint lines it trusts,
-// and where the signed `fork` lines are.
+// and the signed `fork` lines with what each names.
 type AnchorWalk = {
   trustedKeys: Set<string>
   reportedKeys: Set<string>
   candidates: { line: number; body: CheckpointBody }[]
-  forkLines: number[]
+  forks: ForkAt[]
   findings: VerifyFinding[]
 }
 
@@ -93,7 +104,8 @@ type SourceResult = {
 // trusted on its own: `verifyCheckpointSignature` binds it to the key id the body names.
 //
 // An anchored checkpoint the database no longer reproduces is tampering unless a trusted `fork`
-// line after it explains it: a restore appends one when it puts an older database in place.
+// line after it names it as superseded (`explainsCheckpoint`): a restore appends one when it puts an
+// older database in place.
 export function checkCheckpoints(evidence: CheckpointEvidence): CheckpointVerification {
   const context: CheckContext = {
     evidence,
@@ -122,6 +134,20 @@ export function checkCheckpoints(evidence: CheckpointEvidence): CheckpointVerifi
   }
 }
 
+// What a restore needs from the anchor log before it forks it: the newest anchored checkpoint, which
+// its `fork` line names as superseded, and every key a line carries, so a restore can flag an
+// archive signed by a key the log never saw. Only the lines before a break count, as in
+// verification.
+export function readAnchorLogHead(text: string | null): AnchorLogHead {
+  const lines = readAnchorLines("", text ?? "").lines
+  const latest = lines.findLast((line) => line.kind === "checkpoint")
+
+  return {
+    latest: latest?.kind === "checkpoint" ? latest.body : null,
+    keyIds: new Set(lines.map((line) => computeKeyId(Buffer.from(line.public_key, "base64"))))
+  }
+}
+
 // Complete lines, and whether the text ends in a line with no newline, which only a crash while
 // appending leaves (`appendAnchorLine` in `lib/auditChain/anchorLog.ts`).
 export function splitAnchorText(text: string): { lines: string[]; torn: boolean } {
@@ -144,7 +170,10 @@ function checkAnchorSource(source: AnchorSource, context: CheckContext): SourceR
     }
   }
 
-  const { lines, findings } = readAnchorLines(source.name, source.text ?? "")
+  const { lines, findings } =
+    source.kind === "archive"
+      ? readArchiveCheckpoint(source.checkpoint)
+      : readAnchorLines(source.name, source.text ?? "")
 
   if (lines.length === 0 && context.evidence.checkpointsInOrder.length > 0) {
     findings.push(createFinding("anchor_log_missing", { anchor: source.name }))
@@ -160,6 +189,15 @@ function checkAnchorSource(source: AnchorSource, context: CheckContext): SourceR
     trustedKeys: walk.trustedKeys,
     matches: compared.matches
   }
+}
+
+// An archive's checkpoint reads as a log of one line: its key is the root of that source's trust,
+// which the database's `audit_signing_keys` must still hold.
+function readArchiveCheckpoint(checkpoint: CheckpointEntry): {
+  lines: AnchorLine[]
+  findings: VerifyFinding[]
+} {
+  return { lines: [{ ...checkpoint, prev: null }], findings: [] }
 }
 
 // The lines before the first break in the hash links; the lines from the break on are not
@@ -193,7 +231,7 @@ function walkAnchorLines(
     trustedKeys: new Set(),
     reportedKeys: new Set(),
     candidates: [],
-    forkLines: [],
+    forks: [],
     findings: []
   }
 
@@ -251,7 +289,7 @@ function readStatementLine(walk: AnchorWalk, line: StatementLine, at: AnchorAt):
     return
   }
 
-  if (trustKey(walk, keyId)) walk.forkLines.push(at.line)
+  if (trustKey(walk, keyId)) walk.forks.push({ line: at.line, body: line.body })
   else reportKeyOnce(walk, "anchor_key_unendorsed", keyId, at)
 }
 
@@ -288,7 +326,9 @@ function compareAnchoredCheckpoints(
   for (const candidate of walk.candidates) {
     const isStored = context.storedBodies.has(canonicalizeCheckpointBody(candidate.body))
     const mismatch = compareWithChain(candidate.body, context.evidence)
-    const forkLine = walk.forkLines.find((line) => line > candidate.line)
+    const forkLine = walk.forks.find(
+      (fork) => fork.line > candidate.line && explainsCheckpoint(fork.body, candidate.body)
+    )?.line
 
     if (mismatch === null && isStored) {
       const { seal_no: sealNo, chain_hash: chainHash } = candidate.body.streams.audit

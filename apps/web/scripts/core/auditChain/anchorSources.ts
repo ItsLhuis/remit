@@ -7,6 +7,7 @@ import { type AnchorSource } from "@/features/auditChain/services"
 
 import { HEADER_MAGIC } from "../archive/header"
 import { readAndValidateRestoreHeader } from "../restore/header"
+import { readArchiveCheckpoint } from "../restore/manifestSchema"
 import { verifyArchivePayload } from "../restore/verifyArchive"
 
 export type LoadAnchorSourcesInput = {
@@ -61,16 +62,18 @@ async function loadAnchorPath(
 }
 
 // The manifest is trusted only once the whole archive has decrypted and its checksums have held,
-// as restore trusts it. No archive format this build reads carries a checkpoint, so an archive
-// anchors nothing and is reported so.
+// as restore trusts it. An archive of format 3 anchors the checkpoint its manifest carries; one of
+// format 2, or one taken before anything was sealed, carries none and is reported as unanchored.
 async function readArchiveAnchor(
   archivePath: string,
   input: LoadAnchorSourcesInput
 ): Promise<AnchorSource> {
+  let verified: Awaited<ReturnType<typeof verifyArchivePayload>>
+
   try {
     const header = await readAndValidateRestoreHeader(archivePath, input.encryptionKey)
 
-    await verifyArchivePayload({
+    verified = await verifyArchivePayload({
       archivePath,
       currentAppVersion: input.currentAppVersion,
       encryptionKey: input.encryptionKey,
@@ -83,7 +86,11 @@ async function readArchiveAnchor(
     throw new AnchorSourceError(archivePath, `The archive ${archivePath} cannot be read: ${reason}`)
   }
 
-  return { kind: "unanchored_archive", name: archivePath }
+  const checkpoint = readArchiveCheckpoint(verified.manifest)
+
+  return checkpoint
+    ? { kind: "archive", name: archivePath, checkpoint }
+    : { kind: "unanchored_archive", name: archivePath }
 }
 
 async function startsWithArchiveMagic(filePath: string): Promise<boolean> {

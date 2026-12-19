@@ -262,7 +262,7 @@ passes `pnpm lint` and `pnpm typecheck`. Each task that changes behaviour adds i
     a key change with no `key_reset` line (tampering), and adopt after a simulated cluster move.
   - Verify: `IT features/auditChain scripts`
 
-- [ ] 15. Anchor checkpoints in backups and check them on restore (A39)
+- [x] 15. Anchor checkpoints in backups and check them on restore (A39)
   - Do:
     - Archive format 3: the manifest carries the checkpoint and the public key. Restore keeps
       reading format 2 and reports it as unanchored.

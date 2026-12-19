@@ -182,6 +182,14 @@ names, so they run where the worker runs. The runs are
 - Exit codes: `rotate-key` `0` replaced, `2` not; `adopt` `0` adopted, `1` verify found tampering,
   `2` nothing adopted otherwise. An invalid command line and a run an error stops exit `2`.
 
+## Backups and the audit chain
+
+An archive of `remit:backup` or the scheduled backup carries a checkpoint of the audit chain, taken
+before `pg_dump` and signed with the key `REMIT_AUDIT_SIGNING_KEY_FILE` names; both refuse where no
+key is readable. `remit:restore` needs the key too, to sign its `fork` line. The pre-restore
+snapshot and the pre-rotation backup record the newest stored checkpoint and need no key
+(`apps/web/scripts/core/archive/README.md`, "The audit checkpoint").
+
 ## Seeded demo data
 
 `pnpm remit:seed-demo` produces the same records for the same seed, except for public document

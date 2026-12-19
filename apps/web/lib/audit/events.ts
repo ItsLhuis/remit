@@ -83,6 +83,8 @@ type KeyRotationOperation = { operationId: string }
 
 type RestoreOperation = { operationId: string; archivePath: string }
 
+type RestoreCheckpoint = { sealNo: string; chainHash: string }
+
 // The pre-restore trail written again after the database it was first written to was replaced
 // (`scripts/core/restore/auditTrail.ts`, `replayPreRestoreAuditTrail`).
 type Replayable<TMetadata extends AuditMetadataObject> =
@@ -358,9 +360,23 @@ export type AuditEventMap = AuditEventCatalog<{
     }
   >
   "instance.restore.snapshot_taken": Replayable<RestoreOperation & { snapshotPath: string | null }>
+  // The checkpoints are named by their head seal's number and chain hash: the one the archive
+  // carried (null for an archive that carried none) and the newest the anchor log held before the
+  // restore (null when it held none). `epoch` and `sealNo` are the epoch the restored database was
+  // sealed into and its first seal.
   "instance.restore.completed": Replayable<
-    RestoreOperation & { archiveAppVersion: string; snapshotPath: string | null }
+    RestoreOperation & {
+      archiveAppVersion: string
+      snapshotPath: string | null
+      restoredCheckpoint: RestoreCheckpoint | null
+      supersededCheckpoint: RestoreCheckpoint | null
+      epoch: number
+      sealNo: string
+    }
   >
+  // `--accept-unverified-audit` let a restore go on whose restored audit chain did not verify
+  // against the archive's checkpoint: the codes verification found.
+  "instance.restore.audit_unverified": RestoreOperation & { findingCodes: readonly string[] }
   "instance.restore.aborted": Replayable<
     RestoreOperation & Failure & { snapshotPath: string | null }
   >
@@ -419,6 +435,9 @@ export type AuditEventMap = AuditEventCatalog<{
   "audit.signing_key.reset": { keyId: string }
   // `remit:audit adopt`: the epoch it started and that epoch's first seal, which holds this entry.
   "audit.chain.adopted": { epoch: number; sealNo: string }
+  // `remit:restore`: the epoch it sealed the restored database into and that epoch's first seal,
+  // which holds this entry.
+  "audit.chain.restored": { operationId: string; epoch: number; sealNo: string }
 }>
 
 export type AuditEventName = keyof AuditEventMap

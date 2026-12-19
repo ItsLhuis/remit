@@ -22,8 +22,9 @@ import {
 //
 // The two reserved runs are verified on read, not skipped, so a corrupt or foreign file is rejected
 // at the header instead of failing later as an authentication error nobody can diagnose.
-// Version 2 carries the stored objects by bucket role.
-export const ARCHIVE_FORMAT_VERSION = 2
+// Version 2 carries the stored objects by bucket role; version 3 adds the audit chain's checkpoint
+// to the manifest.
+export const ARCHIVE_FORMAT_VERSION = 3
 export const ARCHIVE_HEADER_LENGTH = 64
 export const AUTH_TAG_LENGTH = 16
 export const ENCRYPTION_ALGORITHM_BYTE = 0x01

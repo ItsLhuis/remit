@@ -12,6 +12,8 @@ const CHECKPOINT_FORMAT = "remit-checkpoint-v1"
 
 const KEY_RESET_FORMAT = "remit-key-reset-v1"
 
+const FORK_FORMAT = "remit-fork-v1"
+
 const ED25519_PUBLIC_KEY_BYTES = 32
 
 // A checkpoint is due 15 minutes or 5,000 sealed rows after the last one, whichever comes first,
@@ -58,7 +60,36 @@ const keyResetBodySchema = z.strictObject({
   created_at: decimalSchema
 })
 
+// A checkpoint as a fork names it: its head seal's number and chain hash, which identify it on the
+// timeline it belongs to.
+const checkpointHeadSchema = z.strictObject({
+  seal_no: decimalSchema,
+  chain_hash: sha256HexSchema
+})
+
+// What a `fork` line signs: `remit:restore` put an older database in place. `restored` is the
+// checkpoint the archive carried (null for an archive that carried none), `superseded` the newest
+// checkpoint the anchor log held before the restore, and `epoch` and `seal_no` the epoch the
+// restore sealed the restored database into and its first seal. Verification takes the anchored
+// checkpoints between the two, and no others, as superseded (`explainsCheckpoint`). `snapshot` is
+// the pre-restore snapshot, the way back; `instance` is the restored chain, as on a `key_reset`.
+const forkBodySchema = z.strictObject({
+  format: z.literal(FORK_FORMAT),
+  instance: sha256HexSchema.nullable(),
+  restored: checkpointHeadSchema.nullable(),
+  superseded: checkpointHeadSchema,
+  epoch: decimalSchema,
+  seal_no: decimalSchema,
+  snapshot: z.string().min(1),
+  key_id: sha256HexSchema,
+  created_at: decimalSchema
+})
+
 export type CheckpointBody = z.infer<typeof checkpointBodySchema>
+
+export type CheckpointHead = z.infer<typeof checkpointHeadSchema>
+
+export type ForkBody = z.infer<typeof forkBodySchema>
 
 type AuditStreamHead = z.infer<typeof auditStreamHeadSchema>
 
@@ -69,23 +100,35 @@ const signatureSchema = z.string().regex(/^[A-Za-z0-9+/]{86}==$/)
 
 const anchorLinkSchema = sha256HexSchema.nullable()
 
-// The body of a `fork` or `key_reset` line is whatever object the command that appends it signs.
+// A signed checkpoint as an anchor line carries it, and as a backup archive's manifest carries it
+// (`scripts/core/backup/manifest.ts`).
+const checkpointEntrySchema = z.strictObject({
+  kind: z.literal("checkpoint"),
+  body: checkpointBodySchema,
+  public_key: publicKeySchema,
+  signature: signatureSchema
+})
+
+// The body of a `key_reset` line is whatever object the command that appends it signs.
 const anchorLineSchema = z.discriminatedUnion("kind", [
+  checkpointEntrySchema.extend({ prev: anchorLinkSchema }),
   z.strictObject({
-    kind: z.literal("checkpoint"),
+    kind: z.literal("fork"),
     prev: anchorLinkSchema,
-    body: checkpointBodySchema,
+    body: forkBodySchema,
     public_key: publicKeySchema,
     signature: signatureSchema
   }),
   z.strictObject({
-    kind: z.enum(["fork", "key_reset"]),
+    kind: z.literal("key_reset"),
     prev: anchorLinkSchema,
     body: z.record(z.string(), z.unknown()),
     public_key: publicKeySchema,
     signature: signatureSchema
   })
 ])
+
+export type CheckpointEntry = z.infer<typeof checkpointEntrySchema>
 
 export type AnchorLine = z.infer<typeof anchorLineSchema>
 
@@ -117,13 +160,23 @@ export type KeyResetContent = {
   createdAtMicros: string
 }
 
+export type ForkContent = {
+  instance: string | null
+  restored: CheckpointHead | null
+  superseded: CheckpointHead
+  epoch: string
+  sealNo: string
+  snapshot: string
+  createdAtMicros: string
+}
+
 // `publicKey` and `signature` are base64, as the anchor line and the database carry them.
 export type SignedCheckpoint = {
   body: CheckpointBody
   keyId: string
   publicKey: string
   signature: string
-  entry: AnchorEntry
+  entry: CheckpointEntry
 }
 
 // `rowsSinceLastCheckpoint` counts the rows of the seals after the last checkpoint's; with no
@@ -201,6 +254,41 @@ export function signKeyReset(content: KeyResetContent, signer: CheckpointSigner)
   }
 }
 
+// The `fork` line `remit:restore` appends, signed by the instance's key: only a key the anchor log
+// already trusts may explain checkpoints away (`services/verifyAnchors.ts`).
+export function signFork(content: ForkContent, signer: CheckpointSigner): AnchorEntry {
+  const body = forkBodySchema.parse({
+    format: FORK_FORMAT,
+    instance: content.instance,
+    restored: content.restored,
+    superseded: content.superseded,
+    epoch: content.epoch,
+    seal_no: content.sealNo,
+    snapshot: content.snapshot,
+    key_id: computeKeyId(signer.publicKey),
+    created_at: content.createdAtMicros
+  })
+
+  return {
+    kind: "fork",
+    body,
+    public_key: signer.publicKey.toString("base64"),
+    signature: signer.sign(encodeSigningInput("fork", body)).toString("base64")
+  }
+}
+
+// Whether a fork takes an anchored checkpoint the database no longer reproduces as superseded: one
+// past what the restore kept, up to the newest the log held before it. What the restore kept ends
+// at the archive's checkpoint, or, for an archive that carried none, just before the restore's
+// first seal. A checkpoint at or below that line was kept, so a fork never explains one the
+// database later lost, and one past the newest it names was taken after the restore.
+export function explainsCheckpoint(fork: ForkBody, checkpoint: CheckpointBody): boolean {
+  const sealNo = BigInt(checkpoint.streams.audit.seal_no)
+  const kept = fork.restored ? BigInt(fork.restored.seal_no) : BigInt(fork.seal_no) - 1n
+
+  return sealNo > kept && sealNo <= BigInt(fork.superseded.seal_no)
+}
+
 // Whether `signature` (base64) is the Ed25519 signature of the checkpoint body under `publicKey`
 // (base64, raw 32 bytes), and that key is the one the body names. It needs no secret: the public
 // key is in `audit_signing_keys` and on every anchor line. A body naming another key fails even
@@ -238,6 +326,13 @@ export function verifyAnchorStatementSignature(
     // A body JCS cannot serialize, such as one holding a fraction, was never signed by Remit.
     return false
   }
+}
+
+// A checkpoint a backup archive's manifest carries, or null when it falls outside the format.
+export function parseCheckpointEntry(value: unknown): CheckpointEntry | null {
+  const parsed = checkpointEntrySchema.safeParse(value)
+
+  return parsed.success ? parsed.data : null
 }
 
 // A stored checkpoint read back as the body its signature covers, or null when the stored values

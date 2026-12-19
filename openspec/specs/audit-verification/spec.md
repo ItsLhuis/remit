@@ -106,8 +106,11 @@ The system SHALL verify each stored checkpoint under the stored key it names and
 under the key its line carries, bound to the key id its body names, and SHALL report a checkpoint
 whose seal is gone, rewritten, counted differently or of another chain, and a missing checkpoint
 number. An anchored checkpoint the database never held whose seal it lacks SHALL be reported as a
-database rolled back outside `remit:restore`, unless a trusted `fork` line follows it, which is a
-warning. Anchor lines SHALL be read before the database snapshot is taken.
+database rolled back outside `remit:restore`. An anchored checkpoint the database does not reproduce
+SHALL instead be a warning only when a trusted `fork` line after it names it as superseded: its seal
+number is above the fork's restored checkpoint (with none, at or above the fork's first seal) and at
+most the fork's superseded checkpoint. Anchor lines SHALL be read before the database snapshot is
+taken.
 
 #### Scenario: A tail truncated after an anchored checkpoint
 
@@ -121,11 +124,11 @@ warning. Anchor lines SHALL be read before the database snapshot is taken.
 
 #### Scenario: A restore explained by a fork line
 
-- WHEN a trusted `fork` line follows the checkpoints the database no longer holds
+- WHEN a trusted `fork` line follows the checkpoints the database no longer holds and names them
 - THEN the run warns `anchor_forked` with how many it explains
 
 <!-- prettier-ignore -->
-Enforced by: `apps/web/features/auditChain/__tests__/verify.integration.test.ts` `apps/web/features/auditChain/services/__tests__/verifyAnchors.test.ts`
+Enforced by: `apps/web/features/auditChain/__tests__/verify.integration.test.ts` `apps/web/features/auditChain/services/__tests__/verifyAnchors.test.ts` `apps/web/scripts/core/restore/__tests__/auditAnchor.integration.test.ts`
 
 ### Requirement: A key is trusted only where the database and the anchor log agree
 
@@ -155,12 +158,14 @@ Enforced by: `apps/web/features/auditChain/services/__tests__/verifyAnchors.test
 The system SHALL report a line whose hash link breaks as tampering and still use the lines before
 it, and SHALL leave the run unable to verify when an anchor ends in an incomplete line, when the
 database holds checkpoints and an anchor holds no line, and when `--anchor` names an archive that
-carries no checkpoint. An `--anchor` that cannot be read SHALL stop the run before the chain is
-read, with an `anchor_unreadable` finding that names its path and exit `2`.
+carries no checkpoint (format 2, or format 3 taken before anything was sealed). An archive of format
+3 SHALL anchor its checkpoint as a source of one line, whose key is that source's trust root. An
+`--anchor` that cannot be read SHALL stop the run before the chain is read, with an
+`anchor_unreadable` finding that names its path and exit `2`.
 
-#### Scenario: An archive of format 2
+#### Scenario: An archive with no checkpoint
 
-- WHEN the operator passes a `.remitbak` archive with `--anchor`
+- WHEN the operator passes a `.remitbak` archive that carries no checkpoint with `--anchor`
 - THEN its whole payload is authenticated and the run reports `anchor_unanchored`
 
 #### Scenario: An anchor file that does not exist
@@ -257,6 +262,15 @@ Verifying needs no secret, so a run without the key, such as one checking a copy
 worker, still verifies and exits by what it found, and warns that it took no checkpoint. Rejected:
 exit `2`, which would make a correct chain fail wherever the key is deliberately absent.
 
+### D5: A fork names the range it supersedes
+
+A `fork` line names the archive's checkpoint, the newest checkpoint the log held, the new epoch and
+its first seal, and the pre-restore snapshot (`signFork`, `explainsCheckpoint` in
+`services/checkpoint.ts`). It explains only the checkpoints between the first two, so a checkpoint
+the restore kept and the database later lost is still tampering. Rejected: explaining every earlier
+checkpoint, which hid later truncation; listing each superseded one, which grows with the archive's
+age.
+
 ### D4: Trust starts from the anchor log, not from the line being checked
 
 The anchor log is outside the database, so its first key is the root of trust: a checkpoint or
@@ -273,10 +287,10 @@ checkpoint or `fork` line carries, which would let anyone who can write a line s
   names (`services/verifyAnchors.ts`). Someone who can write the database around its guards and
   append to the anchor log, without the signing key, can therefore do what `--lost` does: sign a
   `key_reset` with a key of their own, add that key to `audit_signing_keys`, rewrite entries, seals
-  and checkpoints under it and append a `fork` line, and the run exits `0` with warnings only. Only
-  an `--anchor` copy kept off the host, which lacks the appended lines, reports it. `fork` lines
-  that name the checkpoints they supersede do not exist yet
-- No archive format carries a checkpoint, so an archive anchor always leaves the run unable to
-  verify (`scripts/core/auditChain/anchorSources.ts`)
+  and checkpoints under it and append a `fork` line naming the range they rewrote, and the run exits
+  `0` with warnings only. Only an `--anchor` copy kept off the host, which lacks the appended lines,
+  reports it
+- A fork explains checkpoints only in its own source: an `--anchor` archive taken after the restored
+  one and before the restore is reported as a rollback (`services/verifyAnchors.ts`)
 - Stalled-sealer warnings use a fixed five-minute threshold (`STALLED_AFTER_MICROS` in
   `services/verify.ts`)

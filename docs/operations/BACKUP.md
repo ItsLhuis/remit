@@ -60,6 +60,11 @@ clears the failure and writes `instance.backup.completed`. The audit entry's act
 job `backup.run.sweep` for a scheduled run and the `host_cli` command `remit:backup` for an
 operator's run, which tells the two apart.
 
+Every archive of either carries a signed checkpoint of the audit log, taken before the database
+dump, so a restore can check the restored log against it. Both need the audit signing key
+`REMIT_AUDIT_SIGNING_KEY_FILE` names and refuse where none is readable; only the `worker` container
+holds it ([archive README](../../apps/web/scripts/core/archive/README.md), "The audit checkpoint").
+
 ## The backup lock
 
 One PostgreSQL session advisory lock guards every operation that writes an archive or swaps data

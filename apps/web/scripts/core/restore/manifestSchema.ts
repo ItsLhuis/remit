@@ -1,5 +1,7 @@
 import { z } from "zod"
 
+import { type CheckpointEntry, parseCheckpointEntry } from "@/features/auditChain/services"
+
 import { compareSemver } from "../utils/semver"
 
 import { RestoreCliError } from "./errors"
@@ -10,7 +12,7 @@ const SEMVER = /^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)
 
 // Every version a release has written; restore reads them all
 // (apps/web/scripts/core/archive/README.md, "Forward compatibility").
-export const SUPPORTED_ARCHIVE_VERSIONS = [2] as const
+export const SUPPORTED_ARCHIVE_VERSIONS = [2, 3] as const
 export type SupportedArchiveVersion = (typeof SUPPORTED_ARCHIVE_VERSIONS)[number]
 
 const manifestFields = {
@@ -38,22 +40,37 @@ const bucketTotals = z.strictObject({
   totalSize: z.number().int().nonnegative()
 })
 
-// Version 2: the database and every object of the public and documents buckets.
-export const restoreManifestSchema = z.strictObject({
-  archiveFormatVersion: z.literal(2),
-  ...manifestFields,
-  components: z.strictObject({
-    database: databaseComponent,
-    objects: z.strictObject({
-      format: z.literal("tar-stream"),
-      sha256Manifest: z.string().regex(HEX_64),
-      buckets: z.strictObject({ public: bucketTotals, documents: bucketTotals }),
-      contentTypes: z.record(z.string(), z.string().min(1).max(255))
-    })
+const components = z.strictObject({
+  database: databaseComponent,
+  objects: z.strictObject({
+    format: z.literal("tar-stream"),
+    sha256Manifest: z.string().regex(HEX_64),
+    buckets: z.strictObject({ public: bucketTotals, documents: bucketTotals }),
+    contentTypes: z.record(z.string(), z.string().min(1).max(255))
   })
 })
 
+const auditCheckpoint = z.custom<CheckpointEntry>((value) => parseCheckpointEntry(value) !== null)
+
+// Version 2: the database and every object of the public and documents buckets. Version 3 adds the
+// signed checkpoint of the audit chain the dump holds, null when nothing was sealed yet. A version 2
+// archive anchors nothing, and is restored and reported as unanchored.
+export const restoreManifestSchema = z.discriminatedUnion("archiveFormatVersion", [
+  z.strictObject({ archiveFormatVersion: z.literal(2), ...manifestFields, components }),
+  z.strictObject({
+    archiveFormatVersion: z.literal(3),
+    ...manifestFields,
+    components,
+    auditCheckpoint: auditCheckpoint.nullable()
+  })
+])
+
 export type RestoreManifest = z.infer<typeof restoreManifestSchema>
+
+// The checkpoint a restore checks the restored chain against, null when the archive carries none.
+export function readArchiveCheckpoint(manifest: RestoreManifest): CheckpointEntry | null {
+  return manifest.archiveFormatVersion === 3 ? manifest.auditCheckpoint : null
+}
 
 export function isArchiveAppVersionNewer(archiveVersion: string, currentVersion: string): boolean {
   return compareSemver(archiveVersion, currentVersion) > 0

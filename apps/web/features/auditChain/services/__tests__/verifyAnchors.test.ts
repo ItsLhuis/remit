@@ -7,7 +7,9 @@ import {
   buildAnchorLine,
   type CheckpointSigner,
   encodeSigningInput,
-  signCheckpoint
+  type ForkContent,
+  signCheckpoint,
+  signFork
 } from "../checkpoint"
 import { type SealHead } from "../verify"
 import {
@@ -75,17 +77,33 @@ function stored(checkpointNo: string, signed: ReturnType<typeof signHead>): Stor
   }
 }
 
-function statement(
-  kind: "fork" | "key_reset",
-  key: CheckpointSigner,
-  body: Record<string, unknown> = { note: kind }
-): AnchorEntry {
+function keyReset(key: CheckpointSigner): AnchorEntry {
+  const body = { note: "key_reset" }
+
   return {
-    kind,
+    kind: "key_reset",
     body,
     public_key: key.publicKey.toString("base64"),
-    signature: key.sign(encodeSigningInput(kind, { note: kind })).toString("base64")
+    signature: key.sign(encodeSigningInput("key_reset", body)).toString("base64")
   }
+}
+
+// The `fork` line of a restore that kept seal 0, the checkpoint the archive carried, and superseded
+// the checkpoint of seal 1, unless `overrides` says otherwise.
+function fork(key: CheckpointSigner, overrides: Partial<ForkContent> = {}): AnchorEntry {
+  return signFork(
+    {
+      instance: INSTANCE,
+      restored: { seal_no: "0", chain_hash: "01".repeat(32) },
+      superseded: { seal_no: "1", chain_hash: "02".repeat(32) },
+      epoch: "1",
+      sealNo: "1",
+      snapshot: "snapshot.pre-restore.remitbak",
+      createdAtMicros: "1765280000000009",
+      ...overrides
+    },
+    key
+  )
 }
 
 function logText(entries: readonly AnchorEntry[]): string {
@@ -212,7 +230,7 @@ describe("anchored checkpoints", () => {
       evidence({
         heads: new Map([...heads].filter(([sealNo]) => sealNo === "0")),
         checkpointsInOrder: [stored("0", signHead("0"))],
-        log: logText([signHead("0").entry, signHead("1").entry, statement("fork", signer)])
+        log: logText([signHead("0").entry, signHead("1").entry, fork(signer)])
       })
     )
 
@@ -222,6 +240,35 @@ describe("anchored checkpoints", () => {
     expect(result.latestAnchored).toEqual({ sealNo: "0", chainHash: "01".repeat(32) })
   })
 
+  test("it should not let a fork explain a checkpoint it says the restore kept", () => {
+    const keptBoth = fork(signer, { restored: { seal_no: "1", chain_hash: "02".repeat(32) } })
+    const result = checkCheckpoints(
+      evidence({
+        heads: new Map([...heads].filter(([sealNo]) => sealNo === "0")),
+        checkpointsInOrder: [stored("0", signHead("0"))],
+        log: logText([signHead("0").entry, signHead("1").entry, keptBoth])
+      })
+    )
+
+    expect(found(result)).toEqual([
+      { code: "database_rolled_back", checkpointNo: null, line: 2, count: null }
+    ])
+  })
+
+  test("it should not let a fork explain a checkpoint anchored after it", () => {
+    const result = checkCheckpoints(
+      evidence({
+        heads: new Map([...heads].filter(([sealNo]) => sealNo === "0")),
+        checkpointsInOrder: [stored("0", signHead("0"))],
+        log: logText([signHead("0").entry, fork(signer), signHead("1").entry])
+      })
+    )
+
+    expect(found(result)).toEqual([
+      { code: "database_rolled_back", checkpointNo: null, line: 3, count: null }
+    ])
+  })
+
   test("it should report a key change with no key_reset line, and a fork its key cannot sign", () => {
     const result = checkCheckpoints(
       evidence({
@@ -229,7 +276,7 @@ describe("anchored checkpoints", () => {
           signHead("0").entry,
           signHead("1", otherSigner).entry,
           signHead("1", otherSigner).entry,
-          statement("fork", otherSigner)
+          fork(otherSigner)
         ])
       })
     )
@@ -276,7 +323,7 @@ describe("anchored checkpoints", () => {
     const result = checkCheckpoints(
       evidence({
         checkpointsInOrder: [stored("0", signHead("0")), stored("1", second)],
-        log: logText([signHead("0").entry, statement("key_reset", otherSigner), second.entry])
+        log: logText([signHead("0").entry, keyReset(otherSigner), second.entry])
       })
     )
 
@@ -301,7 +348,11 @@ describe("anchored checkpoints", () => {
 
   test("it should report lines whose signature fails", () => {
     const forged = { ...signHead("1").entry, signature: signHead("0").signature }
-    const forgedFork = statement("fork", signer, { note: "changed" })
+    const signedFork = fork(signer)
+    const forgedFork = {
+      ...signedFork,
+      body: { ...signedFork.body, snapshot: "elsewhere.remitbak" }
+    } as AnchorEntry
     const result = checkCheckpoints(
       evidence({ log: logText([signHead("0").entry, forged, forgedFork]) })
     )
@@ -341,6 +392,26 @@ describe("the anchor log itself", () => {
     expect(found(missing)).toEqual([
       { code: "anchor_log_missing", checkpointNo: null, line: null, count: null }
     ])
+  })
+
+  test("it should compare an archive's checkpoint with the chain, as a log of one line", () => {
+    const base = evidence()
+    const archive = (name: string, sealNo: "0" | "1"): AnchorSource => ({
+      kind: "archive",
+      name,
+      checkpoint: signHead(sealNo).entry
+    })
+    const result = checkCheckpoints({
+      ...base,
+      heads: new Map([...heads].filter(([sealNo]) => sealNo === "0")),
+      checkpointsInOrder: [stored("0", signHead("0"))],
+      anchors: [archive("older.remitbak", "0"), archive("newer.remitbak", "1")]
+    })
+
+    expect(result.findings).toEqual([
+      expect.objectContaining({ code: "database_rolled_back", anchor: "newer.remitbak", line: 1 })
+    ])
+    expect(result.latestAnchored).toEqual({ sealNo: "0", chainHash: "01".repeat(32) })
   })
 
   test("it should report an archive that carries no checkpoint as unanchored", () => {

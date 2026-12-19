@@ -32,7 +32,7 @@ describe("anchor log", () => {
     const logPath = anchorLogPath(dataDirectory)
 
     const line = await appendAnchorLine(logPath, (previous) =>
-      buildAnchorLine(forkEntry(0), previous)
+      buildAnchorLine(keyResetEntry(0), previous)
     )
 
     expect(logPath).toBe(path.join(dataDirectory, "audit", "anchors.jsonl"))
@@ -45,7 +45,7 @@ describe("anchor log", () => {
     async () => {
       const logPath = anchorLogPath(dataDirectory)
 
-      await appendAnchorLine(logPath, (previous) => buildAnchorLine(forkEntry(0), previous))
+      await appendAnchorLine(logPath, (previous) => buildAnchorLine(keyResetEntry(0), previous))
 
       expect((await stat(path.dirname(logPath))).mode & 0o777).toBe(0o700)
       expect((await stat(logPath)).mode & 0o777).toBe(0o600)
@@ -57,7 +57,7 @@ describe("anchor log", () => {
     const snapshots: string[] = []
 
     for (let index = 0; index < 3; index += 1) {
-      await appendAnchorLine(logPath, (previous) => buildAnchorLine(forkEntry(index), previous))
+      await appendAnchorLine(logPath, (previous) => buildAnchorLine(keyResetEntry(index), previous))
       snapshots.push(await readFile(logPath, "utf8"))
     }
 
@@ -92,7 +92,7 @@ describe("anchor log", () => {
   test("it should refuse to append after an incomplete last line and leave the log as it was", async () => {
     const logPath = anchorLogPath(dataDirectory)
 
-    await appendAnchorLine(logPath, (previous) => buildAnchorLine(forkEntry(0), previous))
+    await appendAnchorLine(logPath, (previous) => buildAnchorLine(keyResetEntry(0), previous))
     await writeFile(logPath, '{"torn', { flag: "a" })
     const before = await readFile(logPath, "utf8")
 
@@ -108,10 +108,10 @@ describe("anchor log", () => {
   })
 })
 
-function forkEntry(index: number): AnchorEntry {
+function keyResetEntry(index: number): AnchorEntry {
   return {
-    kind: "fork",
-    body: { restored_seal_no: String(index) },
+    kind: "key_reset",
+    body: { created_at: String(index) },
     public_key: PUBLIC_KEY,
     signature: SIGNATURE
   }

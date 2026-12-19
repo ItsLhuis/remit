@@ -133,7 +133,17 @@ test("the first seal gets a checkpoint that verifies with the stored public key 
   const lines = await readAnchorLines()
   const body = checkpoint ? toBody(checkpoint) : null
 
-  expect(result).toEqual({ status: "taken", checkpointNo: "0", anchorLine: lines[0] })
+  expect(result).toEqual({
+    status: "taken",
+    checkpointNo: "0",
+    anchorLine: lines[0],
+    entry: {
+      kind: "checkpoint",
+      body,
+      public_key: key?.public_key,
+      signature: checkpoint?.signature
+    }
+  })
   expect(key).toEqual({
     key_id: computeKeyId(signer.publicKey),
     public_key: signer.publicKey.toString("base64")

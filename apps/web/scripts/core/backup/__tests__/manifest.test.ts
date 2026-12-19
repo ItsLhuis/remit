@@ -9,6 +9,7 @@ describe("backup manifest helpers", () => {
 
     const manifest = buildBackupManifest({
       appVersion: "1.2.3",
+      auditCheckpoint: null,
       checksumsSha256: "f".repeat(64),
       components: {
         database: { size: 123, sha256: "a".repeat(64) },
@@ -27,7 +28,7 @@ describe("backup manifest helpers", () => {
     })
 
     expect(manifest).toEqual({
-      archiveFormatVersion: 2,
+      archiveFormatVersion: 3,
       appVersion: "1.2.3",
       createdAt: "2026-05-17T10:00:00.000Z",
       createdBy: "remit:backup",
@@ -54,7 +55,8 @@ describe("backup manifest helpers", () => {
           contentTypes: { "objects/public/logos/a.png": "image/png" }
         }
       },
-      destination: "local"
+      destination: "local",
+      auditCheckpoint: null
     })
   })
 
@@ -62,6 +64,7 @@ describe("backup manifest helpers", () => {
     const key = Buffer.from("g".repeat(32))
     const manifest = buildBackupManifest({
       appVersion: "1.0.0",
+      auditCheckpoint: null,
       checksumsSha256: sha256Hex("checksums"),
       components: {
         database: { size: 1, sha256: sha256Hex("database") },

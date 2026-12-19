@@ -228,6 +228,7 @@ async function writeArchive(archivePath: string): Promise<void> {
   const checksums = Buffer.from(`${dumpSha256}  database/remit.dump\n`)
   const manifest = buildBackupManifest({
     appVersion: "1.0.0",
+    auditCheckpoint: null,
     checksumsSha256: sha256Hex(checksums),
     components: {
       database: { size: dump.length, sha256: dumpSha256 },

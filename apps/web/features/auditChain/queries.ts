@@ -12,12 +12,14 @@ import {
   checkSealLinks,
   checkSealRows,
   checkUnsealedRows,
+  type CheckpointEntry,
   computeInstance,
   decideVerifyOutcome,
   findUnencodableRows,
   groupSealsForReading,
   indexSealHeads,
   parseCheckpointBody,
+  parseCheckpointEntry,
   type SealedRowEvidence,
   type SealEvidence,
   type StoredCheckpoint,
@@ -98,6 +100,33 @@ export async function verifyAuditChain(
     (transaction) => verifyInSnapshot(transaction, anchors, options.since),
     { isolationLevel: "repeatable read", accessMode: "read only" }
   )
+}
+
+// The newest stored checkpoint, signed, with the public key it names, as a backup archive records
+// it when the backup takes no checkpoint of its own (`scripts/core/backup/executeBackup.ts`); null
+// before the first. A stored checkpoint whose seal the database holds anchors a dump of it as well
+// as one taken for it.
+export async function getLatestAuditCheckpoint(): Promise<CheckpointEntry | null> {
+  const [row] = await database.execute<CheckpointRow & { public_key: string | null }>(sql`
+    SELECT c.checkpoint_no::text, c.format, c.instance, c.audit_epoch::text,
+      c.audit_seal_no::text, c.audit_last_seq::text, c.audit_chain_hash,
+      c.audit_row_count::text,
+      (extract(epoch FROM c.created_at) * 1000000)::bigint::text AS created_at_micros, c.key_id,
+      c.endorses_key_id, c.signature, k.public_key
+    FROM evidence_checkpoints c
+    LEFT JOIN audit_signing_keys k ON k.key_id = c.key_id
+    ORDER BY c.checkpoint_no DESC
+    LIMIT 1
+  `)
+
+  if (!row) return null
+
+  return parseCheckpointEntry({
+    kind: "checkpoint",
+    body: toStoredCheckpoint(row).body,
+    public_key: row.public_key,
+    signature: row.signature
+  })
 }
 
 async function verifyInSnapshot(

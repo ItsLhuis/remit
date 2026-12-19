@@ -3,12 +3,18 @@ export { computeChainHash, computeGenesisHash } from "./chain"
 export {
   type AnchorEntry,
   buildAnchorLine,
+  type CheckpointEntry,
+  type CheckpointHead,
   type CheckpointSigner,
   computeKeyId,
+  type ForkContent,
   isCheckpointDue,
   parseCheckpointBody,
+  parseCheckpointEntry,
   signCheckpoint,
-  signKeyReset
+  signFork,
+  signKeyReset,
+  verifyCheckpointSignature
 } from "./checkpoint"
 
 export { type AuditRowInput } from "./encoding"
@@ -48,6 +54,7 @@ export {
 export {
   type AnchorSource,
   checkCheckpoints,
+  readAnchorLogHead,
   type StoredCheckpoint,
   type StoredSigningKey
 } from "./verifyAnchors"

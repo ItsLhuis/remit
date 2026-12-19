@@ -213,7 +213,10 @@ async function ensurePreRotationBackup(
 
   const outputPath = buildPreRotationBackupPath(options.remitDataDir, new Date())
 
+  // The newest stored checkpoint rather than a new one: a rotation signs nothing, and runs where no
+  // audit signing key is readable.
   await runBackup(database, schema, {
+    auditCheckpoint: "latest",
     databaseUrl: options.databaseUrl,
     destinationOverride: "local",
     dryRun: false,

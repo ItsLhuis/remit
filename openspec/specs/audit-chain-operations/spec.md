@@ -94,6 +94,39 @@ SHALL roll the adoption back. The sealer SHALL seal on from the new epoch.
 
 Enforced by: `apps/web/scripts/core/auditChain/__tests__/adopt.integration.test.ts`
 
+### Requirement: A restore checks the archive's checkpoint and records the fork
+
+`remit:backup` and the scheduled backup SHALL take a signed checkpoint before `pg_dump` and record
+it with its public key in the archive manifest (format 3), and SHALL refuse where no signing key is
+readable; the pre-restore snapshot and the pre-rotation backup SHALL record the newest stored
+checkpoint and append no anchor line. `remit:restore` SHALL refuse, before applying anything, an
+archive whose checkpoint does not verify and a run where no signing key is readable; it SHALL flag a
+checkpoint key the anchor log never saw, and report an archive with no checkpoint as unanchored. It
+SHALL hold the sealer's lock as a session lock from before `pg_restore` until it exits, so every
+sealing pass and checkpoint finds the chain busy. After the migrations it SHALL verify the restored
+chain against the archive's checkpoint and stop on tampering or anything it could not check, unless
+`--accept-unverified-audit` is given, which writes `instance.restore.audit_unverified`. It SHALL
+then seal every unsealed row and an `audit.chain.restored` entry as the first seal of a new epoch
+under this cluster's horizon, replay the pre-restore trail, append a `fork` line signed by the
+instance's key when the anchor log holds a checkpoint, and write `instance.restore.completed` naming
+the restored and superseded checkpoints, the epoch and its first seal. It SHALL only append to the
+anchor log.
+
+#### Scenario: Restoring an archive taken before newer checkpoints
+
+- WHEN two checkpoints are anchored after the archive's and the operator restores it
+- THEN the anchor log is unchanged apart from one appended `fork` line, verification exits `0` with
+  only `anchor_forked` for both, and every pass and checkpoint tried during the restore was busy
+
+#### Scenario: A tampered archive database
+
+- WHEN a sealed entry was edited before the backup
+- THEN the restore stops naming `row_edited`, with no fork line and no new epoch, and with
+  `--accept-unverified-audit` finishes and records the override
+
+<!-- prettier-ignore -->
+Enforced by: `apps/web/scripts/core/restore/__tests__/auditAnchor.integration.test.ts` `apps/web/scripts/core/backup/__tests__/backup.integration.test.ts` `apps/web/scripts/core/restore/__tests__/restoreArchive.test.ts`
+
 ## How it works
 
 `apps/web/scripts/audit.ts` parses the operation (`scripts/core/auditChain/args.ts`) and runs
@@ -110,6 +143,13 @@ body and `signKeyReset` signs the `key_reset` body (`services/checkpoint.ts`);
 `adoptAuditEpoch` (`apps/web/features/auditChain/systemWrites.ts`) takes the sealer's lock with the
 snapshot as a sealing pass does, retrying while a pass holds it, and seals with the pass's own
 batching, minus the horizon filter. The entries are `apps/web/lib/audit/events.ts`.
+
+A restore (`apps/web/scripts/core/restore/runRestore.ts`, `auditChain.ts`) checks the manifest's
+checkpoint, takes `holdAuditChain` (`restoreHold.ts`) before writing anything, verifies with
+`verifyAuditChain` against the archive's checkpoint only, seals with the hold's `sealRestoredEpoch`
+(a pooled transaction taking no lock of its own: the hold's session lock already excludes every
+other writer) and appends the line with `anchorAuditFork` (`checkpointWrites.ts`). The backup's
+checkpoint is `readAuditCheckpoint` in `scripts/core/backup/executeBackup.ts`.
 
 ## Decisions
 
@@ -147,6 +187,13 @@ last seal's transaction id belongs to the old cluster. Rejected: adopting when n
 would only reset what verification bounds by the earlier epoch.
 
 ## Known limits
+
+- A restore stopped by an unverified chain leaves the restored database in place, which only the
+  pre-restore snapshot undoes: the chain can only be checked once it is restored
+- A restore of an archive older than a key rotation stores only the current key, so checkpoint lines
+  of the superseded timeline signed by a key in between report `anchor_key_missing`
+- `remit:backup` and `remit:restore` refuse where no signing key is readable, which includes the
+  `app` container the runbooks still name
 
 - Rotation retires no key: a leaked old key still signs checkpoints verification trusts
   (`services/verifyAnchors.ts`)

@@ -1,7 +1,11 @@
 import { mkdir, rm } from "node:fs/promises"
 import path from "node:path"
 
+import { anchorLogPath } from "@/lib/auditChain/anchorLog"
+import { AuditSigningKeyError, loadAuditSigningKey } from "@/lib/auditChain/signingKey"
 import { type ObjectStore } from "@/lib/storage/objectStore"
+
+import { type CheckpointEntry, type CheckpointSigner } from "@/features/auditChain/services"
 
 import pkg from "@/package.json"
 
@@ -33,6 +37,14 @@ type Schema = typeof import("@/database/schema")
 
 export class BackupCliError extends Error {}
 
+// How an archive anchors the audit chain (archive format 3). `take`: a new checkpoint, signed with
+// the key `REMIT_AUDIT_SIGNING_KEY_FILE` names, and refused without one, which `remit:backup` and
+// the scheduled backup do. `latest`: the newest checkpoint already stored, which needs no key, for
+// the backups another command takes on its way: the pre-restore snapshot, which must leave the
+// anchor log as the restore found it, and the pre-rotation backup of
+// `remit:rotate-encryption-key`, which signs nothing.
+export type BackupAuditCheckpoint = "take" | "latest"
+
 export type BackupResult = {
   archivePath: string
   manifest: ReturnType<typeof buildBackupManifest>
@@ -61,6 +73,7 @@ export type ExecuteBackupOptions = {
   // write the same events against the same status columns, and this is what tells the two apart
   // when reading the trail.
   actor: OperationalAuditActor
+  auditCheckpoint: BackupAuditCheckpoint
 }
 
 // The whole backup, with no presentation and no prompts: plan, dump, archive, upload, prune, record.
@@ -151,6 +164,9 @@ async function writeBackupArchive(
   const tempDir = path.join(path.resolve(options.remitDataDir), DEFAULT_BACKUP_DIRNAME, ".tmp")
   await mkdir(tempDir, { recursive: true })
 
+  // Before the dump, never after: the dump then holds the seal the checkpoint signs, and a restore
+  // can check the restored chain against it.
+  const auditCheckpoint = await readAuditCheckpoint(options)
   const dump: DatabaseDumpDescriptor = await dumpDatabaseToTempFile(options.databaseUrl, tempDir)
 
   let collected: CollectedObjects
@@ -176,6 +192,7 @@ async function writeBackupArchive(
   const checksumsBuffer = Buffer.from(checksums, "utf8")
   const manifest = buildBackupManifest({
     appVersion: pkg.version,
+    auditCheckpoint,
     checksumsSha256: sha256Hex(checksumsBuffer),
     components: {
       database: { size: dump.size, sha256: dump.sha256 },
@@ -225,6 +242,46 @@ async function writeBackupArchive(
     missingObjectCount,
     unarchivableObjectCount,
     wrote: true
+  }
+}
+
+// The chain's door is imported when a backup runs, as `@/lib/storage/s3` is below: it loads
+// `@/database`, which validates the environment as it loads. `not_due` means nothing is sealed yet,
+// so there is nothing to anchor. A busy chain outlasted the forced checkpoint's wait, which only a
+// restore holding the sealer's lock does, and a restore holds the backup lock too.
+async function readAuditCheckpoint(options: ExecuteBackupOptions): Promise<CheckpointEntry | null> {
+  const { getLatestAuditCheckpoint, takeForcedAuditCheckpoint } =
+    await import("@/features/auditChain/server")
+
+  if (options.auditCheckpoint === "latest") return await getLatestAuditCheckpoint()
+
+  const taken = await takeForcedAuditCheckpoint(await loadBackupSigner(), {
+    logPath: anchorLogPath(path.resolve(options.remitDataDir))
+  })
+
+  switch (taken.status) {
+    case "taken":
+      return taken.entry
+    case "not_due":
+      return null
+    case "busy":
+      throw new BackupCliError(
+        "Refusing backup: the audit chain is busy, so no checkpoint could be taken for the archive. Run the backup again once the restore holding it has finished."
+      )
+  }
+}
+
+// An archive of `remit:backup` must anchor the audit chain (archive format 3), so a run that cannot
+// sign refuses before it dumps anything rather than write an archive a restore cannot check.
+async function loadBackupSigner(): Promise<CheckpointSigner> {
+  try {
+    return await loadAuditSigningKey()
+  } catch (error) {
+    if (!(error instanceof AuditSigningKeyError)) throw error
+
+    throw new BackupCliError(
+      `Refusing backup: a backup signs a checkpoint of the audit log into its archive, and no signing key is readable here. ${error.message}`
+    )
   }
 }
 

@@ -40,11 +40,11 @@ const BUSY_PASS: FinishedPass = { result: { status: "busy" }, sealerStatus: null
 // behind a slow one.
 const PASS_BUDGET_MS = 4_000
 
-// An adoption waits out a sealing pass holding the lock, as a forced checkpoint does
-// (`checkpointWrites.ts`); only a restore holds it for longer.
-const ADOPT_LOCK_ATTEMPTS = 30
+// An adoption waits out a sealing pass holding the lock, as a forced checkpoint and a restore taking
+// hold of the chain do (`checkpointWrites.ts`, `restoreHold.ts`); only a restore holds it longer.
+export const CHAIN_LOCK_ATTEMPTS = 30
 
-const ADOPT_LOCK_RETRY_MS = 500
+export const CHAIN_LOCK_RETRY_MS = 500
 
 type LastSeal = {
   seal_no: string
@@ -64,7 +64,7 @@ type SealChain = {
   watermark: string
 }
 
-// `sealsEveryVisibleRow` is set only for the seals that start an epoch (`adoptAuditEpoch`).
+// `sealsEveryVisibleRow` is set only for the seals that start an epoch (`sealEpoch`).
 type PassContext = {
   horizon: string
   bound: string
@@ -110,12 +110,27 @@ export type AuditEpochAdoption =
 
 export type AdoptionActor = Extract<AuditActor, { type: "host_cli" }>
 
+// The epoch a restore sealed the restored database into, and its first seal.
+export type RestoredAuditEpoch = {
+  epoch: number
+  sealNo: string
+  seals: number
+  rows: number
+}
+
+type SealedEpoch = {
+  epoch: RestoredAuditEpoch
+  sealerStatus: AuditSealerStatus | null
+}
+
 type FinishedAdoption = {
   adoption: AuditEpochAdoption
   sealerStatus: AuditSealerStatus | null
 }
 
 const BUSY_ADOPTION: FinishedAdoption = { adoption: { status: "busy" }, sealerStatus: null }
+
+const INSTANCE_TARGET = { type: "instance", id: null }
 
 // One pass of `audit.seal.sweep` (design "Sealer"). It seals, in `seq` order, the rows every
 // transaction below the horizon committed, reading only above the current epoch's watermark, and
@@ -171,13 +186,13 @@ export async function adoptAuditEpoch(actor: AdoptionActor): Promise<AuditEpochA
       { isolationLevel: "repeatable read" }
     )
 
-    if (finished.adoption.status !== "busy" || attempt >= ADOPT_LOCK_ATTEMPTS) {
+    if (finished.adoption.status !== "busy" || attempt >= CHAIN_LOCK_ATTEMPTS) {
       if (finished.sealerStatus) await recordAuditSealerStatus(finished.sealerStatus)
 
       return finished.adoption
     }
 
-    await sleep(ADOPT_LOCK_RETRY_MS)
+    await sleep(CHAIN_LOCK_RETRY_MS)
   }
 }
 
@@ -186,7 +201,7 @@ async function adoptInTransaction(
   sequenceBound: string,
   actor: AdoptionActor
 ): Promise<FinishedAdoption> {
-  const snapshot = await takePassSnapshot(transaction)
+  const snapshot = await takePassSnapshot(transaction, "take_lock")
 
   if (!snapshot?.acquired) return BUSY_ADOPTION
 
@@ -198,31 +213,92 @@ async function adoptInTransaction(
     return { adoption: { status: "not_moved" }, sealerStatus: null }
   }
 
-  const chain: SealChain = {
+  const chain = nextEpoch(lastSeal)
+
+  await writeAuditEntry(transaction, "audit.chain.adopted", {
+    actor,
+    target: INSTANCE_TARGET,
+    metadata: { epoch: chain.epoch, sealNo: chain.sealNo.toString() }
+  })
+
+  const sealed = await sealEpoch(transaction, { snapshot, sequenceBound }, chain, "adoption")
+
+  return { adoption: { status: "adopted", ...sealed.epoch }, sealerStatus: sealed.sealerStatus }
+}
+
+// The restored database's tail sealed as the first seals of a new epoch, under this cluster's
+// horizon, with every committed row no seal holds, as an adoption seals them: restored rows keep
+// the transaction ids of the cluster that wrote them, which this one may not reach for a long time,
+// so the horizon rule alone would leave them unsealed, and a pass would stop at a horizon below the
+// restored last seal's. A restored database with no seal starts the chain instead. The
+// `audit.chain.restored` entry is written in the same transaction, so the epoch always holds a row
+// and its first seal exists.
+//
+// It runs on a pooled connection and takes no lock of its own: only the holder of an
+// `AuditChainHold` (`restoreHold.ts`) can call it, and that hold's session lock already keeps every other writer off
+// the chain, which a transaction lock taken here, on another session, would only find busy.
+export async function sealRestoredEpoch(
+  actor: AdoptionActor,
+  operationId: string
+): Promise<RestoredAuditEpoch> {
+  // Outside the transaction and before it, as in a sealing pass.
+  const sequenceBound = await readSequenceBound()
+  const sealed = await database.transaction(
+    async (transaction) => {
+      const snapshot = await takePassSnapshot(transaction, "held_by_restore")
+
+      if (!snapshot) throw new Error("The database returned no snapshot")
+
+      const lastSeal = await readLastSeal(transaction)
+      const chain = lastSeal ? nextEpoch(lastSeal) : startChain()
+
+      await writeAuditEntry(transaction, "audit.chain.restored", {
+        actor,
+        target: INSTANCE_TARGET,
+        metadata: { operationId, epoch: chain.epoch, sealNo: chain.sealNo.toString() }
+      })
+
+      return sealEpoch(transaction, { snapshot, sequenceBound }, chain, "restore")
+    },
+    { isolationLevel: "repeatable read" }
+  )
+
+  if (sealed.sealerStatus) await recordAuditSealerStatus(sealed.sealerStatus)
+
+  return sealed.epoch
+}
+
+function nextEpoch(lastSeal: LastSeal): SealChain {
+  return {
     sealNo: BigInt(lastSeal.seal_no) + 1n,
     epoch: lastSeal.epoch + 1,
     previousChainHash: Buffer.from(lastSeal.chain_hash, "hex"),
     genesisNonce: null,
     watermark: lastSeal.watermark
   }
+}
+
+// The seals that start an epoch: every row the snapshot sees that no seal holds, whatever its
+// transaction id. Every transaction below the horizon has ended and the snapshot sees what it
+// committed, so nothing below the horizon is left behind, which the caught-up flag on the last of
+// these seals claims.
+async function sealEpoch(
+  transaction: SealTransaction,
+  { snapshot, sequenceBound }: { snapshot: PassSnapshot; sequenceBound: string },
+  chain: SealChain,
+  operation: "adoption" | "restore"
+): Promise<SealedEpoch> {
   const sealNo = chain.sealNo.toString()
   const epoch = chain.epoch
   const candidate = { seq: sequenceBound, xid: snapshot.xid }
-
-  await writeAuditEntry(transaction, "audit.chain.adopted", {
-    actor,
-    target: { type: "instance", id: null },
-    metadata: { epoch, sealNo }
-  })
-
   const pass = await sealBatches(
     transaction,
     {
       horizon: snapshot.horizon,
-      // Only this pass's candidate: the last seal's transaction id was taken on the cluster the
-      // database left and says nothing about this one.
+      // Only this pass's candidate: the last seal's transaction id may have been taken on a cluster
+      // the database left, and says nothing about this one.
       bound: chooseWatermarkBound({
-        watermark: lastSeal.watermark,
+        watermark: chain.watermark,
         horizon: snapshot.horizon,
         candidates: [candidate]
       }),
@@ -238,18 +314,12 @@ async function adoptInTransaction(
   // row, which the sealer's log names by `seq`.
   if (pass.result.status !== "sealed") {
     throw new Error(
-      "An audit row the encoding refuses stops the adoption, and nothing was adopted. The error logged before this one names its seq."
+      `An audit row the encoding refuses stops the ${operation}, and nothing was sealed. The error logged before this one names its seq.`
     )
   }
 
   return {
-    adoption: {
-      status: "adopted",
-      epoch,
-      sealNo,
-      seals: pass.result.seals,
-      rows: pass.result.rows
-    },
+    epoch: { epoch, sealNo, seals: pass.result.seals, rows: pass.result.rows },
     sealerStatus: pass.sealerStatus
   }
 }
@@ -259,7 +329,7 @@ async function sealInTransaction(
   sequenceBound: string,
   limits: Pick<PassContext, "batchSize" | "budgetMs" | "sealsEveryVisibleRow">
 ): Promise<FinishedPass> {
-  const snapshot = await takePassSnapshot(transaction)
+  const snapshot = await takePassSnapshot(transaction, "take_lock")
 
   if (!snapshot?.acquired) return BUSY_PASS
 
@@ -382,10 +452,18 @@ async function sealBatches(
 }
 
 // One statement, so the snapshot it takes comes before the transaction id it assigns, and in an
-// idle database the two are equal: the pass's own candidate is then cashed at once.
-async function takePassSnapshot(transaction: SealTransaction): Promise<PassSnapshot | undefined> {
+// idle database the two are equal: the pass's own candidate is then cashed at once. A restore's
+// epoch takes no lock: its hold has the sealer's lock already (`sealRestoredEpoch`).
+async function takePassSnapshot(
+  transaction: SealTransaction,
+  lock: "take_lock" | "held_by_restore"
+): Promise<PassSnapshot | undefined> {
+  const acquired =
+    lock === "take_lock"
+      ? sql`pg_try_advisory_xact_lock(${AUDIT_SEALER_LOCK_ID}::bigint)`
+      : sql`true`
   const [snapshot] = await transaction.execute<PassSnapshot>(sql`
-    SELECT pg_try_advisory_xact_lock(${AUDIT_SEALER_LOCK_ID}::bigint) AS acquired,
+    SELECT ${acquired} AS acquired,
       pg_snapshot_xmin(pg_current_snapshot())::text AS horizon,
       pg_current_xact_id()::text AS xid
   `)

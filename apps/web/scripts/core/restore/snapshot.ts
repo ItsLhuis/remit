@@ -7,6 +7,8 @@ type Schema = typeof import("@/database/schema")
 // suppresses both the `settings.backup_last_success_at` write and the `instance.backup.completed`
 // audit entry, so the backup health check in `features/health/queries.ts` keeps reporting the last
 // real backup instead of turning green because a restore happened to take one on the way past.
+// It anchors the newest stored checkpoint rather than taking one, so the restore appends nothing to
+// the anchor log but its `fork` line (`openspec/specs/audit-chain-operations/spec.md`).
 export async function takePreRestoreSnapshot(
   database: Database,
   schema: Schema,
@@ -18,6 +20,7 @@ export async function takePreRestoreSnapshot(
   }
 ): Promise<void> {
   await runBackup(database, schema, {
+    auditCheckpoint: "latest",
     databaseUrl: options.databaseUrl,
     destinationOverride: "local",
     dryRun: false,
