@@ -30,7 +30,10 @@ const ALLOWED_FILES = new Set([
   // Tampers as a superuser: rows carrying another transaction's id, a backdated time or a chosen
   // `seq`, around the trigger that stamps them, and metadata the encoding refuses, none of which
   // the writer can produce.
-  "apps/web/features/auditChain/__tests__/verify.integration.test.ts"
+  "apps/web/features/auditChain/__tests__/verify.integration.test.ts",
+  // Inserts metadata the encoding refuses (`1.0` as a jsonb number), which the writer cannot
+  // produce from a JavaScript value, to show an adoption rolls back on it.
+  "apps/web/scripts/core/auditChain/__tests__/adopt.integration.test.ts"
 ])
 
 const SOURCE_FILE = /\.(?:[cm]?[jt]s|tsx|jsx)$/

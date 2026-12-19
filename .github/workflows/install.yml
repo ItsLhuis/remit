@@ -68,7 +68,7 @@ jobs:
           [[ "${before}" == "${after}" ]]
 
       - name: Verify a backup can be written into the data directory
-        run: docker compose exec -T app pnpm remit:backup --yes
+        run: docker compose exec -T -w /app worker pnpm remit:backup --yes
 
       - name: Dump compose logs
         if: failure()

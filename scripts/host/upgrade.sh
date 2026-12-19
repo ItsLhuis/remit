@@ -16,7 +16,7 @@ show_help() {
 Usage: bash scripts/host/upgrade.sh [--dry-run] [--yes] [--skip-backup] [--help]
 
 Runs the host-side Remit upgrade flow:
-  1. docker compose exec -T app pnpm remit:backup --yes
+  1. docker compose exec -T -w /app worker pnpm remit:backup --yes
   2. docker compose pull
   3. ./scripts/host/_create-audit-signing-key.sh: create the worker's key file when it is missing,
      or give an existing one back to the worker's user
@@ -87,7 +87,7 @@ print_rollback_hint() {
   echo "[upgrade]   3. docker compose up -d" >&2
 
   if [ -n "$last_backup_path" ]; then
-    echo "[upgrade]   4. docker compose exec -T app pnpm remit:restore \"$last_backup_path\"" >&2
+    echo "[upgrade]   4. docker compose exec -T -w /app worker pnpm remit:restore \"$last_backup_path\"" >&2
   elif [ "$skip_backup" = "1" ]; then
     echo "[upgrade]   4. Restore from your last known-good backup. No pre-upgrade backup was created because --skip-backup was used." >&2
   else
@@ -206,7 +206,7 @@ if [ "$skip_backup" = "1" ]; then
 else
   echo "[upgrade] step 1/5: snapshot backup."
   capture_pre_backup_path
-  run_or_abort "docker compose exec -T app pnpm remit:backup --yes" docker compose exec -T app pnpm remit:backup --yes
+  run_or_abort "docker compose exec -T -w /app worker pnpm remit:backup --yes" docker compose exec -T -w /app worker pnpm remit:backup --yes
   capture_post_backup_path
 fi
 

@@ -173,4 +173,26 @@ describe("audit signing key deployment", () => {
     expect(helper).toContain("REMIT_AUDIT_SIGNING_KEY_PATH")
     expect(helper).toContain("./secrets/audit-signing.key")
   })
+
+  // Only the worker holds the signing key, and backup, restore and the audit commands refuse
+  // without it.
+  test("host scripts and runbooks run the keyed commands in the worker", () => {
+    const paths = [
+      "scripts/host/upgrade.sh",
+      ".github/workflows/install.yml",
+      "docs/operations/BACKUP.md",
+      "docs/operations/INSTALL.md",
+      "docs/operations/RESTORE.md",
+      "docs/operations/UPGRADE.md",
+      "apps/web/scripts/README.md"
+    ]
+    const inApp = paths.filter((path) =>
+      /exec(?: -T)? app pnpm remit:(?:backup|restore|audit)/.test(read(path))
+    )
+
+    expect(inApp).toEqual([])
+    expect(read("scripts/host/upgrade.sh")).toContain(
+      "docker compose exec -T -w /app worker pnpm remit:backup --yes"
+    )
+  })
 })

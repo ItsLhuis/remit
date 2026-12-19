@@ -135,11 +135,14 @@ Restore needs the audit signing key `REMIT_AUDIT_SIGNING_KEY_FILE` names and ref
 refuses, before anything is applied, an archive whose audit checkpoint does not verify, and warns
 when the archive carries none (format 2) or is signed by a key the anchor log has never seen. It
 holds the audit sealer's lock from before the database is replaced until it exits, checks the
-restored audit log against the archive's checkpoint, and stops if it does not verify; the restored
-database is then in place and the pre-restore snapshot is the way back. `--accept-unverified-audit`
-finishes such a restore and is audited. It then seals the restored log into a new epoch and appends
-a signed `fork` line to `<REMIT_DATA_DIR>/audit/anchors.jsonl`, which `remit:audit verify` reports
-as the warning `anchor_forked`. The anchor log is never in an archive and is only appended to
+restored audit log against the archive's checkpoint, and stops if it does not verify. The restored
+database is then in place but not sealed into an epoch of its own, and its rows keep the transaction
+ids of the cluster that wrote them, so the sealer may stall on them: before sealing can move on, the
+instance must be restored again, either from the pre-restore snapshot or from the same archive with
+`--accept-unverified-audit`, which finishes such a restore and is audited. It then seals the
+restored log into a new epoch and appends a signed `fork` line to
+`<REMIT_DATA_DIR>/audit/anchors.jsonl`, which `remit:audit verify` reports as the warning
+`anchor_forked`. The anchor log is never in an archive and is only appended to
 (`openspec/specs/audit-chain-operations/spec.md`).
 
 ## Database and file effects

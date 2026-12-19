@@ -52,7 +52,7 @@ bash scripts/host/upgrade.sh --dry-run
 The script discovers the repository root, checks host prerequisites, and then runs the upgrade
 sequence from the compose project directory:
 
-1. Snapshot: `docker compose exec -T app pnpm remit:backup --yes`
+1. Snapshot: `docker compose exec -T -w /app worker pnpm remit:backup --yes`
 2. Pull: `docker compose pull`
 3. Audit signing key: `./scripts/host/_create-audit-signing-key.sh`
 4. Restart: `docker compose up -d`
@@ -89,7 +89,7 @@ docker compose stop app
 export REMIT_IMAGE_TAG=<previous-tag>
 docker compose pull app
 docker compose up -d
-docker compose exec -T app pnpm remit:restore "<snapshot-file>"
+docker compose exec -T -w /app worker pnpm remit:restore "<snapshot-file>"
 ./scripts/host/_wait-for-health.sh
 ```
 

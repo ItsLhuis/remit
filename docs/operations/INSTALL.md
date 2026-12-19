@@ -99,7 +99,7 @@ S3-compatible bucket such as Amazon S3, Cloudflare R2 or Backblaze B2. The worke
 recently. To take one immediately:
 
 ```bash
-docker compose exec app pnpm remit:backup
+docker compose exec -T -w /app worker pnpm remit:backup
 ```
 
 A backup you have never restored is a hope rather than a backup;

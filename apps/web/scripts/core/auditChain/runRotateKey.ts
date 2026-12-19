@@ -10,6 +10,7 @@ import {
 
 import {
   anchorAuditKeyReset,
+  holdAuditChain,
   type KeyChangeActor,
   takeEndorsingAuditCheckpoint,
   takeForcedAuditCheckpoint
@@ -100,15 +101,29 @@ async function rotateKey(input: RunAuditRotateKeyInput): Promise<AuditRotateKeyR
 
 // No key can sign for its successor, so the new key signs a `key_reset` line itself, which
 // verification reports as a warning, and then a checkpoint of the head, which it trusts after it.
+// The line is written under the sealer's lock, which a restore holds for its whole swap
+// (`holdAuditChain`), so a reset never lands in a database being restored; the lock is released
+// before the checkpoint, which takes it itself.
 async function resetLostKey(input: RunAuditRotateKeyInput): Promise<AuditRotateKeyReport> {
   await assertAuditSigningKeyLost(input.environment)
 
-  const staged = await stageAuditSigningKey(input.environment)
+  const hold = await holdAuditChain()
+
+  if (!hold) return { outcome: "busy", exitCode: NOT_ROTATED }
+
+  let staged: StagedAuditSigningKey
+
+  try {
+    staged = await stageAuditSigningKey(input.environment)
+    await discardOnFailure(staged, "audit.signing_key.reset", () =>
+      anchorAuditKeyReset(staged.key, ROTATE_ACTOR, { logPath: input.anchorLogPath })
+    )
+  } finally {
+    await hold.release()
+  }
+
   const keyId = computeKeyId(staged.key.publicKey)
 
-  await discardOnFailure(staged, "audit.signing_key.reset", () =>
-    anchorAuditKeyReset(staged.key, ROTATE_ACTOR, { logPath: input.anchorLogPath })
-  )
   await install(staged, `A key_reset line introduced key ${keyId}`)
 
   const checkpoint = describeCheckpoint(

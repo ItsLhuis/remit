@@ -21,7 +21,7 @@ vi.setConfig({ testTimeout: 20_000 })
 
 const repoRoot = fileURLToPath(new URL("../../../", import.meta.url))
 
-const BACKUP_COMMAND = "compose exec -T app pnpm remit:backup --yes"
+const BACKUP_COMMAND = "compose exec -T -w /app worker pnpm remit:backup --yes"
 const PULL_COMMAND = "compose pull"
 const RESTART_COMMAND = "compose up -d"
 const HEALTH_COMMAND = "compose ps -q app"

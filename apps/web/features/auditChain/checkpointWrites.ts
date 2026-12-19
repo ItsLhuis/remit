@@ -138,8 +138,9 @@ export async function takeEndorsingAuditCheckpoint(
 }
 
 // The `key_reset` line `remit:audit rotate-key --lost` appends, signed by the new key, after
-// the new public key and the `audit.signing_key.reset` entry commit. It takes no sealer lock: it
-// writes no seal or checkpoint, and the anchor lock alone orders its line among the checkpoints'.
+// the new public key and the `audit.signing_key.reset` entry commit. It takes no sealer lock of
+// its own: its caller holds one (`holdAuditChain`) so that no restore runs meanwhile, and the anchor
+// lock alone orders its line among the checkpoints'.
 export async function anchorAuditKeyReset(
   signer: CheckpointSigner,
   actor: KeyChangeActor,
@@ -163,7 +164,7 @@ export type AuditForkContent = Omit<ForkContent, "instance" | "createdAtMicros">
 // The `fork` line `remit:restore` appends once the restored database is sealed into its own epoch,
 // signed by the instance's key. The key is stored too, so a database restored from before a
 // rotation holds the key that signs from now on. Like `anchorAuditKeyReset`, it takes no sealer
-// lock, which the restore itself holds (`holdAuditChain` in `restoreHold.ts`): no checkpoint can
+// lock of its own, which the restore itself holds (`holdAuditChain` in `restoreHold.ts`): no checkpoint can
 // be taken meanwhile, so the newest checkpoint the restore read from the log is still the newest.
 export async function anchorAuditFork(
   signer: CheckpointSigner,

@@ -241,6 +241,31 @@ test("a rotation refuses while another holder has the sealer's lock and leaves t
   }
 })
 
+test("a lost-key reset refuses while another holder has the sealer's lock and changes nothing", async () => {
+  await createAuditSigningKeyFile(keyPath, { keepExisting: false })
+  await sealEntries(1)
+  await checkpointWithKeyFile()
+  await rm(keyPath)
+
+  const linesBefore = await readAnchorLines()
+  const holder = await client.reserve()
+
+  try {
+    await holder`SELECT pg_advisory_lock(${AUDIT_SEALER_LOCK_ID}::bigint)`
+
+    const report = await runAuditRotateKey({ lost: true, anchorLogPath: logPath, environment })
+
+    expect(report).toEqual({ outcome: "busy", exitCode: 2 })
+    await expect(stat(keyPath)).rejects.toThrow(/ENOENT/)
+    await expect(stat(`${keyPath}.next`)).rejects.toThrow(/ENOENT/)
+    expect(await readKeyEntries("audit.signing_key.reset")).toEqual([])
+    expect(await readAnchorLines()).toEqual(linesBefore)
+  } finally {
+    await holder`SELECT pg_advisory_unlock(${AUDIT_SEALER_LOCK_ID}::bigint)`
+    holder.release()
+  }
+})
+
 test("a rotation that cannot read the current key fails and names the lost-key reset", async () => {
   await sealEntries(1)
 

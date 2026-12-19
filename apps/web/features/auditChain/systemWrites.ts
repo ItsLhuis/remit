@@ -234,9 +234,10 @@ async function adoptInTransaction(
 // `audit.chain.restored` entry is written in the same transaction, so the epoch always holds a row
 // and its first seal exists.
 //
-// It runs on a pooled connection and takes no lock of its own: only the holder of an
-// `AuditChainHold` (`restoreHold.ts`) can call it, and that hold's session lock already keeps every other writer off
-// the chain, which a transaction lock taken here, on another session, would only find busy.
+// It runs on a pooled connection and takes no lock of its own: it is reached only through an
+// `AuditChainHold` (`restoreHold.ts`), whose session lock on the sealer's lock id already keeps
+// every sealing pass, checkpoint, adoption and lost-key reset off the chain, and which a
+// transaction lock taken here, on another session, would only find busy.
 export async function sealRestoredEpoch(
   actor: AdoptionActor,
   operationId: string

@@ -346,8 +346,8 @@ export async function runRestore(): Promise<void> {
 
 // Design "Restore ordering", step 5: the restored chain recomputed against the archive's
 // checkpoint, after the migrations and before anything is sealed onto it. A chain that does not
-// verify stops the restore with the restored database in place, which only the pre-restore snapshot
-// undoes, unless `--accept-unverified-audit` overrides it, and the override is recorded.
+// verify stops the restore with the restored database in place and unsealed, which only another
+// restore, of the pre-restore snapshot or of this archive with the override, sets right, unless `--accept-unverified-audit` overrides it, and the override is recorded.
 async function checkRestoredAuditChain(
   state: RestoreRuntimeState,
   input: {
@@ -370,7 +370,7 @@ async function checkRestoredAuditChain(
 
   if (!input.options.acceptUnverifiedAudit) {
     throw new RestoreCliError(
-      `Restore stopped: the restored audit log does not verify against the archive's checkpoint (${codes}). The restored database is in place; restore the pre-restore snapshot ${state.snapshotPath ?? ""} to go back, or run this restore again with --accept-unverified-audit to finish it.`,
+      `Restore stopped: the restored audit log does not verify against the archive's checkpoint (${codes}). The restored database is in place but not sealed, and the audit sealer cannot move on until the instance is restored again: restore the pre-restore snapshot${state.snapshotPath ? ` ${state.snapshotPath}` : ""} to go back, or run this restore again with --accept-unverified-audit to finish it.`,
       "audit-chain-unverified"
     )
   }

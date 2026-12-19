@@ -48,7 +48,8 @@ another reason, as it may still hold one. It SHALL store the new public key and 
 `audit.signing_key.reset` entry naming the new key's id, append a `key_reset` line signed by the new
 key naming that key, the chain and the time, move the new seed into the key file, and take a
 checkpoint signed by the new key. Verification SHALL report the change as the warning
-`anchor_key_reset`, never as tampering.
+`anchor_key_reset`, never as tampering. It SHALL write the entry and the line under the sealer's
+lock, and SHALL change nothing, exiting `2`, while another holder, such as a restore, keeps it.
 
 #### Scenario: A lost-key reset
 
@@ -60,6 +61,11 @@ checkpoint signed by the new key. Verification SHALL report the change as the wa
 
 - WHEN the key file still holds a key
 - THEN `--lost` fails, naming `rotate-key`, and writes no entry
+
+#### Scenario: A restore holds the chain
+
+- WHEN another holder keeps the sealer's lock
+- THEN `--lost` exits `2` with no entry, no line and no key file written
 
 <!-- prettier-ignore -->
 Enforced by: `apps/web/scripts/core/auditChain/__tests__/rotateKey.integration.test.ts` `apps/web/lib/auditChain/__tests__/signingKey.test.ts`
@@ -188,13 +194,12 @@ would only reset what verification bounds by the earlier epoch.
 
 ## Known limits
 
-- A restore stopped by an unverified chain leaves the restored database in place, which only the
-  pre-restore snapshot undoes: the chain can only be checked once it is restored
+- A restore stopped by an unverified chain leaves the restored database in place, unsealed, with no
+  new epoch and rows carrying the other cluster's transaction ids, so the sealer may stall: the
+  chain can only be checked once it is restored, and sealing moves on only after the instance is
+  restored again, from the pre-restore snapshot or with `--accept-unverified-audit`
 - A restore of an archive older than a key rotation stores only the current key, so checkpoint lines
   of the superseded timeline signed by a key in between report `anchor_key_missing`
-- `remit:backup` and `remit:restore` refuse where no signing key is readable, which includes the
-  `app` container the runbooks still name
-
 - Rotation retires no key: a leaked old key still signs checkpoints verification trusts
   (`services/verifyAnchors.ts`)
 - A recorded key change can be one whose anchoring failed: the `audit.signing_key.rotated` or
