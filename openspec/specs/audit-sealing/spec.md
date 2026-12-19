@@ -142,14 +142,14 @@ Enforced by: `apps/web/lib/auditChain/__tests__/anchorLog.test.ts` `apps/web/fea
 
 ### Requirement: The signing key reaches only the worker and the signing commands
 
-The system SHALL read the 32-byte Ed25519 seed, base64, from the file `REMIT_AUDIT_SIGNING_KEY_FILE`
-names, and the web server's environment schema SHALL declare neither that variable nor the key. The
-worker SHALL refuse to start without a readable key, naming `pnpm remit:generate-audit-signing-key`
-and the variable. Only the sealer's job, the auditChain server door and the commands SHALL import
-the key loader. Only `remit:audit rotate-key` SHALL replace a key file. In Compose only `worker`
-SHALL get the key, as a file secret. Before starting the stack, the installer and the upgrade SHALL
-create the file at the path Compose resolves when missing, make it readable only by the image's
-user, and refuse a path that is not a regular file or lies in the data directory `app` mounts.
+The system SHALL read the base64 32-byte Ed25519 seed from the file `REMIT_AUDIT_SIGNING_KEY_FILE`
+names; the web environment schema SHALL declare neither. The worker SHALL refuse to start without a
+readable key, naming the variable and the command that makes one. Only the sealer's job, the
+auditChain server door and the commands SHALL import the key loader; only `rotate-key` SHALL replace
+a key file. In Compose only `worker` SHALL get the key (a file secret); `app` SHALL mount the anchor
+directory read-only, and a keyless signing command SHALL name the worker command. Before the stack
+starts, the installer and the upgrade SHALL create a missing key file at the path Compose resolves,
+owned by the image's user, and refuse a path that is not a regular file or lies in `REMIT_DATA_DIR`.
 
 #### Scenario: The worker starts without a key
 
@@ -163,8 +163,8 @@ user, and refuse a path that is not a regular file or lies in the data directory
 
 #### Scenario: The key path cannot hold the worker's key
 
-- WHEN the key path is a directory, or lies inside `REMIT_DATA_DIR`
-- THEN the host scripts stop, naming the path, and write no key
+- WHEN the key path is a directory (`docker compose up` leaves one) or lies in `REMIT_DATA_DIR`
+- THEN the host scripts stop, naming the path, write no key, and the worker refuses to start
 
 #### Scenario: The web server reaches for the key
 

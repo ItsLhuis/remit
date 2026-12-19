@@ -15,6 +15,10 @@ export const AUDIT_SIGNING_KEY_FILE_VARIABLE = "REMIT_AUDIT_SIGNING_KEY_FILE"
 
 export const GENERATE_AUDIT_SIGNING_KEY_COMMAND = "pnpm remit:generate-audit-signing-key"
 
+// Under Docker Compose only the `worker` service holds the key, so a signing command run in `app`
+// finds the variable unset and is pointed here.
+const WORKER_COMMAND = "docker compose exec -w /app worker pnpm remit:<command>"
+
 const SEED_BYTES = 32
 
 // The fixed DER header of a PKCS #8 Ed25519 private key; the 32-byte seed follows it.
@@ -209,7 +213,7 @@ function configuredKeyPath(environment: Environment): string {
 
   if (!configuredPath) {
     throw new AuditSigningKeyError(
-      `${AUDIT_SIGNING_KEY_FILE_VARIABLE} is not set. Point it at the audit signing key file, or create one with \`${GENERATE_AUDIT_SIGNING_KEY_COMMAND} --output <file>\`.`
+      `${AUDIT_SIGNING_KEY_FILE_VARIABLE} is not set. Under Docker Compose only the worker holds the audit signing key: run the command there with \`${WORKER_COMMAND}\`. Otherwise point the variable at the key file, or create one with \`${GENERATE_AUDIT_SIGNING_KEY_COMMAND} --output <file>\`.`
     )
   }
 

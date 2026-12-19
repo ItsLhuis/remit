@@ -208,5 +208,7 @@ would only reset what verification bounds by the earlier epoch.
   change. The failure names the discarded key's id (`runRotateKey.ts`); verification never trusts
   that key, as no anchor line endorses or introduces it
 - Replacing the key needs write access to the key file's directory. Where the key file is a
-  read-only mount, such as a Compose file secret, `rotate-key` fails before anchoring if it cannot
-  stage the new seed, or after anchoring names the staged seed to move by hand (`runRotateKey.ts`)
+  read-only mount, such as the Compose file secret, `rotate-key` fails before anchoring if it cannot
+  stage the new seed, or after anchoring names the staged seed to move by hand (`runRotateKey.ts`).
+  Under Compose it runs in a one-off worker container with the key's host directory mounted writable
+  (`docs/operations/UPGRADE.md`, "Rotating The Audit Signing Key")

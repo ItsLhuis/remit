@@ -101,6 +101,9 @@ services:
       SENTRY_DSN: ${SENTRY_DSN:-}
     volumes:
       - ${REMIT_DATA_DIR:-./data}:/app/data
+      # The worker appends signed checkpoints to the anchor log here; read-only, a compromised web
+      # server cannot rewrite it.
+      - ${REMIT_DATA_DIR:-./data}/audit:/app/data/audit:ro
     depends_on:
       database:
         condition: service_healthy

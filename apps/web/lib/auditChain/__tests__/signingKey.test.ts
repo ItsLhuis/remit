@@ -51,6 +51,25 @@ describe("audit signing key", () => {
     )
   })
 
+  // `docker compose up` with no file at the secret's host path creates a directory there and mounts
+  // it, so this is what the worker reads at start, and refuses (docs/operations/UPGRADE.md).
+  test("it should refuse a directory where the key file belongs, naming it", async () => {
+    const refusal = loadAuditSigningKey({ [AUDIT_SIGNING_KEY_FILE_VARIABLE]: directory })
+
+    await expect(refusal).rejects.toThrow(AuditSigningKeyError)
+    await expect(refusal).rejects.toThrow(/cannot be read \(EISDIR\)/)
+  })
+
+  // Under Compose only the worker holds the key, so a signing command run in `app` lands here.
+  test("it should name the worker command when the variable is not set", async () => {
+    await expect(loadAuditSigningKey({})).rejects.toThrow(
+      "docker compose exec -w /app worker pnpm remit:<command>"
+    )
+    await expect(assertAuditSigningKeyLost({})).rejects.toThrow(
+      "docker compose exec -w /app worker pnpm remit:<command>"
+    )
+  })
+
   test("it should refuse a file it cannot read, naming the variable and the command", async () => {
     const refusal = loadAuditSigningKey({
       [AUDIT_SIGNING_KEY_FILE_VARIABLE]: path.join(directory, "missing.key")

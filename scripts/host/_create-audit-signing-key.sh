@@ -17,6 +17,12 @@ key_temp_file=""
 # user, and the host account running this script could not change it then.
 key_owner_script='chown nextjs:nodejs /run/remit-audit-signing-key && chmod 600 /run/remit-audit-signing-key'
 
+# `app` mounts `<data>/audit` read-only over its data mount, so Docker creates that directory owned
+# by root when it is missing, and the worker could not append the anchor log to it. The same
+# container hands it to the image's user; it is a host path only when the data directory is one.
+audit_directory_script='chown nextjs:nodejs /run/remit-audit-directory && '
+audit_directory_volume=()
+
 show_help() {
   cat <<'USAGE'
 Usage: bash scripts/host/_create-audit-signing-key.sh [--pull missing|never] [--dry-run] [--help]
@@ -204,14 +210,20 @@ random_seed() {
 }
 
 key_owner_command() {
+  local script=$key_owner_script
+
+  if [ "${#audit_directory_volume[@]}" -gt 0 ]; then
+    script="$audit_directory_script$script"
+  fi
+
   docker compose run --rm --no-deps --pull "$pull_policy" --user root --entrypoint sh \
-    --volume "$1:/run/remit-audit-signing-key" app -c "$key_owner_script"
+    "${audit_directory_volume[@]}" --volume "$1:/run/remit-audit-signing-key" app -c "$script"
 }
 
 if [ "$dry_run" = "1" ]; then
   say "dry run: docker compose config --format json, for the key path and REMIT_DATA_DIR as Compose resolves them"
   say "dry run: generate the audit signing key at that path unless a file is there (openssl rand -base64 32, mode 0600)"
-  say "dry run: docker compose run --rm --no-deps --pull $pull_policy --user root --entrypoint sh --volume <key path>:/run/remit-audit-signing-key app -c '$key_owner_script'"
+  say "dry run: docker compose run --rm --no-deps --pull $pull_policy --user root --entrypoint sh --volume <data directory>/audit:/run/remit-audit-directory --volume <key path>:/run/remit-audit-signing-key app -c '$audit_directory_script$key_owner_script'"
   exit 0
 fi
 
@@ -245,6 +257,8 @@ case "$data_path" in
           "Set REMIT_AUDIT_SIGNING_KEY_PATH outside REMIT_DATA_DIR and run this again."
         ;;
     esac
+
+    audit_directory_volume=(--volume "$data_path/audit:/run/remit-audit-directory")
     ;;
 esac
 

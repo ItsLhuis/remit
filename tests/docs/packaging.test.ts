@@ -1,6 +1,6 @@
 // @vitest-environment node
 
-import { existsSync, readFileSync } from "node:fs"
+import { existsSync, readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 
@@ -157,6 +157,13 @@ describe("audit signing key deployment", () => {
     )
   })
 
+  // The worker appends the anchor log there; read-only, a compromised web server cannot rewrite it.
+  test("app mounts the anchor log's directory read-only", () => {
+    expect(composeServices().app).toMatch(
+      /^ {6}- \$\{REMIT_DATA_DIR:-\.\/data\}\/audit:\/app\/data\/audit:ro$/m
+    )
+  })
+
   // An instance upgrading onto the release that adds the secret has no key file yet, and the worker
   // refuses to start without one.
   test("install.sh and upgrade.sh create a missing key before they start the stack", () => {
@@ -175,7 +182,7 @@ describe("audit signing key deployment", () => {
   })
 
   // Only the worker holds the signing key, and backup, restore and the audit commands refuse
-  // without it.
+  // without it. Every line that runs one in a container must name the worker.
   test("host scripts and runbooks run the keyed commands in the worker", () => {
     const paths = [
       "scripts/host/upgrade.sh",
@@ -184,10 +191,18 @@ describe("audit signing key deployment", () => {
       "docs/operations/INSTALL.md",
       "docs/operations/RESTORE.md",
       "docs/operations/UPGRADE.md",
-      "apps/web/scripts/README.md"
+      "apps/web/scripts/README.md",
+      ...readdirSync(join(repoRoot, "docs", "deploy")).map((name) => `docs/deploy/${name}`)
     ]
-    const inApp = paths.filter((path) =>
-      /exec(?: -T)? app pnpm remit:(?:backup|restore|audit)/.test(read(path))
+    const inApp = paths.flatMap((path) =>
+      read(path)
+        .split("\n")
+        .filter(
+          (line) =>
+            /\bexec\b.*pnpm remit:(?:backup|restore|audit)\b/.test(line) &&
+            !/\bexec(?: -T)? -w \/app worker pnpm remit:/.test(line)
+        )
+        .map((line) => `${path}: ${line.trim()}`)
     )
 
     expect(inApp).toEqual([])

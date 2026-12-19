@@ -136,7 +136,7 @@ helps least — it is on the same disk as the database.
 3. Choose a cadence, then run one now:
 
    ```bash
-   docker compose -f docker-compose.yml -f docker-compose.tunnel.yml exec app pnpm remit:backup
+   docker compose -f docker-compose.yml -f docker-compose.tunnel.yml exec -w /app worker pnpm remit:backup
    ```
 
 ## Upgrading

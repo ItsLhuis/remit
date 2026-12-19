@@ -171,6 +171,19 @@ describe("_create-audit-signing-key.sh", () => {
     )
   })
 
+  // `app` mounts `<data>/audit` read-only over its data mount, so Docker creates that directory
+  // owned by root when it is missing, and the worker could not write the anchor log into it.
+  test("gives the data directory's audit directory to the image's user", () => {
+    const checkout = makeCheckout()
+
+    const result = runScript(checkout)
+    const [ownerCommand] = readOwnerCommands(checkout)
+
+    expect(result.status, result.stderr).toBe(0)
+    expect(ownerCommand).toMatch(/data[\/]audit:\/run\/remit-audit-directory --volume /)
+    expect(ownerCommand).toContain("chown nextjs:nodejs /run/remit-audit-directory && ")
+  })
+
   test("leaves an existing key in place when the image cannot take it over", () => {
     const checkout = makeCheckout()
 

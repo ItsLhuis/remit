@@ -280,7 +280,7 @@ passes `pnpm lint` and `pnpm typecheck`. Each task that changes behaviour adds i
   - Verify: `IT scripts/core/restore scripts/core/backup features/auditChain` and
     `pnpm exec vitest run apps/web/scripts/core`
 
-- [ ] 16. Deployment: the key only in the worker (A37)
+- [x] 16. Deployment: the key only in the worker (A37)
   - Do:
     - `docker-compose.yml` per design "Container placement".
     - The installer (`scripts/host/install.sh`) generates the key file outside the data directory,

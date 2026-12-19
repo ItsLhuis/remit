@@ -255,4 +255,6 @@ that no bound catches.
 
 ## Known limits
 
-None.
+- In development, `pnpm dev` loads the root `.env` into the web process, so that process may receive
+  the signing key file's path, though never the key; the guarantee that the web server never holds
+  the key is the Compose topology's (`docker-compose.yml`, `tests/docs/packaging.test.ts`)

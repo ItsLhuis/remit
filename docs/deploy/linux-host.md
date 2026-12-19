@@ -175,7 +175,7 @@ Do this before the instance holds anything you care about.
 4. Take one now and confirm it exists:
 
    ```bash
-   docker compose exec app pnpm remit:backup
+   docker compose exec -w /app worker pnpm remit:backup
    ```
 
 A backup you have never restored is a hope rather than a backup.

@@ -69,6 +69,14 @@ it is the file Compose mounts, and stops without writing anything when that path
 directory or is a directory, which Compose leaves behind when `docker compose up` ran before the key
 existed: remove that directory and run the upgrade again. `--dry-run` prints the step.
 
+`docker compose up` itself never creates the key. With no file at the secret's path, Compose creates
+an empty directory there and mounts it, and the worker refuses to start: its log names
+`REMIT_AUDIT_SIGNING_KEY_FILE` and `EISDIR`. Remove the directory (`rmdir secrets/audit-signing.key`
+at the default path), run `bash scripts/host/_create-audit-signing-key.sh`, then
+`docker compose up -d` again. The same step hands `<REMIT_DATA_DIR>/audit` to the image's user:
+`app` mounts it read-only, so Docker would otherwise create it owned by root and the worker could
+not write the anchor log.
+
 The backup is mandatory. The only escape hatch is a double opt-in:
 
 ```bash
@@ -101,6 +109,27 @@ new local `.remitbak`; the script reports that no new local snapshot was detecte
 restore from the configured remote URI, such as `remit://s3/remit-backups/...`, or from another
 verified backup. If the backup was skipped, restore from your last verified backup instead of a
 pre-upgrade snapshot.
+
+## Rotating The Audit Signing Key
+
+The secret is a read-only file in the worker, so `remit:audit rotate-key` cannot replace it there
+and stops before it anchors anything. Run it once in a one-off worker container that mounts the
+key's host directory writable and points the variable at it, as root because that directory belongs
+to the host account; then give the new key back to the image's user and restart the worker, which
+keeps the old key until it restarts:
+
+```bash
+docker compose run --rm --no-deps --user root -w /app --entrypoint pnpm \
+  --volume "$PWD/secrets:/run/remit-secrets" \
+  --env REMIT_AUDIT_SIGNING_KEY_FILE=/run/remit-secrets/audit-signing.key \
+  worker remit:audit rotate-key
+bash scripts/host/_create-audit-signing-key.sh
+docker compose restart worker
+```
+
+Use the directory and file name of `REMIT_AUDIT_SIGNING_KEY_PATH` when it is set. For a lost key,
+empty the file first (`: > secrets/audit-signing.key`) rather than deleting it, because Compose
+would mount a directory in its place, and pass `rotate-key --lost`.
 
 ## Troubleshooting
 

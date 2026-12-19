@@ -127,10 +127,11 @@ Open `/settings/backup` and choose a destination. On a panel-managed host, prefe
 bucket over the local directory: the local one lives in a Docker volume on the same server, and the
 whole point of the panel is that the server is disposable.
 
-Then run one by hand. Both panels have a terminal or exec for a running container:
+Then run one by hand. Both panels have a terminal or exec for a running container. Open it on the
+`worker` container, the only one that holds the audit signing key a backup is signed with:
 
 ```bash
-pnpm remit:backup
+cd /app && pnpm remit:backup
 ```
 
 ## Upgrading
