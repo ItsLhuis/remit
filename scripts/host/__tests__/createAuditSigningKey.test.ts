@@ -6,6 +6,7 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync
 } from "node:fs"
 import { tmpdir } from "node:os"
@@ -172,16 +173,84 @@ describe("_create-audit-signing-key.sh", () => {
   })
 
   // `app` mounts `<data>/audit` read-only over its data mount, so Docker creates that directory
-  // owned by root when it is missing, and the worker could not write the anchor log into it.
-  test("gives the data directory's audit directory to the image's user", () => {
+  // owned by root when it is missing, and a key rotation run as root creates a missing anchor log
+  // only root can write. The data directory is mounted whole, never `<data>/audit` itself: Docker
+  // resolves a bind source on the host, so a link planted there would hand a host directory to the
+  // root container's chown.
+  test("gives the audit directory and the anchor log to the image's user from the data directory", () => {
     const checkout = makeCheckout()
 
     const result = runScript(checkout)
     const [ownerCommand] = readOwnerCommands(checkout)
 
     expect(result.status, result.stderr).toBe(0)
-    expect(ownerCommand).toMatch(/data[\/]audit:\/run\/remit-audit-directory --volume /)
-    expect(ownerCommand).toContain("chown nextjs:nodejs /run/remit-audit-directory && ")
+    expect(ownerCommand).toMatch(/[\/\\]data:\/run\/remit-data --volume /)
+    expect(ownerCommand).toContain(
+      "mkdir -p /run/remit-data/audit && chown -h nextjs:nodejs /run/remit-data/audit && " +
+        "{ [ ! -e /run/remit-data/audit/anchors.jsonl ] || " +
+        "chown -h nextjs:nodejs /run/remit-data/audit/anchors.jsonl; } && "
+    )
+  })
+
+  // A link at the audit directory or the anchor log was planted by something with write access to
+  // the data directory, the worker among them; the helper names it rather than run its root
+  // container over it. Junctions, because Windows makes other directory links only for an
+  // administrator; Git Bash reports a junction as a link, and elsewhere the type is ignored.
+  test.each([
+    [
+      "a link at the audit directory",
+      (data: string, elsewhere: string) => symlinkSync(elsewhere, join(data, "audit"), "junction"),
+      "audit is a symbolic link"
+    ],
+    [
+      "a file at the audit directory",
+      (data: string) => writeFileSync(join(data, "audit"), ""),
+      "audit exists but is not a directory"
+    ],
+    [
+      "a link at the anchor log",
+      (data: string, elsewhere: string) => {
+        mkdirSync(join(data, "audit"))
+        symlinkSync(elsewhere, join(data, "audit", "anchors.jsonl"), "junction")
+      },
+      "anchors.jsonl is a symbolic link"
+    ],
+    [
+      "a directory at the anchor log",
+      (data: string) => mkdirSync(join(data, "audit", "anchors.jsonl"), { recursive: true }),
+      "anchors.jsonl exists but is not a regular file"
+    ]
+  ])("refuses %s, starts no container and writes no key", (_what, plant, message) => {
+    const checkout = makeCheckout()
+    const data = join(checkout.directory, "data")
+    const elsewhere = join(checkout.directory, "elsewhere")
+
+    mkdirSync(data)
+    mkdirSync(elsewhere)
+    plant(data, elsewhere)
+
+    const result = runScript(checkout)
+
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain(message)
+    expect(readOwnerCommands(checkout)).toEqual([])
+    expect(existsSync(defaultKeyPath(checkout))).toBe(false)
+  })
+
+  // Without the data directory's host path there is no audit directory to check or hand over.
+  test("refuses a configuration that gives app no host data directory", () => {
+    const checkout = makeCheckout()
+
+    writeFileSync(
+      join(checkout.directory, "docker-compose.override.yml"),
+      "services:\n  app:\n    volumes: !reset []\n"
+    )
+
+    const result = runScript(checkout)
+
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain("set REMIT_DATA_DIR to a host path")
+    expect(readOwnerCommands(checkout)).toEqual([])
   })
 
   test("leaves an existing key in place when the image cannot take it over", () => {

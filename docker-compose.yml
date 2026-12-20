@@ -100,6 +100,8 @@ services:
       # GlitchTip project; the worker below takes the same value for failed jobs.
       SENTRY_DSN: ${SENTRY_DSN:-}
     volumes:
+      # REMIT_DATA_DIR must be a host path, not a named volume: the read-only mount below names a
+      # directory inside it, which only a host path has.
       - ${REMIT_DATA_DIR:-./data}:/app/data
       # The worker appends signed checkpoints to the anchor log here; read-only, a compromised web
       # server cannot rewrite it.

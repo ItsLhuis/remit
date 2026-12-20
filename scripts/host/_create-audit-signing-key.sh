@@ -18,10 +18,13 @@ key_temp_file=""
 key_owner_script='chown nextjs:nodejs /run/remit-audit-signing-key && chmod 600 /run/remit-audit-signing-key'
 
 # `app` mounts `<data>/audit` read-only over its data mount, so Docker creates that directory owned
-# by root when it is missing, and the worker could not append the anchor log to it. The same
-# container hands it to the image's user; it is a host path only when the data directory is one.
-audit_directory_script='chown nextjs:nodejs /run/remit-audit-directory && '
-audit_directory_volume=()
+# by root when it is missing, and the worker could not append the anchor log to it; a key rotation
+# run as root (docs/operations/UPGRADE.md) creates a missing anchor log only root can write. The
+# same container hands both to the image's user. It mounts the data directory whole and works below
+# it, because a link there resolves inside the container rather than on the host, and `chown -h`
+# changes a link itself, never its target: a link in the data directory cannot steer this root
+# container at a host directory, as a link bind-mounted as the source would.
+audit_directory_script='mkdir -p /run/remit-data/audit && chown -h nextjs:nodejs /run/remit-data/audit && { [ ! -e /run/remit-data/audit/anchors.jsonl ] || chown -h nextjs:nodejs /run/remit-data/audit/anchors.jsonl; } && '
 
 show_help() {
   cat <<'USAGE'
@@ -210,20 +213,16 @@ random_seed() {
 }
 
 key_owner_command() {
-  local script=$key_owner_script
-
-  if [ "${#audit_directory_volume[@]}" -gt 0 ]; then
-    script="$audit_directory_script$script"
-  fi
-
   docker compose run --rm --no-deps --pull "$pull_policy" --user root --entrypoint sh \
-    "${audit_directory_volume[@]}" --volume "$1:/run/remit-audit-signing-key" app -c "$script"
+    --volume "$data_path:/run/remit-data" --volume "$1:/run/remit-audit-signing-key" app \
+    -c "$audit_directory_script$key_owner_script"
 }
 
 if [ "$dry_run" = "1" ]; then
   say "dry run: docker compose config --format json, for the key path and REMIT_DATA_DIR as Compose resolves them"
+  say "dry run: refuse a link or another file type at <data directory>/audit and at its anchors.jsonl"
   say "dry run: generate the audit signing key at that path unless a file is there (openssl rand -base64 32, mode 0600)"
-  say "dry run: docker compose run --rm --no-deps --pull $pull_policy --user root --entrypoint sh --volume <data directory>/audit:/run/remit-audit-directory --volume <key path>:/run/remit-audit-signing-key app -c '$audit_directory_script$key_owner_script'"
+  say "dry run: docker compose run --rm --no-deps --pull $pull_policy --user root --entrypoint sh --volume <data directory>:/run/remit-data --volume <key path>:/run/remit-audit-signing-key app -c '$audit_directory_script$key_owner_script'"
   exit 0
 fi
 
@@ -243,24 +242,60 @@ case "$key_path" in
     ;;
 esac
 
-# `app` mounts the data directory, and the web server must never hold the key. A data directory
-# that is a named volume rather than a host path holds no host file, so there is nothing to compare.
 case "$data_path" in
-  /*)
-    key_real_path=$(real_path "$key_path")
-    data_real_path=$(real_path "$data_path")
-
-    case "$key_real_path" in
-      "$data_real_path" | "$data_real_path"/*)
-        fail "The audit signing key path $key_path is inside the data directory $data_path." \
-          "The app service mounts that directory, and only the worker may hold the key." \
-          "Set REMIT_AUDIT_SIGNING_KEY_PATH outside REMIT_DATA_DIR and run this again."
-        ;;
-    esac
-
-    audit_directory_volume=(--volume "$data_path/audit:/run/remit-audit-directory")
+  /*) ;;
+  *)
+    fail "Could not read the app's data directory from docker compose config." \
+      "Run docker compose config --quiet to see why, and set REMIT_DATA_DIR to a host path."
     ;;
 esac
+
+key_real_path=$(real_path "$key_path")
+data_real_path=$(real_path "$data_path")
+
+# `app` mounts the data directory, and the web server must never hold the key.
+case "$key_real_path" in
+  "$data_real_path" | "$data_real_path"/*)
+    fail "The audit signing key path $key_path is inside the data directory $data_path." \
+      "The app service mounts that directory, and only the worker may hold the key." \
+      "Set REMIT_AUDIT_SIGNING_KEY_PATH outside REMIT_DATA_DIR and run this again."
+    ;;
+esac
+
+audit_path="$data_path/audit"
+anchor_log_path="$audit_path/anchors.jsonl"
+
+# A link at either path is something other than Remit's own writes: the worker, or an older `app`
+# that mounted the data directory writable, can have planted it. It is refused here so the operator
+# sees it, but the owner command does not rely on these checks: upgrade.sh stops nothing before this
+# script, so the running worker can still swap a link in after them, which `audit_directory_script`
+# above makes harmless to the host. Only the app service's own read-only `<data>/audit` mount in
+# that container is resolved on the host, and the command never touches it.
+if [ -L "$audit_path" ]; then
+  fail "$audit_path is a symbolic link, so it cannot hold the anchor log." \
+    "Something other than Remit replaced the directory. Check where it points, put the directory back, and run this again."
+fi
+
+if [ -e "$audit_path" ] && [ ! -d "$audit_path" ]; then
+  fail "$audit_path exists but is not a directory, so it cannot hold the anchor log." \
+    "Move it aside and run this again."
+fi
+
+# The backstop for a link type `[ -L ]` does not report.
+if [ "$(real_path "$audit_path")" != "$data_real_path/audit" ]; then
+  fail "$audit_path resolves outside the data directory $data_path." \
+    "Put the directory back inside it and run this again."
+fi
+
+if [ -L "$anchor_log_path" ]; then
+  fail "$anchor_log_path is a symbolic link, so it cannot be the anchor log." \
+    "Something other than Remit replaced the file. Check where it points, put the log back, and run this again."
+fi
+
+if [ -e "$anchor_log_path" ] && [ ! -f "$anchor_log_path" ]; then
+  fail "$anchor_log_path exists but is not a regular file, so it cannot be the anchor log." \
+    "Move it aside and run this again."
+fi
 
 if [ -e "$key_path" ] && [ ! -f "$key_path" ]; then
   fail "$key_path exists but is not a regular file, so it cannot be the audit signing key." \

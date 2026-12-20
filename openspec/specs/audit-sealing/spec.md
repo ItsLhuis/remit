@@ -148,8 +148,8 @@ readable key, naming the variable and the command that makes one. Only the seale
 auditChain server door and the commands SHALL import the key loader; only `rotate-key` SHALL replace
 a key file. In Compose only `worker` SHALL get the key (a file secret); `app` SHALL mount the anchor
 directory read-only, and a keyless signing command SHALL name the worker command. Before the stack
-starts, the installer and the upgrade SHALL create a missing key file at the path Compose resolves,
-owned by the image's user, and refuse a path that is not a regular file or lies in `REMIT_DATA_DIR`.
+starts, the installer and the upgrade SHALL create a missing key file where Compose resolves it and
+give it, the anchor directory and the log to the image's user, refusing paths that cannot hold them.
 
 #### Scenario: The worker starts without a key
 
@@ -161,10 +161,10 @@ owned by the image's user, and refuse a path that is not a regular file or lies 
 - WHEN `scripts/host/upgrade.sh` runs and the key file is missing
 - THEN it creates a base64 32-byte seed after the pull and before `docker compose up -d`
 
-#### Scenario: The key path cannot hold the worker's key
+#### Scenario: A host path cannot hold the key or the anchor log
 
-- WHEN the key path is a directory (`docker compose up` leaves one) or lies in `REMIT_DATA_DIR`
-- THEN the host scripts stop, naming the path, write no key, and the worker refuses to start
+- WHEN the key path is not a regular file or is in `REMIT_DATA_DIR`, or an anchor path is a link
+- THEN the host scripts stop, naming the path, and write no key; without a key the worker refuses
 
 #### Scenario: The web server reaches for the key
 
@@ -173,7 +173,7 @@ owned by the image's user, and refuse a path that is not a regular file or lies 
 - THEN lint fails, or the schema's test does
 
 <!-- prettier-ignore -->
-Enforced by: `apps/web/lib/auditChain/__tests__/signingKey.test.ts` `apps/web/lib/auditChain/__tests__/signingKeyBoundary.test.ts` `apps/web/lib/config/__tests__/envSchema.test.ts` `apps/worker/core/__tests__/signingKeyRefusal.integration.test.ts` `tests/docs/packaging.test.ts` `scripts/host/__tests__/upgrade.test.ts` `scripts/host/__tests__/createAuditSigningKey.test.ts`
+Enforced by: `apps/web/lib/auditChain/__tests__/signingKey.test.ts` `apps/web/lib/auditChain/__tests__/signingKeyBoundary.test.ts` `apps/web/lib/config/__tests__/envSchema.test.ts` `apps/worker/core/__tests__/signingKeyRefusal.integration.test.ts` `tests/docs/packaging.test.ts` `tests/docs/composeMissingSigningKey.test.ts` `scripts/host/__tests__/upgrade.test.ts` `scripts/host/__tests__/createAuditSigningKey.test.ts`
 
 ### Requirement: Seals cannot be rewritten
 

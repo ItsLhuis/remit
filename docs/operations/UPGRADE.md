@@ -73,9 +73,10 @@ existed: remove that directory and run the upgrade again. `--dry-run` prints the
 an empty directory there and mounts it, and the worker refuses to start: its log names
 `REMIT_AUDIT_SIGNING_KEY_FILE` and `EISDIR`. Remove the directory (`rmdir secrets/audit-signing.key`
 at the default path), run `bash scripts/host/_create-audit-signing-key.sh`, then
-`docker compose up -d` again. The same step hands `<REMIT_DATA_DIR>/audit` to the image's user:
-`app` mounts it read-only, so Docker would otherwise create it owned by root and the worker could
-not write the anchor log.
+`docker compose up -d` again. The same step hands `<REMIT_DATA_DIR>/audit` and its `anchors.jsonl`
+to the image's user: `app` mounts the directory read-only, so Docker would otherwise create it owned
+by root and the worker could not write the anchor log. It stops without writing anything when either
+is a symbolic link, or the directory is not a directory or the log not a regular file.
 
 The backup is mandatory. The only escape hatch is a double opt-in:
 
@@ -115,8 +116,10 @@ pre-upgrade snapshot.
 The secret is a read-only file in the worker, so `remit:audit rotate-key` cannot replace it there
 and stops before it anchors anything. Run it once in a one-off worker container that mounts the
 key's host directory writable and points the variable at it, as root because that directory belongs
-to the host account; then give the new key back to the image's user and restart the worker, which
-keeps the old key until it restarts:
+to the host account. Running as root, it creates `<REMIT_DATA_DIR>/audit/anchors.jsonl` owned by
+root when the log does not exist yet. The key script then gives the new key and the anchor log back
+to the image's user, and the restart loads the new key into the worker, which signs with the old one
+until then:
 
 ```bash
 docker compose run --rm --no-deps --user root -w /app --entrypoint pnpm \

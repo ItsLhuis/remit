@@ -299,7 +299,7 @@ describe("upgrade.sh audit signing key", () => {
     expect(Buffer.from(seed, "base64")).toHaveLength(32)
     expect(Buffer.from(seed, "base64").toString("base64")).toBe(seed)
     expect(commands[handOver]).toMatch(
-      / app -c chown nextjs:nodejs \/run\/remit-audit-directory && chown nextjs:nodejs \/run\/remit-audit-signing-key && chmod 600 \/run\/remit-audit-signing-key$/
+      / app -c mkdir -p \/run\/remit-data\/audit && .* && chown nextjs:nodejs \/run\/remit-audit-signing-key && chmod 600 \/run\/remit-audit-signing-key$/
     )
     expect(handOver).toBeGreaterThan(commands.indexOf(PULL_COMMAND))
     expect(handOver).toBeLessThan(commands.indexOf(RESTART_COMMAND))

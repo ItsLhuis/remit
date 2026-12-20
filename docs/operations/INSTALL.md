@@ -228,10 +228,12 @@ The installer's steps can be done by hand.
    ```
 
    The `chown` is needed because Docker creates the bind-mounted data directory owned by root, and
-   the app runs as an unprivileged user that writes backups into it. The key script writes a base64
-   32-byte seed to `./secrets/audit-signing.key` when it is missing and gives it to that user,
-   because the worker refuses to start without it. Run it before `docker compose up -d`: with no key
-   file, Compose creates a directory at its path and the worker refuses to start
+   the app runs as an unprivileged user that writes backups into it. `REMIT_DATA_DIR` must be a host
+   path (default `./data`), never a named Docker volume: `app` also mounts its `audit` directory
+   read-only, which only a host path has. The key script writes a base64 32-byte seed to
+   `./secrets/audit-signing.key` when it is missing and gives it to that user, because the worker
+   refuses to start without it. Run it before `docker compose up -d`: with no key file, Compose
+   creates a directory at its path and the worker refuses to start
    ([UPGRADE.md](UPGRADE.md#what-the-script-does) has the recovery).
 
 5. Wait for `docker compose ps` to show the app as healthy, then continue from

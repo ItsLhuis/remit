@@ -210,5 +210,7 @@ would only reset what verification bounds by the earlier epoch.
 - Replacing the key needs write access to the key file's directory. Where the key file is a
   read-only mount, such as the Compose file secret, `rotate-key` fails before anchoring if it cannot
   stage the new seed, or after anchoring names the staged seed to move by hand (`runRotateKey.ts`).
-  Under Compose it runs in a one-off worker container with the key's host directory mounted writable
-  (`docs/operations/UPGRADE.md`, "Rotating The Audit Signing Key")
+  Under Compose it runs as root in a one-off worker container with the key's host directory mounted
+  writable, so an anchor log it creates is root's until `scripts/host/_create-audit-signing-key.sh`
+  gives the key and the anchor log back to the image's user (`docs/operations/UPGRADE.md`, "Rotating
+  The Audit Signing Key")
