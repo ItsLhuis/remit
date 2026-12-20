@@ -177,6 +177,14 @@ Enforced by: `apps/web/features/auditChain/services/__tests__/encoding.test.ts` 
 
 ## How it works
 
+The trail is six capabilities: this one (the row, its single writer and its hash), who each writing
+path names (`openspec/specs/audit-actors/spec.md`), the sign-in entries
+(`openspec/specs/authentication-audit/spec.md`), the sealer, its checkpoints, anchors and key
+(`openspec/specs/audit-sealing/spec.md`), `remit:audit verify`
+(`openspec/specs/audit-verification/spec.md`), and key rotation, adoption, backup and restore
+(`openspec/specs/audit-chain-operations/spec.md`). `docs/architecture/ARCHITECTURE.md` ("Audit
+trail") maps them.
+
 `buildAuditRow` (`apps/web/lib/audit/row.ts`) builds every row: it maps the actor union
 (`apps/web/lib/audit/actor.ts`) to the principal columns, checks the principal, and validates the
 metadata with `parseAuditMetadata` (`apps/web/lib/audit/metadata.ts`) against the catalog
@@ -253,8 +261,36 @@ chain format to a sealer optimization and protect nothing verification reads. No
 guards as slipping in the late entry it would hide, which can as well carry a current transaction id
 that no bound catches.
 
+### D5: Each kind of evidence is its own stream under one checkpoint
+
+The sealer mechanics, the versioned encoding, the signed checkpoint, the anchors and verification
+are one primitive, but each kind of evidence gets its own stream, with its own seal tables, and one
+checkpoint signs every stream's head: the checkpoint body maps each stream to its head (`streams` in
+`apps/web/features/auditChain/services/checkpoint.ts`), and `audit` is the only stream. Ledger
+entries and signatures become streams of their own with the changes that build them; a signature
+stream leaves out the write-once `contract_signatures.signed_pdf_upload_id`. Streams are separate
+because sealed segments of different data classes are disposed of on different retention terms, and
+a spike or a stall in one must not delay another; the checkpoint is shared so there is one key, one
+anchor flow and one verifier. A fiscal chain a country requires, such as a per-series document hash,
+is inline and per series by law, and is not this primitive. Rejected: one chain for every kind of
+evidence, which would tie their retention and their sealing lag together; a chain, key and
+checkpoint per kind, which would multiply the keys to keep, the anchors to compare and the verifiers
+to trust.
+
 ## Known limits
 
 - In development, `pnpm dev` loads the root `.env` into the web process, so that process may receive
   the signing key file's path, though never the key; the guarantee that the web server never holds
   the key is the Compose topology's (`docker-compose.yml`, `tests/docs/packaging.test.ts`)
+- GAP-130: on a panel-managed host the operator creates the signing key and gives the data directory
+  to the image's user by hand, as no host script runs there (`docs/deploy/coolify-and-dokploy.md`)
+- GAP-131: a link planted at `<REMIT_DATA_DIR>/audit` makes `app` mount its target read-only; the
+  key helper (`scripts/host/_create-audit-signing-key.sh`) refuses one only on install and upgrade
+- An entry written best-effort, by a write that has no transaction to join, is lost when its insert
+  fails; the log line and `remit_audit_write_failures_total` are what show it
+  (`apps/web/lib/audit/writeAuditEntry.ts`)
+- The chain proves that what was sealed is unchanged, not that its writers were honest: someone who
+  holds the signing key and can write the database around its guards can rewrite every entry after
+  the last checkpoint that left the host and sign checkpoints over it. Only an anchor kept off the
+  host, today a backup archive passed to `remit:audit verify --anchor`, shows it
+  (`openspec/specs/audit-verification/spec.md`)

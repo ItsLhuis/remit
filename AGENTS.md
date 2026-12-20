@@ -26,7 +26,7 @@ pnpm check | ci                    # lint+typecheck+test | + build
 pnpm format | format:check         # Prettier
 pnpm database:generate             # Drizzle migration from schema changes (never hand-edit output)
 pnpm database:migrate              # Confirm the target environment first
-pnpm remit:<backup|restore|reset-password|reset-data|seed-demo|rotate-encryption-key>
+pnpm remit:<backup|restore|audit|reset-password|reset-data|seed-demo|rotate-encryption-key|generate-audit-signing-key>
 pnpm version:<patch|minor|major>   # Releases CHANGELOG.md Unreleased (refuses if empty)
 ```
 

@@ -4,7 +4,9 @@
 
 Secrets are never logged, never returned in responses, never embedded in toast messages, and never
 present in test fixtures committed to the repository. Use the env validator in
-`apps/web/lib/config/env.ts` for required secrets and document each one in `.env.example`.
+`apps/web/lib/config/env.ts` for required secrets and document each one in `.env.example`. The audit
+signing key is the one exception: the web process never validates or holds it ("Audit signing key"
+below).
 
 Agents must not read `.env` or `.env.*` files except example/template env files such as
 `.env.example` and `.env.test.example`.
@@ -40,11 +42,32 @@ Public token routes always set `X-Robots-Tag: noindex, nofollow` on the HTTP res
 
 ## Audit logging
 
-Auth-sensitive flows write an audit log entry to `audit_log` before returning. Covered flows: login
+Auth-sensitive flows write an audit entry to `audit_logs` before returning. Covered flows: login
 success and failure, password change, TOTP setup and reconfiguration, recovery code generation and
 consumption, settings changes touching SMTP / Stripe / payment information, data exports, entity
-deletions, public token rotations, and backup and restore operations written by the CLI scripts with
-`actorUserId: null`.
+deletions, public token rotations, and backup and restore operations, written by a `remit:*` command
+as its `host_cli` actor and by the scheduled backup as the `system` actor `backup.run.sweep`.
+
+One writer builds every entry: `apps/web/lib/audit`. `writeAuditEntry(executor, event, input)`
+inserts through the transaction it is given and throws, so the entry commits or rolls back with the
+write it records; `writeAuditEntryBestEffort(event, input)` logs a failed insert and counts it on
+`remit_audit_write_failures_total` (`apps/web/lib/audit/writeAuditEntry.ts`). Both build the row
+with `buildAuditRow` (`apps/web/lib/audit/row.ts`), which a `remit:*` command also uses through
+`apps/web/lib/audit/drizzleInsert.ts` or `apps/web/lib/audit/postgresInsert.ts`. No other file
+inserts into `audit_logs` (`apps/web/lib/audit/__tests__/singleWriter.test.ts`).
+
+An entry names its principal with an actor from the union in `apps/web/lib/audit/actor.ts` (`user`,
+`api_token`, `system`, `public_link`, `anonymous`, `host_cli`), never with a bare user id, and never
+with a credential: a session by its row id, a public link by the row that holds its token, a team
+invitation by the SHA-256 of its id. Its metadata is the event's entry in `AuditEventMap`
+(`apps/web/lib/audit/events.ts`): ids, counts, flags and closed values, never an email, a name, a
+file name or typed text, checked at write by `parseAuditMetadata`
+(`apps/web/lib/audit/metadata.ts`). A detail about a person stays on the record it belongs to, such
+as `proposals.responded_by_email`: `audit_logs` is insert-only and sealed into a hash chain
+([database.md](database.md), "Insert-only tables"), so a value in it could never be erased. A writer
+that passes a new `targetEntityType` adds it to the target map in
+`apps/web/database/dataClasses/auditLogs.ts`, with the table its id points at, or `null` when it
+names no row.
 
 A sign-in is audited by the stage it reaches: `auth.login.password_verified` when the password
 checks out, `auth.login.succeeded` only when a session is established, and `auth.login.failed` with
@@ -62,13 +85,6 @@ email: an unknown email leaves no target and nothing about the claimed identity.
 `anonymous` unless the limit is keyed on an authenticated API token, which is the actor
 (`apps/web/lib/auth/auditContext.ts` builds the actor and target).
 
-Required fields per entry: `actorUserId` (or `null` for pre-auth events), `targetEntityType`,
-`targetEntityId`, `metadata` (JSONB with relevant context), `ipAddress`, `userAgent`. The
-`audit_log` table is insert-only; no UPDATE or DELETE operations ever exist for it. A writer that
-passes a new `targetEntityType` adds it to the target map in
-`apps/web/database/dataClasses/auditLogs.ts`, with the table its id points at, or `null` when it
-names no row.
-
 Actions and routes that write audit metadata must use shared request metadata helpers. Do not parse
 `x-forwarded-for` or `x-real-ip` inline.
 
@@ -81,6 +97,23 @@ const userAgent = requestHeaders.get("user-agent")
 
 If IP address and user-agent extraction repeat together across several files, extract a shared
 request audit metadata helper under `apps/web/lib/utils/request.ts`.
+
+## Audit signing key
+
+The Ed25519 key that signs the audit chain's checkpoints is a file, never an environment value:
+`loadAuditSigningKey` (`apps/web/lib/auditChain/signingKey.ts`) reads the base64 seed from the file
+`REMIT_AUDIT_SIGNING_KEY_FILE` names, and `apps/web/lib/config/envSchema.ts` declares neither the
+key nor that variable (`apps/web/lib/config/__tests__/envSchema.test.ts`). Only
+`apps/web/features/auditChain/jobs.ts`, `apps/web/features/auditChain/server.ts` and
+`apps/web/scripts/` import the loader (`signingKeyBoundary` in `eslint.config.mjs`).
+
+Under Docker Compose only `worker` holds the key, as a file secret; `app` gets no secret and mounts
+the anchor directory `<REMIT_DATA_DIR>/audit` read-only (`docker-compose.yml`,
+`tests/docs/packaging.test.ts`). The key file lives outside `REMIT_DATA_DIR`, which `app` mounts.
+The signing commands, `remit:backup`, `remit:restore` and `remit:audit`, run in the worker as
+`docker compose exec -w /app worker pnpm remit:<command>`. One that needs the key and finds none
+refuses, naming that worker command; `remit:audit verify` still verifies and only takes no
+checkpoint. Only `remit:audit rotate-key` replaces the key file.
 
 ## Rate limiting
 

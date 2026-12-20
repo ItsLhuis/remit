@@ -95,7 +95,8 @@ Use straight-line action logic with early returns:
 4. Delegate branching business rules to `features/<feature>/services/`.
 5. Perform writes inside focused `try` blocks when failures need logging.
 6. Log unexpected failures with `logger.error` and structured context.
-7. Write audit logs and emit domain events after all writes succeed.
+7. Write the audit entry in the transaction that holds the writes when there is one, otherwise after
+   they succeed, and emit domain events after all writes succeed.
 8. Revalidate paths or tags after successful writes and side effects.
 9. Return `{ data }` last.
 
@@ -156,14 +157,28 @@ return { data: { success: true } }
 
 ## Audit logging and domain events
 
-When an action is security-sensitive or emits domain state changes, keep audit/event work after the
-write succeeds and before revalidation/final return. Use the existing event and audit helpers for
-that feature. Do not add broad event plumbing just to satisfy a generic pattern.
+When an action is security-sensitive or emits domain state changes, keep audit and event work before
+revalidation and the final return, with event work after the write succeeds. Use the existing event
+and audit helpers for that feature. Do not add broad event plumbing just to satisfy a generic
+pattern.
 
-Audit metadata uses shared request helpers. Required audit fields are `actorUserId`,
-`targetEntityType`, `targetEntityId`, `metadata`, `ipAddress`, and `userAgent`. A writer that passes
-a new `targetEntityType` adds it to the target map in `apps/web/database/dataClasses/auditLogs.ts`,
-with the table its id points at, or `null` when it names no row.
+`apps/web/lib/audit` is the one audit writer. An action whose writes run in a transaction passes it
+to `writeAuditEntry(transaction, event, input)`, so a failed entry rolls the write back and the
+action returns an error; an action with no transaction calls
+`writeAuditEntryBestEffort(event, input)` after its write commits, which logs and counts a failed
+entry (`apps/web/lib/audit/writeAuditEntry.ts`). Never insert into `audit_logs` directly
+(`apps/web/lib/audit/__tests__/singleWriter.test.ts`).
+
+The entry's `actor` is the signed-in `user`, built from the role gate's context by
+`toSessionAuditEntry` (`apps/web/lib/auth/auditContext.ts`) with the session's row id and the role
+the action was allowed under; an API token, a job, a public link and a `remit:*` command each have
+their own actor type in `apps/web/lib/audit/actor.ts`. The entry also carries a `target`, the
+request's `ipAddress` and `userAgent` from the shared request helpers, and `metadata` typed by the
+event's entry in `AuditEventMap` (`apps/web/lib/audit/events.ts`): ids, counts, flags and closed
+values, never an email, a name, a file name or typed text ([security.md](security.md), "Audit
+logging"). A writer that passes a new `targetEntityType` adds it to the target map in
+`apps/web/database/dataClasses/auditLogs.ts`, with the table its id points at, or `null` when it
+names no row.
 
 ## Splitting `mutations.ts`
 

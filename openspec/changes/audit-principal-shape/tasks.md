@@ -300,7 +300,7 @@ passes `pnpm lint` and `pnpm typecheck`. Each task that changes behaviour adds i
     key (A43). A test shows what `docker compose up` does when the secret file is missing.
   - Verify: `pnpm exec vitest run tests/docs` and `docker compose config --quiet`
 
-- [ ] 17. Rules and architecture
+- [x] 17. Rules and architecture
   - Do:
     - `.agents/rules/database.md`: list the seal, checkpoint and key tables as insert-only.
     - `.agents/rules/security.md` and `.agents/rules/actions.md`: one writer, ids only, actor types

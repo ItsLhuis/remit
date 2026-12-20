@@ -157,8 +157,8 @@ own failures (`.agents/rules/events.md`). Its subscribers are
 `apps/web/features/activityLog/events/`, which turns events into `activity_logs` rows, and
 `apps/web/features/webhooks/events.ts`, which queues outbound deliveries. They are imported by
 `apps/web/instrumentation.ts` for the app and by `apps/worker/core/loadWorkerFeatureModules.ts` for
-the worker. The audit log is not on the bus: `writeAudit` (`apps/web/lib/audit/index.ts`) runs
-inline in the action, because an entry a handler could drop is not an audit entry.
+the worker. The audit log is not on the bus: the action writes its entry inline through
+`apps/web/lib/audit` (Audit trail), because an entry a handler could drop is not an audit entry.
 
 ## Job flow
 
@@ -173,8 +173,9 @@ one handler, registered at module load by `apps/web/features/*/jobs.ts`
 `apps/worker/core/__tests__/jobCatalog.integration.test.ts` fails when a name has no handler or a
 handler has no name. Money-affecting handlers are idempotent in the database, not by job id.
 
-Six sweeps are scheduled in UTC from `apps/web/lib/jobs/schedules.ts`: backup, recurring invoices,
-overdue detection, reminders, retention purge and the hourly storage deletion sweep. A schedule that
+Seven sweeps are scheduled in UTC from `apps/web/lib/jobs/schedules.ts`: backup, recurring invoices,
+overdue detection, reminders, retention purge, the hourly storage deletion sweep and the audit seal
+sweep every five seconds, which has one attempt because the next tick is its retry. A schedule that
 is dropped in code is removed from Redis at the next worker boot. The backup pattern is fixed;
 whether tonight is a backup night is decided from `settings.backup_cadence` in
 `apps/web/features/backups/jobs.ts`. PDF rendering (`apps/web/features/*/pdfRenderJob.ts`) and data
@@ -223,9 +224,11 @@ the behaviour starts to hold, which is the cue to re-evaluate that gap.
   way. `line_items.source_time_entry_id` and `source_expense_id` are per-line provenance, set only
   for a line drawn from exactly one source row; they neither mirror nor derive from the billed link
   (`apps/web/features/invoices/services/billableConversion.ts`).
-- `audit_logs` and `contract_signatures` are insert-only, enforced by triggers in
+- `audit_logs`, `contract_signatures` and the audit chain's seal, checkpoint and key tables are
+  insert-only, enforced by triggers that call `insert_only_guard()` from
   `apps/web/drizzle/migrations/0001_insert_only_guards.sql` (the signature row has one sanctioned
-  update, its signed PDF).
+  update, its signed PDF); the list and the migration that guards each table are
+  `.agents/rules/database.md` ("Insert-only tables").
 - A project and a client on one document must agree, enforced by the composite key in
   `apps/web/drizzle/migrations/0002_document_parent_agreement.sql`. Its `ON UPDATE RESTRICT` also
   refuses re-parenting a project to another client while a proposal, invoice, expense, contract or
@@ -273,10 +276,12 @@ Routes and pages gate with `requireRole`; server actions use `getCurrentRole` an
 `{ error }`. A hidden link is never the authorization: each owner-only page repeats its own check.
 
 **Authentication.** Better Auth owns users, sessions, TOTP and memberships; the handler is
-`apps/web/app/api/auth/[...all]/route.ts`, which writes the audit entries for sign-in, sign-up,
-password and TOTP routes and the rate-limit trips. TOTP enrollment is part of `setupComplete` in
-`apps/web/proxy.ts`, so every role enrolls, and it can never be turned off
-(`.agents/rules/security.md`).
+`apps/web/app/api/auth/[...all]/route.ts`. The sign-in, TOTP and recovery-code regeneration audit
+entries are written inside Better Auth (`apps/web/lib/auth/authAudit.ts`,
+`apps/web/lib/auth/totpReconfigure.ts`), the route writes the password, recovery-code use and
+refused-disable entries, and every rate-limit trip goes through `writeRateLimitTripAudit`
+(`apps/web/lib/audit/index.ts`). TOTP enrollment is part of `setupComplete` in `apps/web/proxy.ts`,
+so every role enrolls, and it can never be turned off (`.agents/rules/security.md`).
 
 The integration suite in `apps/web/tests/better-auth/` guards the capabilities Remit plans to build
 on Better Auth 1.7.25 and six plugins that production does not use yet, pinned exactly as
@@ -318,6 +323,55 @@ while Redis is unreachable. Better Auth counts its own limits through it
 `authenticateApiRequest` and response schemas as `/api/v1/` (`apps/web/features/mcp/`,
 `apps/web/features/api/responseSchemas.ts`): read-only, off until the owner enables it, and refused
 with a 404 until then (`apps/web/features/mcp/handleMcpRequest.ts`).
+
+## Audit trail
+
+`audit_logs` is the record of who did what. It is written inline, sealed into a hash chain by the
+worker within seconds, signed into checkpoints and anchored outside the database, and verified by an
+operator's command. The capability specs are `openspec/specs/audit-trail/spec.md`,
+`openspec/specs/audit-actors/spec.md`, `openspec/specs/authentication-audit/spec.md`,
+`openspec/specs/audit-sealing/spec.md`, `openspec/specs/audit-verification/spec.md` and
+`openspec/specs/audit-chain-operations/spec.md`.
+
+- **Inline write.** `writeAuditEntry` inserts an entry in the transaction of the write it records,
+  and `writeAuditEntryBestEffort` where there is none (`apps/web/lib/audit/writeAuditEntry.ts`). No
+  chain lock is taken, so auditing never serializes writers. `buildAuditRow`
+  (`apps/web/lib/audit/row.ts`) builds every row from an actor (`apps/web/lib/audit/actor.ts`) and
+  metadata the event catalog types (`apps/web/lib/audit/events.ts`), and no other file inserts into
+  `audit_logs` (`apps/web/lib/audit/__tests__/singleWriter.test.ts`). `seq` orders the rows, and
+  `apps/web/drizzle/migrations/0018_stamp_audit_log_inserts.sql` stamps each row's transaction id
+  and time.
+- **Sealer.** `audit.seal.sweep` (`apps/web/features/auditChain/jobs.ts`) runs `runAuditSealingPass`
+  (`apps/web/features/auditChain/systemWrites.ts`): under an advisory lock it seals, in `seq` order,
+  the rows of every transaction below its snapshot's horizon into `audit_seals` and
+  `audit_sealed_rows`, hashed by the versioned encoding and chain in
+  `apps/web/features/auditChain/services/` (`encoding.ts`, `chain.ts`, `seal.ts`). Its backlog and
+  stalls are metrics (`apps/web/lib/metrics/collectMetrics.ts`).
+- **Checkpoints.** Every 15 minutes or 5,000 sealed rows, and at a backup, a verified run, a key
+  rotation and an adoption, `apps/web/features/auditChain/checkpointWrites.ts` signs the chain's
+  head into `evidence_checkpoints` with the Ed25519 key, whose public half `audit_signing_keys`
+  keeps. The body maps each evidence stream to its head; `audit` is the only stream
+  (`apps/web/features/auditChain/services/checkpoint.ts`).
+- **Anchors.** Each checkpoint, once committed, is appended to
+  `<REMIT_DATA_DIR>/audit/anchors.jsonl` with the hash of the line before it
+  (`apps/web/lib/auditChain/anchorLog.ts`), and a backup records the checkpoint it takes before
+  `pg_dump` in its manifest (`apps/web/scripts/core/backup/executeBackup.ts`). No archive holds the
+  anchor log; a restore verifies the archive's checkpoint, seals a new epoch and, when the log holds
+  a checkpoint, appends a signed `fork` line (`apps/web/scripts/core/restore/runRestore.ts`,
+  `apps/web/scripts/core/restore/auditChain.ts`).
+- **Verify.** `pnpm remit:audit verify` (`apps/web/scripts/audit.ts`,
+  `apps/web/scripts/core/auditChain/runVerify.ts`) recomputes every row, seal and chain link and
+  compares the checkpoints with the anchor log and any `--anchor`
+  (`apps/web/features/auditChain/services/verify.ts`,
+  `apps/web/features/auditChain/services/verifyAnchors.ts`). It exits 0 when verified, 1 on
+  tampering and 2 when it could not verify. `remit:audit rotate-key` and `remit:audit adopt` carry
+  the chain through a key change and a move to another cluster.
+- **Key.** Only the worker and the signing commands hold the signing key; the web server never does
+  (`.agents/rules/security.md`, "Audit signing key").
+
+The chain proves that what was sealed is unchanged, not that the writers were honest, and someone
+holding both the key and write access to the database can rewrite what no off-host anchor covers
+(`openspec/specs/audit-trail/spec.md`, Known limits).
 
 ## Locale
 

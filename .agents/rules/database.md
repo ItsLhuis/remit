@@ -98,6 +98,34 @@ each states why in its header, as `apps/web/drizzle/migrations/0001_insert_only_
 and the squash before the schema freeze, which the owner schedules, must recreate them unchanged. Do
 not run `pnpm database:migrate` without confirming the target environment first.
 
+## Insert-only tables
+
+These tables are evidence. Triggers that call `insert_only_guard()`
+(`apps/web/drizzle/migrations/0001_insert_only_guards.sql`) refuse UPDATE, DELETE and TRUNCATE on
+them, for every role:
+
+- `audit_logs`, guarded by `0015_reshape_audit_logs.sql`; `0018_stamp_audit_log_inserts.sql`
+  overwrites each row's `tx_id` and `created_at` with the inserting transaction's
+  (`apps/web/lib/audit/__tests__/auditLogsInsertOnly.integration.test.ts`).
+- `contract_signatures`, guarded by `0001_insert_only_guards.sql`, whose one sanctioned update sets
+  `signed_pdf_upload_id` once
+  (`apps/web/features/contracts/__tests__/signedPdfGuard.integration.test.ts`).
+- `audit_seals` and `audit_sealed_rows`, guarded by `0020_guard_audit_seals.sql`
+  (`apps/web/features/auditChain/__tests__/sealer.integration.test.ts`).
+- `evidence_checkpoints` and `audit_signing_keys`, guarded by `0023_guard_evidence_checkpoints.sql`
+  (`apps/web/features/auditChain/__tests__/checkpoint.integration.test.ts`).
+
+No migration or script lifts the guards on the audit and chain tables, with `DISABLE TRIGGER`,
+`session_replication_role` or anything else: a reshape copies the rows into a new table and swaps it
+in, as `0015_reshape_audit_logs.sql` does, and a reset or a reseed keeps every one of them
+(`apps/web/scripts/core/domainData/inventory.ts`). Only `contract_signatures` has its guard lifted,
+inside the transaction of an operator's reset or reseed
+(`apps/web/scripts/core/domainData/deleteDomainRows.ts`). An id an audit or chain row holds carries
+no foreign key, so the row outlives what it names (`apps/web/database/schema/auditLogs.ts`). A new
+insert-only table gets the three triggers in a hand-written migration that names only its own
+tables, and its schema file says it is insert-only, as `apps/web/database/schema/auditSeals.ts`
+does.
+
 ## Database access
 
 Import the database instance as `database` from `@/database`. Feature code does not instantiate
