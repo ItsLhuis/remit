@@ -66,17 +66,22 @@ that adds it has no such file yet, so step 3 creates it when it is missing, befo
 image's `nextjs` user by a one-off `chown` in the app image. An existing key is never replaced; step
 3 only gives it that owner and mode again. The step reads the path from `docker compose config`, so
 it is the file Compose mounts, and stops without writing anything when that path is inside the data
-directory or is a directory, which Compose leaves behind when `docker compose up` ran before the key
-existed: remove that directory and run the upgrade again. `--dry-run` prints the step.
+directory or is a directory, which Docker Desktop leaves behind when `docker compose up` ran before
+the key existed: remove that directory and run the upgrade again. `--dry-run` prints the step.
 
-`docker compose up` itself never creates the key. With no file at the secret's path, Compose creates
-an empty directory there and mounts it, and the worker refuses to start: its log names
-`REMIT_AUDIT_SIGNING_KEY_FILE` and `EISDIR`. Remove the directory (`rmdir secrets/audit-signing.key`
-at the default path), run `bash scripts/host/_create-audit-signing-key.sh`, then
-`docker compose up -d` again. The same step hands `<REMIT_DATA_DIR>/audit` and its `anchors.jsonl`
-to the image's user: `app` mounts the directory read-only, so Docker would otherwise create it owned
-by root and the worker could not write the anchor log. It stops without writing anything when either
-is a symbolic link, or the directory is not a directory or the log not a regular file.
+`docker compose up` itself never creates the key. With no file at the secret's path, a Linux Docker
+Engine stops `docker compose up` with
+`invalid mount config for type "bind": bind source path does not exist: <path>`, exits non-zero and
+creates nothing there: run `bash scripts/host/_create-audit-signing-key.sh`, then
+`docker compose up -d` again. Docker Desktop instead creates an empty directory at the path and
+mounts it, and the worker refuses to start: its log names `REMIT_AUDIT_SIGNING_KEY_FILE` and
+`EISDIR`. Remove the directory (`rmdir secrets/audit-signing.key` at the default path) before you
+run the key script.
+
+Step 3 also hands `<REMIT_DATA_DIR>/audit` and its `anchors.jsonl` to the image's user: `app` mounts
+the directory read-only, so Docker would otherwise create it owned by root and the worker could not
+write the anchor log. It stops without writing anything when either is a symbolic link, or the
+directory is not a directory or the log not a regular file.
 
 The backup is mandatory. The only escape hatch is a double opt-in:
 
@@ -131,8 +136,9 @@ docker compose restart worker
 ```
 
 Use the directory and file name of `REMIT_AUDIT_SIGNING_KEY_PATH` when it is set. For a lost key,
-empty the file first (`: > secrets/audit-signing.key`) rather than deleting it, because Compose
-would mount a directory in its place, and pass `rotate-key --lost`.
+empty the file first (`: > secrets/audit-signing.key`) rather than deleting it, because without the
+file a Linux Docker Engine refuses to start the container and Docker Desktop mounts a directory in
+its place, and pass `rotate-key --lost`.
 
 ## Troubleshooting
 

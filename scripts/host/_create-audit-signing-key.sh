@@ -299,7 +299,7 @@ fi
 
 if [ -e "$key_path" ] && [ ! -f "$key_path" ]; then
   fail "$key_path exists but is not a regular file, so it cannot be the audit signing key." \
-    "It is most likely the directory Docker Compose creates when docker compose up runs before the key exists." \
+    "It is most likely the directory Docker Desktop creates when docker compose up runs before the key exists; a Linux Docker Engine instead stops with \"bind source path does not exist\" and creates nothing." \
     "Remove it (rmdir \"$key_path\") and run this again."
 fi
 

@@ -232,8 +232,9 @@ The installer's steps can be done by hand.
    path (default `./data`), never a named Docker volume: `app` also mounts its `audit` directory
    read-only, which only a host path has. The key script writes a base64 32-byte seed to
    `./secrets/audit-signing.key` when it is missing and gives it to that user, because the worker
-   refuses to start without it. Run it before `docker compose up -d`: with no key file, Compose
-   creates a directory at its path and the worker refuses to start
+   refuses to start without it. Run it before `docker compose up -d`: with no key file, a Linux
+   Docker Engine stops `docker compose up` with `bind source path does not exist`, and Docker
+   Desktop creates a directory at the path, which the worker refuses
    ([UPGRADE.md](UPGRADE.md#what-the-script-does) has the recovery).
 
 5. Wait for `docker compose ps` to show the app as healthy, then continue from

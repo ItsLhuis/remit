@@ -139,7 +139,7 @@ describe("_create-audit-signing-key.sh", () => {
     expect(readOwnerCommands(checkout)).toHaveLength(1)
   })
 
-  // Docker Compose creates a directory at a missing secret's path when `docker compose up` runs, and
+  // Docker Desktop creates a directory at a missing secret's path when `docker compose up` runs, and
   // a directory mounted as the secret is no key the worker can read.
   test("refuses a directory at the key path, naming it, and starts no container", () => {
     const checkout = makeCheckout()

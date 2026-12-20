@@ -173,7 +173,8 @@ on the host and the panel owns that.
    [step 3](#3-create-the-audit-signing-key-and-the-data-directory-on-the-host), set
    `REMIT_AUDIT_SIGNING_KEY_PATH`, and give the `audit` directory inside your existing
    `REMIT_DATA_DIR` to uid 1001 (`sudo install -d -o 1001 -g 1001 <data directory>/audit`). Without
-   the key file, Compose mounts an empty directory as the key and the worker refuses to start.
+   the key file the deploy fails: the server's Docker Engine refuses to create the worker with
+   `bind source path does not exist`, and creates nothing at the key's path.
 4. Watch the logs: migrations run in the app's entrypoint before it serves.
 
 [`UPGRADE.md`](../operations/UPGRADE.md) has the rollback path; the image tag is how you pin a

@@ -51,8 +51,9 @@ describe("audit signing key", () => {
     )
   })
 
-  // `docker compose up` with no file at the secret's host path creates a directory there and mounts
-  // it, so this is what the worker reads at start, and refuses (docs/operations/UPGRADE.md).
+  // On Docker Desktop, `docker compose up` with no file at the secret's host path creates a directory
+  // there and mounts it, so this is what the worker reads at start, and refuses
+  // (docs/operations/UPGRADE.md).
   test("it should refuse a directory where the key file belongs, naming it", async () => {
     const refusal = loadAuditSigningKey({ [AUDIT_SIGNING_KEY_FILE_VARIABLE]: directory })
 
