@@ -105,7 +105,8 @@ The Ed25519 key that signs the audit chain's checkpoints is a file, never an env
 `REMIT_AUDIT_SIGNING_KEY_FILE` names, and `apps/web/lib/config/envSchema.ts` declares neither the
 key nor that variable (`apps/web/lib/config/__tests__/envSchema.test.ts`). Only
 `apps/web/features/auditChain/jobs.ts`, `apps/web/features/auditChain/server.ts` and
-`apps/web/scripts/` import the loader (`signingKeyBoundary` in `eslint.config.mjs`).
+`apps/web/scripts/` may import the loader (`signingKeyBoundary` in `eslint.config.mjs`, tested by
+`apps/web/lib/auditChain/__tests__/signingKeyBoundary.test.ts`).
 
 Under Docker Compose only `worker` holds the key, as a file secret; `app` gets no secret and mounts
 the anchor directory `<REMIT_DATA_DIR>/audit` read-only (`docker-compose.yml`,

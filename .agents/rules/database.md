@@ -106,7 +106,7 @@ them, for every role:
 
 - `audit_logs`, guarded by `0015_reshape_audit_logs.sql`; `0018_stamp_audit_log_inserts.sql`
   overwrites each row's `tx_id` and `created_at` with the inserting transaction's
-  (`apps/web/lib/audit/__tests__/auditLogsInsertOnly.integration.test.ts`).
+  (`apps/web/lib/audit/__tests__/contractMigration.integration.test.ts`).
 - `contract_signatures`, guarded by `0001_insert_only_guards.sql`, whose one sanctioned update sets
   `signed_pdf_upload_id` once
   (`apps/web/features/contracts/__tests__/signedPdfGuard.integration.test.ts`).
