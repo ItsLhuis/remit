@@ -11,11 +11,11 @@ export class AnchorLogError extends Error {
   override name = "AnchorLogError"
 }
 
-// The append-only anchor log, `<REMIT_DATA_DIR>/audit/anchors.jsonl`. It lives outside the
-// database, so a database-only compromise or a database restored from an older copy cannot rewrite
-// what was anchored in it.
-export function anchorLogPath(dataDirectory: string): string {
-  return path.join(dataDirectory, "audit", "anchors.jsonl")
+// The append-only anchor log, `<REMIT_AUDIT_DIR>/anchors.jsonl`. It lives outside the database, so
+// a database-only compromise or a database restored from an older copy cannot rewrite what was
+// anchored in it.
+export function anchorLogPath(auditDirectory: string): string {
+  return path.join(auditDirectory, "anchors.jsonl")
 }
 
 // Appends the line `buildLine` makes from the log's last line (null for an empty log), and returns

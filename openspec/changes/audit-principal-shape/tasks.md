@@ -323,7 +323,7 @@ passes `pnpm lint` and `pnpm typecheck`. Each task that changes behaviour adds i
   - Done when: the test fails with a cache above 1 and passes on the migrated schema.
   - Verify: `IT lib/audit features/auditChain`
 
-- [ ] 19. Move the anchor directory out of the data directory (A52, closes GAP-131)
+- [x] 19. Move the anchor directory out of the data directory (A52, closes GAP-131)
   - Do: the anchor log lives in its own host directory, `REMIT_AUDIT_DIR` (default `./audit` beside
     `data`), created by `install.sh` and `upgrade.sh` and owned by uid 1001, mounted read-write into
     `worker` and read-only into `app` at the path the code reads. Update the packaging test, the

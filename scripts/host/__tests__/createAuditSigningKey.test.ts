@@ -6,6 +6,7 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  statSync,
   symlinkSync,
   writeFileSync
 } from "node:fs"
@@ -82,6 +83,7 @@ function runScript(
   // Left out rather than emptied: Compose prefers a variable the shell sets, even to nothing, over
   // the one in .env, which several cases here write.
   const {
+    REMIT_AUDIT_DIR: _auditDirectory,
     REMIT_AUDIT_SIGNING_KEY_PATH: _keyPath,
     REMIT_DATA_DIR: _dataDirectory,
     ...inherited
@@ -172,62 +174,77 @@ describe("_create-audit-signing-key.sh", () => {
     )
   })
 
-  // `app` mounts `<data>/audit` read-only over its data mount, so Docker creates that directory
-  // owned by root when it is missing, and a key rotation run as root creates a missing anchor log
-  // only root can write. The data directory is mounted whole, never `<data>/audit` itself: Docker
-  // resolves a bind source on the host, so a link planted there would hand a host directory to the
-  // root container's chown.
-  test("gives the audit directory and the anchor log to the image's user from the data directory", () => {
+  // Docker would create a missing bind source owned by root, where the worker could not write the
+  // anchor log. The directory is mounted into the owner container as itself, never through the data
+  // directory, which both services mount writable.
+  test("creates the audit directory where Compose resolves REMIT_AUDIT_DIR and gives it to the image's user", () => {
     const checkout = makeCheckout()
+
+    writeFileSync(join(checkout.directory, ".env"), "REMIT_AUDIT_DIR=./anchors\n")
 
     const result = runScript(checkout)
     const [ownerCommand] = readOwnerCommands(checkout)
 
     expect(result.status, result.stderr).toBe(0)
-    expect(ownerCommand).toMatch(/[\/\\]data:\/run\/remit-data --volume /)
+    expect(statSync(join(checkout.directory, "anchors")).isDirectory()).toBe(true)
+    expect(existsSync(join(checkout.directory, "audit"))).toBe(false)
+    expect(ownerCommand).toMatch(/[\/\\]anchors:\/run\/remit-audit --volume /)
+    expect(ownerCommand).not.toContain("/run/remit-data")
     expect(ownerCommand).toContain(
-      "mkdir -p /run/remit-data/audit && chown -h nextjs:nodejs /run/remit-data/audit && " +
-        "{ [ ! -e /run/remit-data/audit/anchors.jsonl ] || " +
-        "chown -h nextjs:nodejs /run/remit-data/audit/anchors.jsonl; } && "
+      "chown nextjs:nodejs /run/remit-audit && chmod 700 /run/remit-audit && " +
+        "{ [ ! -e /run/remit-audit/anchors.jsonl ] || " +
+        "chown -h nextjs:nodejs /run/remit-audit/anchors.jsonl; } && "
     )
   })
 
-  // A link at the audit directory or the anchor log was planted by something with write access to
-  // the data directory, the worker among them; the helper names it rather than run its root
+  test("keeps an existing anchor log's content when it hands the directory over", () => {
+    const checkout = makeCheckout()
+    const audit = join(checkout.directory, "audit")
+
+    mkdirSync(audit)
+    writeFileSync(join(audit, "anchors.jsonl"), "the first line\n")
+
+    const result = runScript(checkout)
+
+    expect(result.status, result.stderr).toBe(0)
+    expect(readFileSync(join(audit, "anchors.jsonl"), "utf8")).toBe("the first line\n")
+    expect(readOwnerCommands(checkout)).toHaveLength(1)
+  })
+
+  // A link at the audit directory was made on the host, and one at the anchor log by anything that
+  // writes the directory, the worker among them; the helper names it rather than run its root
   // container over it. Junctions, because Windows makes other directory links only for an
   // administrator; Git Bash reports a junction as a link, and elsewhere the type is ignored.
   test.each([
     [
       "a link at the audit directory",
-      (data: string, elsewhere: string) => symlinkSync(elsewhere, join(data, "audit"), "junction"),
+      (audit: string, elsewhere: string) => symlinkSync(elsewhere, audit, "junction"),
       "audit is a symbolic link"
     ],
     [
       "a file at the audit directory",
-      (data: string) => writeFileSync(join(data, "audit"), ""),
+      (audit: string) => writeFileSync(audit, ""),
       "audit exists but is not a directory"
     ],
     [
       "a link at the anchor log",
-      (data: string, elsewhere: string) => {
-        mkdirSync(join(data, "audit"))
-        symlinkSync(elsewhere, join(data, "audit", "anchors.jsonl"), "junction")
+      (audit: string, elsewhere: string) => {
+        mkdirSync(audit)
+        symlinkSync(elsewhere, join(audit, "anchors.jsonl"), "junction")
       },
       "anchors.jsonl is a symbolic link"
     ],
     [
       "a directory at the anchor log",
-      (data: string) => mkdirSync(join(data, "audit", "anchors.jsonl"), { recursive: true }),
+      (audit: string) => mkdirSync(join(audit, "anchors.jsonl"), { recursive: true }),
       "anchors.jsonl exists but is not a regular file"
     ]
   ])("refuses %s, starts no container and writes no key", (_what, plant, message) => {
     const checkout = makeCheckout()
-    const data = join(checkout.directory, "data")
     const elsewhere = join(checkout.directory, "elsewhere")
 
-    mkdirSync(data)
     mkdirSync(elsewhere)
-    plant(data, elsewhere)
+    plant(join(checkout.directory, "audit"), elsewhere)
 
     const result = runScript(checkout)
 
@@ -237,7 +254,57 @@ describe("_create-audit-signing-key.sh", () => {
     expect(existsSync(defaultKeyPath(checkout))).toBe(false)
   })
 
-  // Without the data directory's host path there is no audit directory to check or hand over.
+  // A directory a container mounts writable could have the other replaced with a link inside it,
+  // and `app` mounts the audit directory, so the key cannot live there either.
+  test.each([
+    ["inside the data directory", "REMIT_AUDIT_DIR=./data/audit\n", "inside the data directory"],
+    [
+      "that holds the data directory",
+      "REMIT_AUDIT_DIR=./state\nREMIT_DATA_DIR=./state/data\n",
+      "is inside the audit directory"
+    ],
+    [
+      "that holds the signing key",
+      "REMIT_AUDIT_SIGNING_KEY_PATH=./audit/audit-signing.key\n",
+      "is inside the audit directory"
+    ],
+    [
+      "inside the signing key's directory",
+      "REMIT_AUDIT_DIR=./secrets/audit\n",
+      "inside the signing key's directory"
+    ]
+  ])("refuses an audit directory %s and writes nothing", (_where, envFile, message) => {
+    const checkout = makeCheckout()
+
+    writeFileSync(join(checkout.directory, ".env"), envFile)
+
+    const result = runScript(checkout)
+
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain(message)
+    expect(existsSync(join(checkout.directory, "audit"))).toBe(false)
+    expect(existsSync(join(checkout.directory, "data"))).toBe(false)
+    expect(existsSync(join(checkout.directory, "state"))).toBe(false)
+    expect(existsSync(join(checkout.directory, "secrets"))).toBe(false)
+    expect(readOwnerCommands(checkout)).toEqual([])
+  })
+
+  test("refuses a configuration that gives the worker no host audit directory", () => {
+    const checkout = makeCheckout()
+
+    writeFileSync(
+      join(checkout.directory, "docker-compose.override.yml"),
+      "services:\n  worker:\n    volumes: !reset []\n"
+    )
+
+    const result = runScript(checkout)
+
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain("set REMIT_AUDIT_DIR to a host path")
+    expect(readOwnerCommands(checkout)).toEqual([])
+  })
+
+  // Without the data directory's host path nothing can be checked to lie outside it.
   test("refuses a configuration that gives app no host data directory", () => {
     const checkout = makeCheckout()
 

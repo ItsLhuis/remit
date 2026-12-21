@@ -56,7 +56,7 @@ table changes in three steps:
   through `lib/config/envSchema.ts`. An ESLint `no-restricted-imports` boundary allows it only in
   `features/auditChain/jobs.ts`, `features/auditChain/server.ts` (signing paths) and `scripts/**`.
 - **`apps/web/lib/auditChain/anchorLog.ts`.** Append-only writes to
-  `<REMIT_DATA_DIR>/audit/anchors.jsonl`: `O_APPEND`, fsync, and each line carrying the SHA-256 of
+  `<REMIT_AUDIT_DIR>/anchors.jsonl` (A52): `O_APPEND`, fsync, and each line carrying the SHA-256 of
   the line before it.
 - **CLI.** `apps/web/scripts/audit.ts` (`remit:audit verify | adopt | rotate-key [--lost]`) and
   `apps/web/scripts/generate-audit-signing-key.ts`, with tsup entries and Dockerfile copies.
@@ -131,11 +131,14 @@ Proposal section 12. The `docker-compose.yml` changes:
   `file: ${REMIT_AUDIT_SIGNING_KEY_PATH:-./secrets/audit-signing.key}`.
 - `worker.secrets: [remit_audit_signing_key]`.
 - `worker.environment.REMIT_AUDIT_SIGNING_KEY_FILE: /run/secrets/remit_audit_signing_key`.
-- In `app`, an extra `${REMIT_DATA_DIR:-./data}/audit:/app/data/audit:ro` volume.
+- The anchor directory on its own host path (A52): `${REMIT_AUDIT_DIR:-./audit}:/app/audit` in
+  `worker` and `${REMIT_AUDIT_DIR:-./audit}:/app/audit:ro` in `app`, with
+  `REMIT_AUDIT_DIR: /app/audit` in both; no mount below the data directory.
 
-The installer writes the key file readable only by the image's `nextjs` uid.
-`tests/docs/packaging.test.ts` asserts that only `worker` holds the secret and that `app` mounts the
-anchor directory read-only.
+The installer writes the key file readable only by the image's `nextjs` uid, and creates the anchor
+directory owned by it. `tests/docs/packaging.test.ts` asserts that only `worker` holds the secret,
+that `worker` mounts the anchor directory writable and `app` read-only, and that nothing is mounted
+through the data directory.
 
 An existing instance upgrading to this release gets its key file before the new Compose file is used
 (A43). The host upgrade path (`scripts/host/upgrade.sh`) creates it when it is missing, before

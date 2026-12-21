@@ -48,3 +48,23 @@ test("keeps an absolute data directory unchanged when one is configured", async 
 
   expect(env.REMIT_DATA_DIR).toBe(absolute)
 })
+
+// The anchor log's directory sits beside the data directory, never inside it: docker-compose.yml
+// mounts the two separately.
+test("resolves the default audit directory against the workspace root, beside the data directory", async () => {
+  vi.stubEnv("REMIT_AUDIT_DIR", undefined)
+
+  const { env } = await import("../env")
+
+  expect(env.REMIT_AUDIT_DIR).toBe(path.join(workspaceRoot, "audit"))
+})
+
+test("keeps an absolute audit directory unchanged when one is configured", async () => {
+  const absolute = path.resolve("/srv/remit-audit")
+
+  vi.stubEnv("REMIT_AUDIT_DIR", absolute)
+
+  const { env } = await import("../env")
+
+  expect(env.REMIT_AUDIT_DIR).toBe(absolute)
+})

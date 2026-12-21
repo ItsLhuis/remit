@@ -352,12 +352,12 @@ operator's command. The capability specs are `openspec/specs/audit-trail/spec.md
   head into `evidence_checkpoints` with the Ed25519 key, whose public half `audit_signing_keys`
   keeps. The body maps each evidence stream to its head; `audit` is the only stream
   (`apps/web/features/auditChain/services/checkpoint.ts`).
-- **Anchors.** Each checkpoint, once committed, is appended to
-  `<REMIT_DATA_DIR>/audit/anchors.jsonl` with the hash of the line before it
-  (`apps/web/lib/auditChain/anchorLog.ts`), and a backup records the checkpoint it takes before
-  `pg_dump` in its manifest (`apps/web/scripts/core/backup/executeBackup.ts`). No archive holds the
-  anchor log; a restore verifies the archive's checkpoint, seals a new epoch and, when the log holds
-  a checkpoint, appends a signed `fork` line (`apps/web/scripts/core/restore/runRestore.ts`,
+- **Anchors.** Each checkpoint, once committed, is appended to `<REMIT_AUDIT_DIR>/anchors.jsonl`
+  with the hash of the line before it (`apps/web/lib/auditChain/anchorLog.ts`), and a backup records
+  the checkpoint it takes before `pg_dump` in its manifest
+  (`apps/web/scripts/core/backup/executeBackup.ts`). No archive holds the anchor log; a restore
+  verifies the archive's checkpoint, seals a new epoch and, when the log holds a checkpoint, appends
+  a signed `fork` line (`apps/web/scripts/core/restore/runRestore.ts`,
   `apps/web/scripts/core/restore/auditChain.ts`).
 - **Verify.** `pnpm remit:audit verify` (`apps/web/scripts/audit.ts`,
   `apps/web/scripts/core/auditChain/runVerify.ts`) recomputes every row, seal and chain link and

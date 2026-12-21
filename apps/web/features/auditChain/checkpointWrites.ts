@@ -146,7 +146,7 @@ export async function anchorAuditKeyReset(
   actor: KeyChangeActor,
   options: AuditCheckpointOptions = {}
 ): Promise<{ anchorLine: string }> {
-  const logPath = options.logPath ?? anchorLogPath(env.REMIT_DATA_DIR)
+  const logPath = options.logPath ?? anchorLogPath(env.REMIT_AUDIT_DIR)
 
   return holdAnchorLock(async (connection) => {
     const entry = await inTransaction(connection, () => insertKeyReset(connection, signer, actor))
@@ -171,7 +171,7 @@ export async function anchorAuditFork(
   fork: AuditForkContent,
   options: AuditCheckpointOptions = {}
 ): Promise<{ anchorLine: string }> {
-  const logPath = options.logPath ?? anchorLogPath(env.REMIT_DATA_DIR)
+  const logPath = options.logPath ?? anchorLogPath(env.REMIT_AUDIT_DIR)
 
   return holdAnchorLock(async (connection) => {
     const entry = await inTransaction(connection, () => insertFork(connection, signer, fork))
@@ -189,7 +189,7 @@ async function takeAuditCheckpoint(
   options: AuditCheckpointOptions,
   endorsement: Endorsement | null
 ): Promise<AuditCheckpointResult> {
-  const logPath = options.logPath ?? anchorLogPath(env.REMIT_DATA_DIR)
+  const logPath = options.logPath ?? anchorLogPath(env.REMIT_AUDIT_DIR)
 
   return holdAnchorLock(async (connection) => {
     const inserted = await inTransaction(connection, () =>

@@ -41,10 +41,11 @@ if (!parsed.success) {
   process.exit(1)
 }
 
-// A relative `REMIT_DATA_DIR` names a directory under the workspace root, the `./data` that
-// docker-compose.yml mounts, never one under the working directory: host commands run from
-// `apps/web`. Resolving it once here hands every consumer the same absolute path.
+// A relative `REMIT_DATA_DIR` or `REMIT_AUDIT_DIR` names a directory under the workspace root, the
+// `./data` and `./audit` that docker-compose.yml mounts, never one under the working directory: host
+// commands run from `apps/web`. Resolving them once here hands every consumer the same absolute path.
 export const env = {
   ...parsed.data,
-  REMIT_DATA_DIR: path.resolve(findWorkspaceRoot(), parsed.data.REMIT_DATA_DIR)
+  REMIT_DATA_DIR: path.resolve(findWorkspaceRoot(), parsed.data.REMIT_DATA_DIR),
+  REMIT_AUDIT_DIR: path.resolve(findWorkspaceRoot(), parsed.data.REMIT_AUDIT_DIR)
 }

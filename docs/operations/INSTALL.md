@@ -59,14 +59,16 @@ nobody can recover them.** Store it in a password manager, or anywhere else off 
 confirm. Nothing is written until you do.
 
 The installer then writes `.env` with mode `0600`, pulls the images, creates the worker's audit
-signing key, starts the stack and waits up to ten minutes for the app to report healthy. The key
-signs the audit log's checkpoints. It lives at `REMIT_AUDIT_SIGNING_KEY_PATH` (default
-`./secrets/audit-signing.key`), outside the data directory, readable only by the image's `nextjs`
-user, and Compose mounts it into the `worker` container alone; an existing key is never replaced.
-The app applies database migrations as it starts, and a first start on a small server can take
-several minutes; set `REMIT_HEALTH_TIMEOUT_SECONDS` before running the installer to wait longer. If
-the wait runs out, the stack keeps starting in the background, and running the installer again is
-safe: it keeps `.env` and only starts the stack.
+signing key and the audit directory, starts the stack and waits up to ten minutes for the app to
+report healthy. The key signs the audit log's checkpoints. It lives at
+`REMIT_AUDIT_SIGNING_KEY_PATH` (default `./secrets/audit-signing.key`), outside the data directory,
+readable only by the image's `nextjs` user, and Compose mounts it into the `worker` container alone;
+an existing key is never replaced. The worker appends each checkpoint to the anchor log in
+`REMIT_AUDIT_DIR` (default `./audit`, beside the data directory, owned by that user), which `app`
+mounts read-only. The app applies database migrations as it starts, and a first start on a small
+server can take several minutes; set `REMIT_HEALTH_TIMEOUT_SECONDS` before running the installer to
+wait longer. If the wait runs out, the stack keeps starting in the background, and running the
+installer again is safe: it keeps `.env` and only starts the stack.
 
 With Caddy, the certificate is requested on first start, so the DNS record must already point at the
 host.
@@ -229,13 +231,14 @@ The installer's steps can be done by hand.
 
    The `chown` is needed because Docker creates the bind-mounted data directory owned by root, and
    the app runs as an unprivileged user that writes backups into it. `REMIT_DATA_DIR` must be a host
-   path (default `./data`), never a named Docker volume: `app` also mounts its `audit` directory
-   read-only, which only a host path has. The key script writes a base64 32-byte seed to
+   path (default `./data`), never a named Docker volume: the key script checks that the key and the
+   audit directory lie outside it. The key script writes a base64 32-byte seed to
    `./secrets/audit-signing.key` when it is missing and gives it to that user, because the worker
-   refuses to start without it. Run it before `docker compose up -d`: with no key file, a Linux
-   Docker Engine stops `docker compose up` with `bind source path does not exist`, and Docker
-   Desktop creates a directory at the path, which the worker refuses
-   ([UPGRADE.md](UPGRADE.md#what-the-script-does) has the recovery).
+   refuses to start without it, and creates the audit directory `REMIT_AUDIT_DIR` (default
+   `./audit`) owned by that user, where the worker appends the anchor log. Run it before
+   `docker compose up -d`: with no key file, a Linux Docker Engine stops `docker compose up` with
+   `bind source path does not exist`, and Docker Desktop creates a directory at the path, which the
+   worker refuses ([UPGRADE.md](UPGRADE.md#what-the-script-does) has the recovery).
 
 5. Wait for `docker compose ps` to show the app as healthy, then continue from
    [step 3](#3-create-the-owner-account).

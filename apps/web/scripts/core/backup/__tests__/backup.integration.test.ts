@@ -76,6 +76,7 @@ test("writes a decryptable local archive carrying the database and every stored 
     encryptionKey: Buffer.from("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", "base64"),
     help: false,
     output: outputPath,
+    remitAuditDir: path.join(tempRoot, "audit"),
     remitDataDir: tempRoot,
     yes: true
   })
@@ -180,6 +181,7 @@ test("uploads an encrypted remote backup archive and applies retention cleanup",
       encryptionKey: Buffer.from("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", "base64"),
       help: false,
       output: null,
+      remitAuditDir: path.join(tempRoot, "audit"),
       remitDataDir: tempRoot,
       yes: true
     })
@@ -228,6 +230,7 @@ test("preserves the previous successful backup timestamp when remote upload fail
       encryptionKey: Buffer.from("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", "base64"),
       help: false,
       output: null,
+      remitAuditDir: path.join(tempRoot, "audit"),
       remitDataDir: tempRoot,
       yes: true
     })
@@ -267,12 +270,14 @@ test("signs a checkpoint of the audit chain before the dump, anchors it, and rec
     encryptionKey: Buffer.from("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", "base64"),
     help: false,
     output: outputPath,
+    remitAuditDir: path.join(tempRoot, "audit"),
     remitDataDir: tempRoot,
     skipStatusUpdate: true,
     yes: true
   })
 
-  const anchorLines = (await readAnchorLogText(anchorLogPath(tempRoot)))?.trim().split("\n") ?? []
+  const anchorLines =
+    (await readAnchorLogText(anchorLogPath(path.join(tempRoot, "audit"))))?.trim().split("\n") ?? []
   const anchored = JSON.parse(anchorLines.at(-1) ?? "{}") as { signature?: string }
   const [stored] = await client<{ signature: string; audit_seal_no: string }[]>`
     SELECT signature, audit_seal_no::text FROM evidence_checkpoints
@@ -313,6 +318,7 @@ test("refuses a backup where no audit signing key is readable, before it dumps a
       encryptionKey: Buffer.from("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", "base64"),
       help: false,
       output: outputPath,
+      remitAuditDir: path.join(tempRoot, "audit"),
       remitDataDir: tempRoot,
       skipStatusUpdate: true,
       yes: true

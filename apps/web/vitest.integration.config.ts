@@ -30,10 +30,11 @@ export default defineConfig({
       // there, which on a developer host is the development stack's own queue.
       REDIS_URL: "redis://localhost:6380",
       REMIT_ENCRYPTION_KEY: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
-      // Never the `data` default: `REMIT_DATA_DIR` is resolved against the workspace root, so a
-      // suite that writes backup archives would otherwise drop them into the developer's real data
-      // volume beside their own uploads.
+      // Never the `data` and `audit` defaults: both are resolved against the workspace root, so a
+      // suite that writes backup archives or anchors checkpoints would otherwise write into the
+      // developer's real data volume and anchor log.
       REMIT_DATA_DIR: ".tmp/integration-data",
+      REMIT_AUDIT_DIR: ".tmp/integration-audit",
       BETTER_AUTH_SECRET: "test-secret-for-integration-tests-not-real",
       REMIT_PUBLIC_URL: "http://localhost:3000",
       // The test stack's own store, published by docker-compose.test.yml on 9020 and never the

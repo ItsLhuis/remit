@@ -157,16 +157,25 @@ describe("audit signing key deployment", () => {
     )
   })
 
-  // The worker appends the anchor log there; read-only, a compromised web server cannot rewrite it.
-  test("app mounts the anchor log's directory read-only", () => {
-    expect(composeServices().app).toMatch(
-      /^ {6}- \$\{REMIT_DATA_DIR:-\.\/data\}\/audit:\/app\/data\/audit:ro$/m
+  // The worker appends the anchor log; read-only, a compromised web server cannot rewrite it. Each
+  // mounts the directory whole and none through the data directory, which both mount writable: a
+  // mount below a writable mount can be replaced with a link by the container that writes it.
+  test("worker mounts the anchor directory writable and app read-only, neither through the data directory", () => {
+    const { app, worker } = composeServices()
+
+    expect(worker).toMatch(/^ {6}- \$\{REMIT_AUDIT_DIR:-\.\/audit\}:\/app\/audit$/m)
+    expect(app).toMatch(/^ {6}- \$\{REMIT_AUDIT_DIR:-\.\/audit\}:\/app\/audit:ro$/m)
+    expect(worker).toMatch(/^ {6}REMIT_AUDIT_DIR: \/app\/audit$/m)
+    expect(app).toMatch(/^ {6}REMIT_AUDIT_DIR: \/app\/audit$/m)
+    expect(read("docker-compose.yml")).not.toMatch(
+      /\$\{REMIT_DATA_DIR:-\.\/data\}\/|:\/app\/data\//
     )
   })
 
   // An instance upgrading onto the release that adds the secret has no key file yet, and the worker
-  // refuses to start without one.
-  test("install.sh and upgrade.sh create a missing key before they start the stack", () => {
+  // refuses to start without one; Docker would create a missing audit directory owned by root, where
+  // the worker cannot write.
+  test("install.sh and upgrade.sh create a missing key and audit directory before they start the stack", () => {
     const helper = read("scripts/host/_create-audit-signing-key.sh")
     const unordered = ["scripts/host/install.sh", "scripts/host/upgrade.sh"].filter((path) => {
       const source = read(path)
@@ -179,6 +188,9 @@ describe("audit signing key deployment", () => {
     expect(unordered).toEqual([])
     expect(helper).toContain("REMIT_AUDIT_SIGNING_KEY_PATH")
     expect(helper).toContain("./secrets/audit-signing.key")
+    expect(helper).toContain("REMIT_AUDIT_DIR")
+    expect(helper).toContain('mkdir -p -- "$audit_path"')
+    expect(helper).toContain('--volume "$audit_path:/run/remit-audit"')
   })
 
   // Only the worker holds the signing key, and backup, restore and the audit commands refuse

@@ -24,6 +24,7 @@ const environment = Object.fromEntries(
   Object.entries(process.env).filter(
     ([name]) =>
       !name.startsWith("COMPOSE_") &&
+      name !== "REMIT_AUDIT_DIR" &&
       name !== "REMIT_AUDIT_SIGNING_KEY_PATH" &&
       name !== "REMIT_DATA_DIR"
   )

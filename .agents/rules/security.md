@@ -108,10 +108,13 @@ key nor that variable (`apps/web/lib/config/__tests__/envSchema.test.ts`). Only
 `apps/web/scripts/` may import the loader (`signingKeyBoundary` in `eslint.config.mjs`, tested by
 `apps/web/lib/auditChain/__tests__/signingKeyBoundary.test.ts`).
 
-Under Docker Compose only `worker` holds the key, as a file secret; `app` gets no secret and mounts
-the anchor directory `<REMIT_DATA_DIR>/audit` read-only (`docker-compose.yml`,
-`tests/docs/packaging.test.ts`). The key file lives outside `REMIT_DATA_DIR`, which `app` mounts.
-The signing commands, `remit:backup`, `remit:restore` and `remit:audit`, run in the worker as
+Under Docker Compose only `worker` holds the key, as a file secret; `app` gets no secret. The anchor
+directory `REMIT_AUDIT_DIR` is a host directory of its own, never inside `REMIT_DATA_DIR`, mounted
+writable into `worker` and read-only into `app` at `/app/audit` (`docker-compose.yml`,
+`tests/docs/packaging.test.ts`). The key file lives outside `REMIT_DATA_DIR` and `REMIT_AUDIT_DIR`,
+which `app` mounts; `scripts/host/_create-audit-signing-key.sh` refuses a layout that breaks either
+rule (`scripts/host/__tests__/createAuditSigningKey.test.ts`). The signing commands, `remit:backup`,
+`remit:restore` and `remit:audit`, run in the worker as
 `docker compose exec -w /app worker pnpm remit:<command>`. One that needs the key and finds none
 refuses, naming that worker command; `remit:audit verify` still verifies and only takes no
 checkpoint. Only `remit:audit rotate-key` replaces the key file.

@@ -68,6 +68,9 @@ export type ExecuteBackupOptions = {
   onPlanned?: (plan: BackupPlan) => Promise<void>
   output: string | null
   remitDataDir: string
+  // The directory whose anchor log a taken checkpoint is appended to; `REMIT_AUDIT_DIR` when absent
+  // (`features/auditChain/checkpointWrites.ts`).
+  remitAuditDir?: string
   skipStatusUpdate?: boolean
   // The audit actor: `remit:backup` from the host, or `backup.run.sweep` on the schedule. Both
   // write the same events against the same status columns, and this is what tells the two apart
@@ -256,7 +259,10 @@ async function readAuditCheckpoint(options: ExecuteBackupOptions): Promise<Check
   if (options.auditCheckpoint === "latest") return await getLatestAuditCheckpoint()
 
   const taken = await takeForcedAuditCheckpoint(await loadBackupSigner(), {
-    logPath: anchorLogPath(path.resolve(options.remitDataDir))
+    logPath:
+      options.remitAuditDir === undefined
+        ? undefined
+        : anchorLogPath(path.resolve(options.remitAuditDir))
   })
 
   switch (taken.status) {

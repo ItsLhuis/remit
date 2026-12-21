@@ -67,10 +67,11 @@ ENV pnpm_config_verify_deps_before_run=false
 RUN addgroup --system --gid 1001 nodejs && \
     adduser --system --uid 1001 nextjs
 
-RUN mkdir -p /app/data && chown nextjs:nodejs /app/data
+RUN mkdir -p /app/data /app/audit && chown nextjs:nodejs /app/data /app/audit
 # Absolute because the application runs from `apps/web`: an image carries no workspace marker, so
-# `lib/config/env.ts` would resolve a relative data directory under it rather than here.
+# `lib/config/env.ts` would resolve a relative data or audit directory under it rather than here.
 ENV REMIT_DATA_DIR=/app/data
+ENV REMIT_AUDIT_DIR=/app/audit
 
 # The standalone output mirrors the workspace: its dependencies at the root, the server under
 # `apps/web/`. The application runs from `apps/web`, so `node server.js`, `scripts/dist/<cmd>.js` and

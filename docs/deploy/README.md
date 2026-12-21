@@ -21,7 +21,8 @@ image a release names runs at any address.
 store, RustFS, which is pinned to an exact release and image digest. Only `app` publishes a port;
 the database, Redis and object storage are reachable inside the Compose network alone, and browsers
 never talk to object storage: the app serves the files. `app` and `worker` mount the same
-`REMIT_DATA_DIR`, and `worker` starts only once `app` reports healthy, which keeps the two from
+`REMIT_DATA_DIR`, and the audit anchor log's own directory `REMIT_AUDIT_DIR`, writable in `worker`
+and read-only in `app`; `worker` starts only once `app` reports healthy, which keeps the two from
 migrating at the same time. There are two profiles:
 
 - **Default** publishes the app on `PORT` at the interface `REMIT_APP_BIND` names (`0.0.0.0` unless

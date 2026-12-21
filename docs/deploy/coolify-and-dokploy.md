@@ -49,7 +49,7 @@ on those ports, and starting a second one breaks both.
 Leave `COMPOSE_PROFILES` unset. The `caddy` service only runs when that profile is named, so an
 unedited file leaves it out.
 
-### 3. Create the audit signing key and the data directory on the host
+### 3. Create the audit signing key, the data directory and the audit directory on the host
 
 The worker signs the audit log's checkpoints with a key Compose mounts into it alone, and refuses to
 start without it. On a plain host `scripts/host/install.sh` creates it; the panel runs no host
@@ -59,14 +59,19 @@ script, so create it once yourself, over SSH on the server, before the first dep
 sudo install -d -m 700 /srv/remit/secrets
 sudo sh -c 'umask 077 && set -C && openssl rand -base64 32 > /srv/remit/secrets/audit-signing.key'
 sudo chown 1001 /srv/remit/secrets/audit-signing.key
-sudo install -d -o 1001 -g 1001 /srv/remit/data /srv/remit/data/audit
+sudo install -d -o 1001 -g 1001 /srv/remit/data
+sudo install -d -m 700 -o 1001 -g 1001 /srv/remit/audit
 ```
 
 This is what the install script does: a base64 32-byte seed, mode `0600`, owned by uid 1001, the
 image's `nextjs` user. `set -C` makes the second line fail rather than replace a key that is already
-there: checkpoints the old key signed are verified against it. The data directory gets the same
-owner, because nothing on a panel-managed host hands it to that user, and the worker writes the
-anchor log into its `audit` directory. Use other paths if you prefer; step 4 names them.
+there: checkpoints the old key signed are verified against it. The data directory and the audit
+directory get the same owner, because nothing on a panel-managed host hands them to that user. The
+worker appends the audit log's anchor log, `anchors.jsonl`, to the audit directory, and the Compose
+file mounts that directory writable into `worker` and read-only into `app`. Keep the three paths
+apart: the audit directory must be a real directory, not a link, and neither inside the data
+directory nor inside the key's directory, and the key must be in neither the data nor the audit
+directory, because `app` mounts both. Use other paths if you prefer; step 4 names them.
 
 ### 4. Set the environment
 
@@ -82,14 +87,15 @@ In the panel's environment editor for this resource:
 | `S3_ACCESS_KEY_ID`             | `remit`                                                               |
 | `S3_SECRET_ACCESS_KEY`         | `openssl rand -hex 32`                                                |
 | `REMIT_DATA_DIR`               | `/srv/remit/data` — a host path, never a named volume                 |
+| `REMIT_AUDIT_DIR`              | `/srv/remit/audit` — a host path outside `REMIT_DATA_DIR`             |
 | `REMIT_AUDIT_SIGNING_KEY_PATH` | `/srv/remit/secrets/audit-signing.key`                                |
 | `REMIT_IMAGE_TAG`              | `latest`, or a released version tag                                   |
 
 [`.env.example`](../../.env.example) documents every variable, including the optional ones.
 
 `REMIT_AUDIT_SIGNING_KEY_PATH` is the file the Compose file's `remit_audit_signing_key` secret
-mounts into `worker`, so no file mount needs adding in the panel. Do not point any other service at
-it.
+mounts into `worker`, and `REMIT_AUDIT_DIR` the directory it mounts at `/app/audit`, so no mount
+needs adding in the panel. Do not point any other service at either.
 
 **The encryption key lives in the panel's environment editor and nowhere else.** Deleting the
 resource deletes it, and no backup archive taken with it can ever be opened again. Copy it into a
@@ -169,12 +175,13 @@ on the host and the panel owns that.
    migrations it applies on start.
 2. Take a backup and confirm it completed.
 3. Redeploy from the panel, with `REMIT_IMAGE_TAG` set to the version you want. Upgrading onto the
-   release that adds the audit signing key, first create the key with the first three lines of
-   [step 3](#3-create-the-audit-signing-key-and-the-data-directory-on-the-host), set
-   `REMIT_AUDIT_SIGNING_KEY_PATH`, and give the `audit` directory inside your existing
-   `REMIT_DATA_DIR` to uid 1001 (`sudo install -d -o 1001 -g 1001 <data directory>/audit`). Without
-   the key file the deploy fails: the server's Docker Engine refuses to create the worker with
-   `bind source path does not exist`, and creates nothing at the key's path.
+   release that adds the audit signing key, first create the key and the audit directory with the
+   first three and the last lines of
+   [step 3](#3-create-the-audit-signing-key-the-data-directory-and-the-audit-directory-on-the-host),
+   and set `REMIT_AUDIT_SIGNING_KEY_PATH` and `REMIT_AUDIT_DIR`. Without the key file the deploy
+   fails: the server's Docker Engine refuses to create the worker with
+   `bind source path does not exist`, and creates nothing at the key's path. Without the audit
+   directory Docker creates one owned by root, where the worker cannot write the anchor log.
 4. Watch the logs: migrations run in the app's entrypoint before it serves.
 
 [`UPGRADE.md`](../operations/UPGRADE.md) has the rollback path; the image tag is how you pin a

@@ -78,10 +78,13 @@ mounts it, and the worker refuses to start: its log names `REMIT_AUDIT_SIGNING_K
 `EISDIR`. Remove the directory (`rmdir secrets/audit-signing.key` at the default path) before you
 run the key script.
 
-Step 3 also hands `<REMIT_DATA_DIR>/audit` and its `anchors.jsonl` to the image's user: `app` mounts
-the directory read-only, so Docker would otherwise create it owned by root and the worker could not
-write the anchor log. It stops without writing anything when either is a symbolic link, or the
-directory is not a directory or the log not a regular file.
+Step 3 also creates the audit directory, `REMIT_AUDIT_DIR` (default `./audit`, beside the data
+directory), when it is missing, and hands it and its `anchors.jsonl` to the image's user: the worker
+appends the anchor log there and `app` mounts it read-only, and Docker would otherwise create it
+owned by root, where the worker cannot write. It stops without writing anything when the directory
+or the log is a symbolic link, the directory is not a directory or the log not a regular file, the
+directory is inside the data directory or the key's directory or holds the data directory, or the
+key is inside it.
 
 The backup is mandatory. The only escape hatch is a double opt-in:
 
@@ -121,9 +124,9 @@ pre-upgrade snapshot.
 The secret is a read-only file in the worker, so `remit:audit rotate-key` cannot replace it there
 and stops before it anchors anything. Run it once in a one-off worker container that mounts the
 key's host directory writable and points the variable at it, as root because that directory belongs
-to the host account. Running as root, it creates `<REMIT_DATA_DIR>/audit/anchors.jsonl` owned by
-root when the log does not exist yet. The key script then gives the new key and the anchor log back
-to the image's user, and the restart loads the new key into the worker, which signs with the old one
+to the host account. Running as root, it creates `<REMIT_AUDIT_DIR>/anchors.jsonl` owned by root
+when the log does not exist yet. The key script then gives the new key and the anchor log back to
+the image's user, and the restart loads the new key into the worker, which signs with the old one
 until then:
 
 ```bash

@@ -6,6 +6,7 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  statSync,
   writeFileSync
 } from "node:fs"
 import { tmpdir } from "node:os"
@@ -106,6 +107,7 @@ function runUpgrade(
   // Left out rather than emptied: Compose prefers a variable the shell sets, even to nothing, over
   // the one in .env, which one case here writes.
   const {
+    REMIT_AUDIT_DIR: _auditDirectory,
     REMIT_AUDIT_SIGNING_KEY_PATH: _keyPath,
     REMIT_DATA_DIR: _dataDirectory,
     ...inherited
@@ -287,7 +289,7 @@ describe("upgrade.sh run", () => {
 // The release whose worker signs the audit log mounts its key as a Compose secret, so an instance
 // upgrading onto it gets the file before `up -d` recreates the worker.
 describe("upgrade.sh audit signing key", () => {
-  test("creates a missing key after the pull and before the restart, in the format the worker reads", () => {
+  test("creates a missing key and the audit directory after the pull and before the restart, in the format the worker reads", () => {
     const checkout = makeCheckout()
 
     const result = runUpgrade(checkout, [])
@@ -298,8 +300,9 @@ describe("upgrade.sh audit signing key", () => {
     expect(result.status, result.stderr).toBe(0)
     expect(Buffer.from(seed, "base64")).toHaveLength(32)
     expect(Buffer.from(seed, "base64").toString("base64")).toBe(seed)
+    expect(statSync(join(checkout.directory, "audit")).isDirectory()).toBe(true)
     expect(commands[handOver]).toMatch(
-      / app -c mkdir -p \/run\/remit-data\/audit && .* && chown nextjs:nodejs \/run\/remit-audit-signing-key && chmod 600 \/run\/remit-audit-signing-key$/
+      / app -c chown nextjs:nodejs \/run\/remit-audit && .* && chown nextjs:nodejs \/run\/remit-audit-signing-key && chmod 600 \/run\/remit-audit-signing-key$/
     )
     expect(handOver).toBeGreaterThan(commands.indexOf(PULL_COMMAND))
     expect(handOver).toBeLessThan(commands.indexOf(RESTART_COMMAND))

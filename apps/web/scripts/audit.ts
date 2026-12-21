@@ -52,7 +52,7 @@ async function run(command: AuditCommand): Promise<number> {
   const shared = {
     database,
     schema,
-    anchorLogPath: anchorLogPath(env.REMIT_DATA_DIR),
+    anchorLogPath: anchorLogPath(env.REMIT_AUDIT_DIR),
     encryptionKey: Buffer.from(env.REMIT_ENCRYPTION_KEY, "base64"),
     currentAppVersion: pkg.version
   }

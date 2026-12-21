@@ -24,6 +24,8 @@ env:
   # resolves a relative mount from the repository root and apps/web/lib/config/env.ts resolves a
   # relative REMIT_DATA_DIR from the workspace root, so both agree; absolute just states it.
   REMIT_DATA_DIR: ${{ github.workspace }}/data/e2e
+  # The anchor log's directory, outside the data directory as in production, for the same reason.
+  REMIT_AUDIT_DIR: ${{ github.workspace }}/audit/e2e
   # The key the worker signs audit checkpoints with, outside the data directory as in production.
   # Generated on the runner by the step below and read there by the workers the flows spawn; the
   # same file is the compose worker's secret (REMIT_AUDIT_SIGNING_KEY_PATH in docker-compose.yml).
@@ -91,11 +93,12 @@ jobs:
       - name: Build Docker image
         run: docker compose build app
 
-      # Created before Compose can create it: a bind-mount source that does not exist is made by the
-      # daemon and owned by root, and then neither the app and worker containers (uid 1001) nor the
-      # runner (also uid 1001) could write the backup archives the backup flows look for in it.
-      - name: Create the data directory
-        run: mkdir -p "$REMIT_DATA_DIR"
+      # Created before Compose can create them: a bind-mount source that does not exist is made by
+      # the daemon and owned by root, and then neither the app and worker containers (uid 1001) nor
+      # the runner (also uid 1001) could write the backup archives the backup flows look for, or the
+      # anchor log.
+      - name: Create the data and audit directories
+        run: mkdir -p "$REMIT_DATA_DIR" "$REMIT_AUDIT_DIR"
 
       # Every worker refuses to start without a readable key, and a fresh runner has none.
       - name: Create the audit signing key

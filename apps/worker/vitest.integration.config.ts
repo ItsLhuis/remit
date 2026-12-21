@@ -22,6 +22,7 @@ export default defineConfig({
       REDIS_URL: "redis://localhost:6380",
       REMIT_ENCRYPTION_KEY: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
       REMIT_DATA_DIR: ".tmp/integration-data",
+      REMIT_AUDIT_DIR: ".tmp/integration-audit",
       BETTER_AUTH_SECRET: "test-secret-for-integration-tests-not-real",
       REMIT_PUBLIC_URL: "http://localhost:3000",
       S3_ENDPOINT: "http://localhost:9020",

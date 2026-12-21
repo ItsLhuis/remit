@@ -90,6 +90,10 @@ export const envSchema = z.object({
     .default("false")
     .transform((value) => value === "true" || value === "1"),
   REMIT_DATA_DIR: z.string().min(1).default("data"),
+  // The anchor log's directory (`lib/auditChain/anchorLog.ts`), never inside `REMIT_DATA_DIR`:
+  // docker-compose.yml mounts it writable into `worker` alone and read-only into `app`, and the data
+  // directory writable into both.
+  REMIT_AUDIT_DIR: z.string().min(1).default("audit"),
   NODE_ENV: z.enum(["development", "production", "test"]).default("development"),
   // Required even though the SDK could derive an AWS endpoint from the region: an unset endpoint
   // must stop the boot, never send the store's credentials to AWS. The names are the

@@ -86,6 +86,7 @@ services:
       REMIT_ENCRYPTION_KEY: ${REMIT_ENCRYPTION_KEY}
       REMIT_HOSTED_MODE: ${REMIT_HOSTED_MODE:-false}
       REMIT_DATA_DIR: /app/data
+      REMIT_AUDIT_DIR: /app/audit
       REDIS_URL: ${REDIS_URL:-redis://redis:6379}
       S3_ENDPOINT: ${S3_ENDPOINT:-http://storage:9000}
       S3_REGION: ${S3_REGION:-us-east-1}
@@ -100,12 +101,14 @@ services:
       # GlitchTip project; the worker below takes the same value for failed jobs.
       SENTRY_DSN: ${SENTRY_DSN:-}
     volumes:
-      # REMIT_DATA_DIR must be a host path, not a named volume: the read-only mount below names a
-      # directory inside it, which only a host path has.
+      # REMIT_DATA_DIR must be a host path, not a named volume:
+      # scripts/host/_create-audit-signing-key.sh refuses a signing key or an audit directory inside
+      # it, which only a host path lets it check.
       - ${REMIT_DATA_DIR:-./data}:/app/data
-      # The worker appends signed checkpoints to the anchor log here; read-only, a compromised web
-      # server cannot rewrite it.
-      - ${REMIT_DATA_DIR:-./data}/audit:/app/data/audit:ro
+      # The anchor log the worker appends signed checkpoints to. Read-only here, so a compromised
+      # web server cannot rewrite it. A directory of its own, outside REMIT_DATA_DIR, so no
+      # container can replace it with a link: each mounts it whole, and none mounts its parent.
+      - ${REMIT_AUDIT_DIR:-./audit}:/app/audit:ro
     depends_on:
       database:
         condition: service_healthy
@@ -143,6 +146,7 @@ services:
       REMIT_ENCRYPTION_KEY: ${REMIT_ENCRYPTION_KEY}
       REMIT_HOSTED_MODE: ${REMIT_HOSTED_MODE:-false}
       REMIT_DATA_DIR: /app/data
+      REMIT_AUDIT_DIR: /app/audit
       REDIS_URL: ${REDIS_URL:-redis://redis:6379}
       S3_ENDPOINT: ${S3_ENDPOINT:-http://storage:9000}
       S3_REGION: ${S3_REGION:-us-east-1}
@@ -158,6 +162,7 @@ services:
       - remit_audit_signing_key
     volumes:
       - ${REMIT_DATA_DIR:-./data}:/app/data
+      - ${REMIT_AUDIT_DIR:-./audit}:/app/audit
     depends_on:
       app:
         condition: service_healthy
@@ -187,9 +192,9 @@ services:
       app:
         condition: service_healthy
 
-# The audit signing key: a 32-byte seed, base64, kept outside REMIT_DATA_DIR because `app` mounts
-# that directory. `scripts/host/install.sh` and `scripts/host/upgrade.sh` create it when missing,
-# readable only by the image's `nextjs` user, and never replace one.
+# The audit signing key: a 32-byte seed, base64, kept outside REMIT_DATA_DIR and REMIT_AUDIT_DIR
+# because `app` mounts both. `scripts/host/install.sh` and `scripts/host/upgrade.sh` create it when
+# missing, readable only by the image's `nextjs` user, and never replace one.
 secrets:
   remit_audit_signing_key:
     file: ${REMIT_AUDIT_SIGNING_KEY_PATH:-./secrets/audit-signing.key}

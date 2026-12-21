@@ -282,10 +282,9 @@ to trust.
 - In development, `pnpm dev` loads the root `.env` into the web process, so that process may receive
   the signing key file's path, though never the key; the guarantee that the web server never holds
   the key is the Compose topology's (`docker-compose.yml`, `tests/docs/packaging.test.ts`)
-- GAP-130: on a panel-managed host the operator creates the signing key and gives the data directory
-  to the image's user by hand, as no host script runs there (`docs/deploy/coolify-and-dokploy.md`)
-- GAP-131: a link planted at `<REMIT_DATA_DIR>/audit` makes `app` mount its target read-only; the
-  key helper (`scripts/host/_create-audit-signing-key.sh`) refuses one only on install and upgrade
+- GAP-130: on a panel-managed host the operator creates the signing key and the anchor directory,
+  and gives them and the data directory to the image's user, by hand, as no host script runs there
+  (`docs/deploy/coolify-and-dokploy.md`)
 - An entry written best-effort, by a write that has no transaction to join, is lost when its insert
   fails; the log line and `remit_audit_write_failures_total` are what show it
   (`apps/web/lib/audit/writeAuditEntry.ts`)

@@ -47,6 +47,7 @@ export type RunBackupOptions = BackupCliOptions & {
   databaseUrl: string
   destinationOverride?: BackupDestination
   encryptionKey: Buffer
+  remitAuditDir?: string
   remitDataDir: string
   skipStatusUpdate?: boolean
 }

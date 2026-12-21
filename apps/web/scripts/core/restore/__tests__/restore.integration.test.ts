@@ -88,6 +88,7 @@ test("restores a local backup archive and records restore audit events", async (
     encryptionKey: key,
     help: false,
     output: archivePath,
+    remitAuditDir: path.join(tempRoot, "audit"),
     remitDataDir: tempRoot,
     skipStatusUpdate: true,
     yes: true
@@ -169,6 +170,7 @@ test("restores every stored file byte for byte, with its type, into an instance 
     encryptionKey: key,
     help: false,
     output: archivePath,
+    remitAuditDir: path.join(tempRoot, "audit"),
     remitDataDir: tempRoot,
     skipStatusUpdate: true,
     yes: true
@@ -212,6 +214,7 @@ test("refuses a tampered local backup archive before applying live data", async 
     encryptionKey: key,
     help: false,
     output: archivePath,
+    remitAuditDir: path.join(tempRoot, "audit"),
     remitDataDir: tempRoot,
     skipStatusUpdate: true,
     yes: true
@@ -271,6 +274,7 @@ test("restores a remote backup archive from a remit URI", async () => {
       encryptionKey: key,
       help: false,
       output: null,
+      remitAuditDir: path.join(tempRoot, "audit"),
       remitDataDir: tempRoot,
       skipStatusUpdate: true,
       yes: true
@@ -338,6 +342,7 @@ test("restores an older-schema archive unattended only once it is acknowledged",
     encryptionKey: key,
     help: false,
     output: archivePath,
+    remitAuditDir: path.join(tempRoot, "audit"),
     remitDataDir: tempRoot,
     skipStatusUpdate: true,
     yes: true
@@ -383,6 +388,7 @@ test("refuses to start while another operation holds the backup lock, and change
     encryptionKey: key,
     help: false,
     output: archivePath,
+    remitAuditDir: path.join(tempRoot, "audit"),
     remitDataDir: tempRoot,
     skipStatusUpdate: true,
     yes: true
@@ -424,6 +430,7 @@ test("leaves no staged dump or files behind once a restore completes", async () 
     encryptionKey: key,
     help: false,
     output: archivePath,
+    remitAuditDir: path.join(tempRoot, "audit"),
     remitDataDir: tempRoot,
     skipStatusUpdate: true,
     yes: true
@@ -450,6 +457,7 @@ async function runRestoreCli(
       DATABASE_URL: databaseUrl,
       PATH: `${shimDir}${path.delimiter}${originalPath ?? ""}`,
       REMIT_ALLOW_UNATTENDED_RESTORE: "1",
+      REMIT_AUDIT_DIR: path.join(remitDataDir, "audit"),
       REMIT_DATA_DIR: remitDataDir
     },
     stdio: ["ignore", "pipe", "pipe"]

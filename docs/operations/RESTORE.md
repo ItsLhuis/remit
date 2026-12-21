@@ -140,10 +140,9 @@ database is then in place but not sealed into an epoch of its own, and its rows 
 ids of the cluster that wrote them, so the sealer may stall on them: before sealing can move on, the
 instance must be restored again, either from the pre-restore snapshot or from the same archive with
 `--accept-unverified-audit`, which finishes such a restore and is audited. It then seals the
-restored log into a new epoch and appends a signed `fork` line to
-`<REMIT_DATA_DIR>/audit/anchors.jsonl`, which `remit:audit verify` reports as the warning
-`anchor_forked`. The anchor log is never in an archive and is only appended to
-(`openspec/specs/audit-chain-operations/spec.md`).
+restored log into a new epoch and appends a signed `fork` line to `<REMIT_AUDIT_DIR>/anchors.jsonl`,
+which `remit:audit verify` reports as the warning `anchor_forked`. The anchor log is never in an
+archive and is only appended to (`openspec/specs/audit-chain-operations/spec.md`).
 
 ## Database and file effects
 

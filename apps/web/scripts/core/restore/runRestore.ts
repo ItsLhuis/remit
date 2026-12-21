@@ -123,7 +123,7 @@ export async function runRestore(): Promise<void> {
       workDir: state.workDir
     })
 
-    const anchorPath = anchorLogPath(remitDataDir)
+    const anchorPath = anchorLogPath(env.REMIT_AUDIT_DIR)
     const archiveAnchor = checkArchiveAnchor(verified.manifest, await readAnchorLogText(anchorPath))
     const anchorWarning = describeArchiveAnchor(archiveAnchor)
 

@@ -146,7 +146,7 @@ run is `apps/web/scripts/core/auditChain/runVerify.ts`.
 - Unlike the other commands, `remit:audit` does not exit `1` for any failure: `0` verified, `1`
   tampering found, `2` could not verify, including a command line it cannot read and an `--anchor`
   it cannot open.
-- It reads `<REMIT_DATA_DIR>/audit/anchors.jsonl` and each `--anchor`. An archive needs the
+- It reads `<REMIT_AUDIT_DIR>/anchors.jsonl` and each `--anchor`. An archive needs the
   `REMIT_ENCRYPTION_KEY` that wrote it and is read in full before it counts.
 - A verified run takes a checkpoint, which needs the key `REMIT_AUDIT_SIGNING_KEY_FILE` names. With
   no readable key it still verifies and warns that it took no checkpoint.

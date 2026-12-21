@@ -17,14 +17,11 @@ key_temp_file=""
 # user, and the host account running this script could not change it then.
 key_owner_script='chown nextjs:nodejs /run/remit-audit-signing-key && chmod 600 /run/remit-audit-signing-key'
 
-# `app` mounts `<data>/audit` read-only over its data mount, so Docker creates that directory owned
-# by root when it is missing, and the worker could not append the anchor log to it; a key rotation
-# run as root (docs/operations/UPGRADE.md) creates a missing anchor log only root can write. The
-# same container hands both to the image's user. It mounts the data directory whole and works below
-# it, because a link there resolves inside the container rather than on the host, and `chown -h`
-# changes a link itself, never its target: a link in the data directory cannot steer this root
-# container at a host directory, as a link bind-mounted as the source would.
-audit_directory_script='mkdir -p /run/remit-data/audit && chown -h nextjs:nodejs /run/remit-data/audit && { [ ! -e /run/remit-data/audit/anchors.jsonl ] || chown -h nextjs:nodejs /run/remit-data/audit/anchors.jsonl; } && '
+# The worker appends the anchor log as the image's user, and a key rotation run as root
+# (docs/operations/UPGRADE.md) creates a missing anchor log only root can write, so the same
+# container hands the audit directory and the log to that user. `chown -h` changes a link itself,
+# never its target, and a link inside the directory resolves in this container, never on the host.
+audit_directory_script='chown nextjs:nodejs /run/remit-audit && chmod 700 /run/remit-audit && { [ ! -e /run/remit-audit/anchors.jsonl ] || chown -h nextjs:nodejs /run/remit-audit/anchors.jsonl; } && '
 
 show_help() {
   cat <<'USAGE'
@@ -37,8 +34,13 @@ against it.
 
 The file is the one `docker compose config` names for the secret, from REMIT_AUDIT_SIGNING_KEY_PATH
 (default ./secrets/audit-signing.key) as Compose resolves it from the environment and .env. It holds
-a 32-byte seed, base64. A key path inside the data directory the app service mounts is refused, and
-so is a path that exists but is not a regular file.
+a 32-byte seed, base64. A key path inside the data or the audit directory, both of which the app
+service mounts, is refused, and so is a path that exists but is not a regular file.
+
+It also creates the audit directory the worker mounts for the anchor log, from REMIT_AUDIT_DIR
+(default ./audit), when it is missing, and gives it and the log to the image's `nextjs` user. A link
+or another file type there is refused, and so is a directory inside the data directory or the key's
+directory, or one that holds the data directory.
 
 Options:
   --pull POLICY   Compose pull policy for the container that sets the owner (default: missing).
@@ -106,13 +108,13 @@ cleanup() {
 
 trap cleanup EXIT
 
-# Prints the secret's file and the app's /app/data source from `docker compose config --format
-# json`, one per line. Compose has already applied the shell environment, .env (comments, quotes,
-# `export`, CRLF, `${VAR}`) and the defaults, so these are the paths it mounts. No JSON tool is
-# assumed on the host: Compose prints the document indented by two spaces per level, as
-# `project_name` in install.sh also relies on, and each wanted value is a string on its own line.
-# Only the `\\`, `\"` and `\/` escapes are decoded; a path that needs any other prints nothing, so
-# the caller refuses it rather than use a wrong path.
+# Prints the secret's file, the app's /app/data source and the worker's /app/audit source from
+# `docker compose config --format json`, one per line. Compose has already applied the shell
+# environment, .env (comments, quotes, `export`, CRLF, `${VAR}`) and the defaults, so these are the
+# paths it mounts. No JSON tool is assumed on the host: Compose prints the document indented by two
+# spaces per level, as `project_name` in install.sh also relies on, and each wanted value is a
+# string on its own line. Only the `\\`, `\"` and `\/` escapes are decoded; a path that needs any
+# other prints nothing, so the caller refuses it rather than use a wrong path.
 compose_paths() {
   awk '
     function decode(text,    out, i, character) {
@@ -144,18 +146,21 @@ compose_paths() {
     /^  [}\]]/ { section = "" }
     /^  "secrets": \{$/ { section = "secrets" }
     /^  "services": \{$/ { section = "services" }
-    /^    [}\]]/ { in_key = 0; in_app = 0 }
+    /^    [}\]]/ { in_key = 0; in_app = 0; in_worker = 0 }
     section == "secrets" && /^    "remit_audit_signing_key": \{$/ { in_key = 1 }
     section == "services" && /^    "app": \{$/ { in_app = 1 }
+    section == "services" && /^    "worker": \{$/ { in_worker = 1 }
     in_key && /^      "file": "/ { key_file = string_value($0) }
-    in_app && /^          "source": "/ { source = string_value($0) }
+    (in_app || in_worker) && /^          "source": "/ { source = string_value($0) }
     in_app && /^          "target": "\/app\/data",?$/ { data_source = source }
+    in_worker && /^          "target": "\/app\/audit",?$/ { audit_source = source }
 
     END {
       if (unreadable) exit 0
 
       print key_file
       print data_source
+      print audit_source
     }
   '
 }
@@ -214,15 +219,16 @@ random_seed() {
 
 key_owner_command() {
   docker compose run --rm --no-deps --pull "$pull_policy" --user root --entrypoint sh \
-    --volume "$data_path:/run/remit-data" --volume "$1:/run/remit-audit-signing-key" app \
+    --volume "$audit_path:/run/remit-audit" --volume "$1:/run/remit-audit-signing-key" app \
     -c "$audit_directory_script$key_owner_script"
 }
 
 if [ "$dry_run" = "1" ]; then
-  say "dry run: docker compose config --format json, for the key path and REMIT_DATA_DIR as Compose resolves them"
-  say "dry run: refuse a link or another file type at <data directory>/audit and at its anchors.jsonl"
+  say "dry run: docker compose config --format json, for the key path, REMIT_DATA_DIR and REMIT_AUDIT_DIR as Compose resolves them"
+  say "dry run: refuse a link or another file type at the audit directory and at its anchors.jsonl"
+  say "dry run: create the audit directory unless it exists (mode 0700)"
   say "dry run: generate the audit signing key at that path unless a file is there (openssl rand -base64 32, mode 0600)"
-  say "dry run: docker compose run --rm --no-deps --pull $pull_policy --user root --entrypoint sh --volume <data directory>:/run/remit-data --volume <key path>:/run/remit-audit-signing-key app -c '$audit_directory_script$key_owner_script'"
+  say "dry run: docker compose run --rm --no-deps --pull $pull_policy --user root --entrypoint sh --volume <audit directory>:/run/remit-audit --volume <key path>:/run/remit-audit-signing-key app -c '$audit_directory_script$key_owner_script'"
   exit 0
 fi
 
@@ -233,6 +239,7 @@ fi
 
 key_path=$(to_host_path "$(printf '%s\n' "$compose_output" | sed -n 1p)")
 data_path=$(to_host_path "$(printf '%s\n' "$compose_output" | sed -n 2p)")
+audit_path=$(to_host_path "$(printf '%s\n' "$compose_output" | sed -n 3p)")
 
 case "$key_path" in
   /*) ;;
@@ -250,7 +257,16 @@ case "$data_path" in
     ;;
 esac
 
+case "$audit_path" in
+  /*) ;;
+  *)
+    fail "Could not read the worker's audit directory from docker compose config." \
+      "Run docker compose config --quiet to see why, and set REMIT_AUDIT_DIR to a host path."
+    ;;
+esac
+
 key_real_path=$(real_path "$key_path")
+key_directory_real_path=$(real_path "$(dirname -- "$key_path")")
 data_real_path=$(real_path "$data_path")
 
 # `app` mounts the data directory, and the web server must never hold the key.
@@ -262,30 +278,63 @@ case "$key_real_path" in
     ;;
 esac
 
-audit_path="$data_path/audit"
 anchor_log_path="$audit_path/anchors.jsonl"
 
-# A link at either path is something other than Remit's own writes: the worker, or an older `app`
-# that mounted the data directory writable, can have planted it. It is refused here so the operator
-# sees it, but the owner command does not rely on these checks: upgrade.sh stops nothing before this
-# script, so the running worker can still swap a link in after them, which `audit_directory_script`
-# above makes harmless to the host. Only the app service's own read-only `<data>/audit` mount in
-# that container is resolved on the host, and the command never touches it.
+# The directory is mounted as itself and no container mounts the directory that holds it, so once
+# it is checked here no container can swap it for a link. A link found there was made on the host,
+# and is refused rather than handed to the root container below.
 if [ -L "$audit_path" ]; then
-  fail "$audit_path is a symbolic link, so it cannot hold the anchor log." \
-    "Something other than Remit replaced the directory. Check where it points, put the directory back, and run this again."
+  fail "The audit directory $audit_path is a symbolic link, so it cannot hold the anchor log." \
+    "Check where it points, put a directory there, and run this again."
 fi
 
 if [ -e "$audit_path" ] && [ ! -d "$audit_path" ]; then
-  fail "$audit_path exists but is not a directory, so it cannot hold the anchor log." \
+  fail "The audit directory $audit_path exists but is not a directory, so it cannot hold the anchor log." \
     "Move it aside and run this again."
 fi
 
+audit_real_path=$(real_path "$audit_path")
+
 # The backstop for a link type `[ -L ]` does not report.
-if [ "$(real_path "$audit_path")" != "$data_real_path/audit" ]; then
-  fail "$audit_path resolves outside the data directory $data_path." \
-    "Put the directory back inside it and run this again."
+if [ "$audit_real_path" != "$(real_path "$(dirname -- "$audit_path")")/$(basename -- "$audit_path")" ]; then
+  fail "The audit directory $audit_path resolves to $audit_real_path, so it cannot hold the anchor log." \
+    "Put a directory there, not a link, and run this again."
 fi
+
+# A directory a container mounts writable could have the other replaced with a link inside it, and
+# the next `docker compose up` would mount the link's target: the data directory is writable in both
+# containers, and the audit directory in the worker.
+case "$audit_real_path" in
+  "$data_real_path" | "$data_real_path"/*)
+    fail "The audit directory $audit_path is inside the data directory $data_path." \
+      "Both containers can write there. Set REMIT_AUDIT_DIR outside REMIT_DATA_DIR and run this again."
+    ;;
+esac
+
+case "$data_real_path" in
+  "$audit_real_path"/*)
+    fail "The data directory $data_path is inside the audit directory $audit_path." \
+      "Set REMIT_AUDIT_DIR and REMIT_DATA_DIR to separate directories and run this again."
+    ;;
+esac
+
+# `app` mounts the audit directory too, and the web server must never hold the key.
+case "$key_real_path" in
+  "$audit_real_path"/*)
+    fail "The audit signing key path $key_path is inside the audit directory $audit_path." \
+      "The app service mounts that directory, and only the worker may hold the key." \
+      "Set REMIT_AUDIT_SIGNING_KEY_PATH outside REMIT_AUDIT_DIR and run this again."
+    ;;
+esac
+
+# A key rotation mounts the key's directory writable into a root container
+# (docs/operations/UPGRADE.md), which could likewise replace the audit directory inside it.
+case "$audit_real_path" in
+  "$key_directory_real_path" | "$key_directory_real_path"/*)
+    fail "The audit directory $audit_path is inside the signing key's directory." \
+      "Set REMIT_AUDIT_DIR outside the directory of REMIT_AUDIT_SIGNING_KEY_PATH and run this again."
+    ;;
+esac
 
 if [ -L "$anchor_log_path" ]; then
   fail "$anchor_log_path is a symbolic link, so it cannot be the anchor log." \
@@ -301,6 +350,13 @@ if [ -e "$key_path" ] && [ ! -f "$key_path" ]; then
   fail "$key_path exists but is not a regular file, so it cannot be the audit signing key." \
     "It is most likely the directory Docker Desktop creates when docker compose up runs before the key exists; a Linux Docker Engine instead stops with \"bind source path does not exist\" and creates nothing." \
     "Remove it (rmdir \"$key_path\") and run this again."
+fi
+
+# Created here rather than by Docker, which makes a missing bind source owned by root. The owner
+# command below hands it to the image's user.
+if [ ! -d "$audit_path" ]; then
+  mkdir -p -- "$audit_path"
+  chmod 700 "$audit_path"
 fi
 
 # A key made by hand, with `pnpm remit:generate-audit-signing-key --output`, or by a run that was

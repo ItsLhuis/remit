@@ -33,8 +33,7 @@ the `seq` of entries already sealed.
 #### Scenario: A younger transaction holds a lower seq open
 
 - WHEN an older transaction commits `seq` 2 to 4 while a younger one still holds `seq` 1
-- THEN the first pass seals 2 to 4, and the pass after the younger one commits seals `seq` 1 in the
-  next seal
+- THEN the first pass seals 2 to 4, and the pass after the younger one commits seals `seq` 1
 
 <!-- prettier-ignore -->
 Enforced by: `apps/web/features/auditChain/__tests__/sealer.integration.test.ts` `apps/web/features/auditChain/services/__tests__/seal.test.ts`
@@ -63,7 +62,8 @@ scanning the whole log, while still finding an entry committed late below `seq`s
 - THEN its query is an index range on `audit_logs` above the watermark with no sequential scan, and
   the entry a younger transaction held open below them was sealed once it committed
 
-Enforced by: `apps/web/features/auditChain/__tests__/sealer.integration.test.ts`
+<!-- prettier-ignore -->
+Enforced by: `apps/web/features/auditChain/__tests__/sealer.integration.test.ts` `apps/web/features/auditChain/__tests__/watermarkPreconditions.integration.test.ts`
 
 ### Requirement: The sealer stops rather than guess
 
@@ -117,10 +117,10 @@ Enforced by: `apps/web/features/auditChain/__tests__/checkpoint.integration.test
 ### Requirement: Every checkpoint is anchored in an append-only log outside the database
 
 The system SHALL append each checkpoint, once it has committed, as one line of
-`<REMIT_DATA_DIR>/audit/anchors.jsonl` that carries its body, public key and signature and the
-SHA-256 of the line before it, and SHALL sync the line to disk, in `checkpoint_no` order. The log
-SHALL only grow. A log whose last line is incomplete SHALL be refused rather than appended to. A
-checkpoint whose line cannot be written SHALL stay stored and the job SHALL fail.
+`<REMIT_AUDIT_DIR>/anchors.jsonl` that carries its body, public key and signature and the SHA-256 of
+the line before it, and SHALL sync the line to disk, in `checkpoint_no` order. The log SHALL only
+grow. A log whose last line is incomplete SHALL be refused rather than appended to. A checkpoint
+whose line cannot be written SHALL stay stored and the job SHALL fail.
 
 #### Scenario: Checkpoints are anchored in turn
 
@@ -146,10 +146,11 @@ The system SHALL read the base64 32-byte Ed25519 seed from the file `REMIT_AUDIT
 names; the web environment schema SHALL declare neither. The worker SHALL refuse to start without a
 readable key, naming the variable and the command that makes one. Only the sealer's job, the
 auditChain server door and the commands SHALL import the key loader; only `rotate-key` SHALL replace
-a key file. In Compose only `worker` SHALL get the key (a file secret); `app` SHALL mount the anchor
-directory read-only, and a keyless signing command SHALL name the worker command. Before the stack
-starts, the installer and the upgrade SHALL create a missing key file where Compose resolves it and
-give it, the anchor directory and the log to the image's user, refusing paths that cannot hold them.
+a key file. In Compose only `worker` SHALL get the key (a file secret), a keyless signing command
+SHALL name the worker command, and the anchor directory `REMIT_AUDIT_DIR`, outside `REMIT_DATA_DIR`,
+SHALL be mounted whole, writable in `worker` and read-only in `app`. Before the stack starts, the
+installer and the upgrade SHALL create a missing key file and anchor directory where Compose
+resolves them, give them and the log to the image's user, and refuse paths that cannot hold them.
 
 #### Scenario: The worker starts without a key
 
@@ -163,7 +164,7 @@ give it, the anchor directory and the log to the image's user, refusing paths th
 
 #### Scenario: A host path cannot hold the key or the anchor log
 
-- WHEN the key path is not a regular file or is in `REMIT_DATA_DIR`, or an anchor path is a link
+- WHEN a key or anchor path is a link or the wrong file type, or the key, data and anchor paths nest
 - THEN the host scripts stop, naming the path, and write no key; without a key the worker refuses
 
 #### Scenario: The web server reaches for the key
@@ -238,8 +239,8 @@ commits, appends the line through `appendAnchorLine` (`apps/web/lib/auditChain/a
 releases the lock. `verifyCheckpointSignature` checks a checkpoint against the key it names.
 `evidenceCheckpoints.ts` in `apps/web/database/schema/` declares the two tables and
 `0023_guard_evidence_checkpoints.sql` their guards. `signingKeyBoundary` (`eslint.config.mjs`)
-fences the key loader. `apps/web/scripts/generate-audit-signing-key.ts` and
-`scripts/host/_create-audit-signing-key.sh` write a key file, the latter where Compose mounts it.
+fences the key loader. `apps/web/scripts/generate-audit-signing-key.ts` writes a key file, and
+`scripts/host/_create-audit-signing-key.sh` the one Compose mounts and creates the anchor directory.
 
 ## Decisions
 
@@ -275,13 +276,12 @@ violation as a busy pass, which would also hide a sealer that computes a wrong s
 
 An anchor line outlives any rollback, so a line written before the commit could name a checkpoint
 the database never kept. A crash between the commit and the append leaves a checkpoint with no line;
-the next anchored checkpoint covers it, since its chain hash covers every earlier seal. Lines land
-in `checkpoint_no` order: every writer holds the anchor session lock from before it numbers a
+the next anchored one covers it, as its chain hash covers every earlier seal. Lines land in
+`checkpoint_no` order: every writer holds the anchor session lock from before it numbers a
 checkpoint until its line is synced. The sealer's lock is held only for the insert, so a slow sync
 never holds up sealing. Rejected: appending inside the transaction, which could anchor a rolled-back
-checkpoint; taking the anchor lock only after the commit, which would let a later checkpoint's line
-land first; re-anchoring every unanchored checkpoint from the database, which would let a rewritten
-database fill a lost log with its own history.
+checkpoint; taking the anchor lock after the commit, which would let a later line land first;
+re-anchoring missing lines from the database, which would let a rewritten one fill a lost log.
 
 ### D5: The key is a file only the worker reads, never an environment variable
 

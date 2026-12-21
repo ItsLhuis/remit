@@ -162,7 +162,7 @@ async function makeFixture(): Promise<{ tempRoot: string; shimDir: string; logPa
 
   process.env.PATH = `${shimDir}${path.delimiter}${originalPath ?? ""}`
 
-  return { tempRoot, shimDir, logPath: anchorLogPath(tempRoot) }
+  return { tempRoot, shimDir, logPath: anchorLogPath(path.join(tempRoot, "audit")) }
 }
 
 async function writeEntries(count: number): Promise<void> {
@@ -206,6 +206,7 @@ async function takeBackup(
     encryptionKey,
     help: false,
     output: path.join(fixture.tempRoot, "backups", name),
+    remitAuditDir: path.join(fixture.tempRoot, "audit"),
     remitDataDir: fixture.tempRoot,
     skipStatusUpdate: true,
     yes: true
@@ -216,7 +217,7 @@ async function takeBackup(
 // pass and a due checkpoint again and again. The lock is held well past the shim's end, through
 // the migrations, so every try started in that window must find the chain busy.
 async function restoreWhileSealing(
-  fixture: { tempRoot: string; shimDir: string },
+  fixture: { tempRoot: string; shimDir: string; logPath: string },
   archivePath: string
 ): Promise<{ run: RestoreRun; attempts: SealerAttempt[] }> {
   const signer = await loadAuditSigningKey()
@@ -233,7 +234,7 @@ async function restoreWhileSealing(
     ) {
       const pass = await runAuditSealingPass()
       const checkpoint = await takeDueAuditCheckpoint(signer, {
-        logPath: anchorLogPath(fixture.tempRoot)
+        logPath: fixture.logPath
       })
 
       attempts.push({ pass: pass.status, checkpoint: checkpoint.status })
@@ -257,6 +258,7 @@ async function runRestoreCli(
       DATABASE_URL: databaseUrl,
       PATH: `${fixture.shimDir}${path.delimiter}${originalPath ?? ""}`,
       REMIT_ALLOW_UNATTENDED_RESTORE: "1",
+      REMIT_AUDIT_DIR: path.join(fixture.tempRoot, "audit"),
       REMIT_DATA_DIR: fixture.tempRoot
     },
     stdio: ["ignore", "pipe", "pipe"]

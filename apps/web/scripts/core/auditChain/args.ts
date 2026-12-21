@@ -96,7 +96,7 @@ export function getAuditHelpText(): string {
     heading("Purpose"),
     "  verify      Recompute every audit row hash, seal and chain link, check every checkpoint",
     "              signature and the signing keys, and compare the database with the anchor log in",
-    "              REMIT_DATA_DIR/audit. A verified run takes a signed checkpoint.",
+    "              REMIT_AUDIT_DIR. A verified run takes a signed checkpoint.",
     "  adopt       After the database moved to another cluster and the sealer stopped, verify, then",
     "              start a new epoch of the chain on this cluster and take a checkpoint.",
     "  rotate-key  Replace the signing key: the current key signs a checkpoint that endorses the",

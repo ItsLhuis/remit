@@ -28,12 +28,12 @@ public key that verifies it, as an anchor line carries it (`parseCheckpointEntry
 `apps/web/features/auditChain/services/checkpoint.ts`). It is null when nothing was sealed yet.
 
 - `remit:backup` and the scheduled backup take a new checkpoint before `pg_dump`, so the dump holds
-  the seal it signs, and anchor it in `<REMIT_DATA_DIR>/audit/anchors.jsonl`. They refuse to run
-  where no audit signing key is readable (`readAuditCheckpoint` in
+  the seal it signs, and anchor it in `<REMIT_AUDIT_DIR>/anchors.jsonl`. They refuse to run where no
+  audit signing key is readable (`readAuditCheckpoint` in
   `apps/web/scripts/core/backup/executeBackup.ts`).
 - The pre-restore snapshot and the pre-rotation backup record the newest stored checkpoint instead,
   which needs no key and appends nothing to the anchor log.
-- An archive never contains `REMIT_DATA_DIR`, so the anchor log is never in one; a restore only
+- An archive never contains `REMIT_AUDIT_DIR`, so the anchor log is never in one; a restore only
   appends to it.
 - Restore verifies the checkpoint's signature before applying anything and checks the restored chain
   against it (`apps/web/scripts/core/restore/auditChain.ts`). A format 2 archive, or one whose
