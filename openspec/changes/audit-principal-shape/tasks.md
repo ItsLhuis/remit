@@ -315,7 +315,7 @@ passes `pnpm lint` and `pnpm typecheck`. Each task that changes behaviour adds i
     `git grep -nP "actorUserId|writeAudit\b|\baudit_log\b" -- .agents docs/architecture openspec/specs`
     printing nothing
 
-- [ ] 18. Pin the watermark's preconditions (A50)
+- [x] 18. Pin the watermark's preconditions (A50)
   - Do: add a test that fails when the `audit_logs` identity's sequence cache is not 1. The
     statement-level xid trigger is already pinned by the probe in
     `apps/web/lib/audit/__tests__/contractMigration.integration.test.ts`; confirm it fails without

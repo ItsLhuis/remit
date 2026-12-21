@@ -501,22 +501,6 @@ describe("sealing the audit log", () => {
   })
 })
 
-// The watermark is sound only if a transaction holds its id before it takes a `seq`
-// (`0021_hold_audit_log_transaction_id.sql`). The row's values are computed while the row is built,
-// the moment the identity takes its `seq`, so they show whether the id was already held then.
-test("a transaction holds its id before its first row takes a seq", async () => {
-  const [row] = await client.begin(async (transaction) => [
-    ...(await transaction<{ held: boolean }[]>`
-      INSERT INTO audit_logs (event, actor_type, actor_id, auth_method, metadata)
-      VALUES ('settings.mcp.updated', 'system', 'probe', 'none',
-        jsonb_build_object('held', pg_current_xact_id_if_assigned() IS NOT NULL))
-      RETURNING (metadata ->> 'held')::boolean AS held
-    `)
-  ])
-
-  expect(row).toEqual({ held: true })
-})
-
 // A45. `ANALYZE` runs first so the plan is the one a table with statistics gets: autovacuum
 // analyzes a table this size in production, and a freshly loaded one without statistics leaves the
 // planner guessing at the range's size.
