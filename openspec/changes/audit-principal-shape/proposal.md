@@ -384,21 +384,25 @@ sealer's job module.
 
 ## Capabilities touched
 
-- `audit-trail` (new): principals, row shape, ids-only metadata, sealing, checkpoints, anchors,
-  verification, restore check.
+- `audit-trail` (new): row shape, ids-only metadata, the single writer, the canonical encoding and
+  chain hashes, and the streams of evidence (GAP-10).
+- `audit-actors` (new): the principal each writer records.
+- `audit-sealing` (new): sealing, checkpoints, the signing key and the anchor log.
+- `audit-verification` (new): `remit:audit verify` and its findings.
+- `audit-chain-operations` (new): key rotation, adoption, and the backup and restore anchoring.
 - `authentication-audit` (`openspec/specs/authentication-audit/spec.md`).
 - `data-classification` (`openspec/specs/data-classification/spec.md`).
 
 ## Spec impact
 
-- **Added** (`audit-trail`):
-  - Every audit row names its principal.
-  - Audit metadata carries ids only.
-  - Audit rows are sealed within seconds.
-  - Checkpoints are signed and anchored outside the database.
-  - Verification detects edits, deletions, truncation and rollback.
-  - Restore checks the archive's checkpoint and records the fork.
-  - An audit write fails with the transaction it belongs to (Q1, Q2).
+- **Added**, split across five specs by the 300-line rule (A49):
+  - `audit-actors`: every audit row names its principal.
+  - `audit-trail`: audit metadata carries ids only; an audit write fails with the transaction it
+    belongs to (Q1, Q2).
+  - `audit-sealing`: audit rows are sealed within seconds; checkpoints are signed and anchored
+    outside the database.
+  - `audit-verification`: verification detects edits, deletions, truncation and rollback.
+  - `audit-chain-operations`: restore checks the archive's checkpoint and records the fork.
 - **Modified:**
   - `authentication-audit`: before a session exists, the actor is `anonymous` and the claimed
     account is the target; a failed sign-in no longer records the email.
@@ -481,6 +485,31 @@ Q1 to Q7 were accepted as recommended.
   `snapshotPath`, `instance.backup.completed` and `instance.key_rotation.backup_reencrypted`
   `archive`, `instance.key_rotation.*` `backupPath`) stay in metadata as technical-format values,
   not typed text, as `data-classification` states for other technical values.
+
+Taken by the owner at close:
+
+- **A49 Five audit specs.** `audit-trail`, `audit-actors`, `audit-sealing`, `audit-verification` and
+  `audit-chain-operations` are accepted as split by the 300-line rule; Capabilities touched and Spec
+  impact name all five.
+- **A50 Completeness and watermark accepted.** The completeness rule based on
+  `audit_seals.caught_up` and the watermark mechanism recorded in `design.md` are accepted. A test
+  fails when the `audit_logs` identity's cache is not 1 or the statement-level xid trigger is
+  missing.
+- **A51 No history rewrite.** The sort fix inside `a308207` and the commits where the single-writer
+  test failed stay as they are; `finish-change` runs the full suite.
+- **A52 The anchor directory leaves the data directory (closes GAP-131).** It moves to its own host
+  path, `REMIT_AUDIT_DIR` (default `./audit` beside `data`), created by `install.sh` and
+  `upgrade.sh` and owned by uid 1001, mounted read-write into `worker` and read-only into `app` at
+  the path the code reads, so neither container can replace it with a link. The packaging test, the
+  deploy docs including `docs/deploy/coolify-and-dokploy.md`, GAP-130's wording and the audit specs
+  follow, and the GAP-131 row is removed.
+- **A53 Redis counters need a Postgres form.** A gap owned by `job-queues`: the Redis counters
+  `remit:metrics:scheduled_jobs`, `remit:metrics:audit_write_failures` and
+  `remit:metrics:audit_sealer` need a Postgres form before Redis leaves (GAP-125), or `/api/metrics`
+  loses them.
+- **A54 Upgrade notes.** `CHANGELOG.md` Unreleased names the migrations this change adds, the
+  signing key `upgrade.sh` creates, the key created by hand on panel hosts (GAP-130), the worker
+  refusing to start without it, and the signing commands now run in the worker.
 
 ## Open questions
 

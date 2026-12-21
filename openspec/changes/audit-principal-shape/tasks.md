@@ -314,3 +314,36 @@ passes `pnpm lint` and `pnpm typecheck`. Each task that changes behaviour adds i
     and
     `git grep -nP "actorUserId|writeAudit\b|\baudit_log\b" -- .agents docs/architecture openspec/specs`
     printing nothing
+
+- [ ] 18. Pin the watermark's preconditions (A50)
+  - Do: add a test that fails when the `audit_logs` identity's sequence cache is not 1. The
+    statement-level xid trigger is already pinned by the probe in
+    `apps/web/lib/audit/__tests__/contractMigration.integration.test.ts`; confirm it fails without
+    the trigger.
+  - Done when: the test fails with a cache above 1 and passes on the migrated schema.
+  - Verify: `IT lib/audit features/auditChain`
+
+- [ ] 19. Move the anchor directory out of the data directory (A52, closes GAP-131)
+  - Do: the anchor log lives in its own host directory, `REMIT_AUDIT_DIR` (default `./audit` beside
+    `data`), created by `install.sh` and `upgrade.sh` and owned by uid 1001, mounted read-write into
+    `worker` and read-only into `app` at the path the code reads. Update the packaging test, the
+    operations and deploy docs (including `docs/deploy/coolify-and-dokploy.md`), GAP-130's wording
+    and the audit specs, and remove the GAP-131 row.
+  - Done when: no container mounts the anchor directory through the data directory, the packaging
+    test asserts both mounts and the host scripts' creation, and the anchor log tests pass at the
+    new path.
+  - Verify: `pnpm exec vitest run tests/docs scripts/host apps/web/lib/auditChain`,
+    `IT features/auditChain scripts`, and `docker compose config --quiet`
+
+- [ ] 20. Register the Redis counters gap and the upgrade notes (A53, A54)
+  - Do: a `backlog.md` gap owned by `job-queues` for the Redis counters
+    `remit:metrics:scheduled_jobs`, `remit:metrics:audit_write_failures` and
+    `remit:metrics:audit_sealer`; `CHANGELOG.md` Unreleased upgrade notes per A54.
+  - Done when: the gap row exists and the Unreleased section names every item of A54.
+  - Verify: `pnpm exec vitest run tests/docs`
+
+- [ ] 21. State the test file naming the repository uses
+  - Do: correct `.agents/rules/testing.md` to the naming the repository actually uses, in its own
+    commit.
+  - Done when: the rule's naming matches the test files it governs.
+  - Verify: `pnpm exec vitest run tests/docs`
