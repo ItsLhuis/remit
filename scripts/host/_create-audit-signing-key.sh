@@ -19,9 +19,14 @@ key_owner_script='chown nextjs:nodejs /run/remit-audit-signing-key && chmod 600 
 
 # The worker appends the anchor log as the image's user, and a key rotation run as root
 # (docs/operations/UPGRADE.md) creates a missing anchor log only root can write, so the same
-# container hands the audit directory and the log to that user. `chown -h` changes a link itself,
-# never its target, and a link inside the directory resolves in this container, never on the host.
-audit_directory_script='chown nextjs:nodejs /run/remit-audit && chmod 700 /run/remit-audit && { [ ! -e /run/remit-audit/anchors.jsonl ] || chown -h nextjs:nodejs /run/remit-audit/anchors.jsonl; } && '
+# container hands the audit directory and the log to that user. The log is checked here, not on the
+# host: after a first run the directory is mode 700 and owned by that user, and a host account
+# other than root cannot see inside it. A link or another file type there exits with its own status,
+# which the host names. `chown -h` changes a link itself, never its target, so a link the running
+# worker swaps in after the check still cannot steer this root container at another file.
+anchor_log_link_status=90
+anchor_log_type_status=91
+audit_directory_script='{ [ ! -L /run/remit-audit/anchors.jsonl ] || exit '"$anchor_log_link_status"'; } && { [ ! -e /run/remit-audit/anchors.jsonl ] || [ -f /run/remit-audit/anchors.jsonl ] || exit '"$anchor_log_type_status"'; } && chown nextjs:nodejs /run/remit-audit && chmod 700 /run/remit-audit && { [ ! -e /run/remit-audit/anchors.jsonl ] || chown -h nextjs:nodejs /run/remit-audit/anchors.jsonl; } && '
 
 show_help() {
   cat <<'USAGE'
@@ -181,10 +186,13 @@ to_host_path() {
 
 # The path with every symbolic link resolved, for a path whose last parts may not exist yet: the
 # nearest existing directory is resolved and the rest appended as written, which Compose has already
-# made absolute and free of `.` and `..`.
+# made absolute and free of `.` and `..`. Resolving enters that directory, so a directory this
+# account cannot enter stops the script naming it: an empty result would compare as no path at all.
+# Callers assign the result on its own, where `set -e` sees the failure.
 real_path() {
   local path=$1
   local missing=""
+  local resolved
 
   if [ -L "$path" ]; then
     path=$(readlink -f -- "$path")
@@ -195,7 +203,12 @@ real_path() {
     path=$(dirname -- "$path")
   done
 
-  printf '%s%s' "$(CDPATH='' cd -P -- "$path" && pwd -P)" "$missing"
+  if ! resolved=$(CDPATH='' cd -P -- "$path" 2>/dev/null && pwd -P) || [ -z "$resolved" ]; then
+    fail "Could not resolve $1: this account cannot enter $path." \
+      "Run this as root or as an account that can enter it, or fix its permissions, and run this again."
+  fi
+
+  printf '%s%s' "$resolved" "$missing"
 }
 
 # The format `apps/web/lib/auditChain/signingKey.ts` reads: 32 bytes in base64, 43 characters and
@@ -223,9 +236,23 @@ key_owner_command() {
     -c "$audit_directory_script$key_owner_script"
 }
 
+# Names the anchor log when the owner command's container refused it; returns for any other status.
+refuse_anchor_log() {
+  case "$1" in
+    "$anchor_log_link_status")
+      fail "$anchor_log_path is a symbolic link, so it cannot be the anchor log." \
+        "Something other than Remit replaced the file. Check where it points, put the log back, and run this again."
+      ;;
+    "$anchor_log_type_status")
+      fail "$anchor_log_path exists but is not a regular file, so it cannot be the anchor log." \
+        "Move it aside and run this again."
+      ;;
+  esac
+}
+
 if [ "$dry_run" = "1" ]; then
   say "dry run: docker compose config --format json, for the key path, REMIT_DATA_DIR and REMIT_AUDIT_DIR as Compose resolves them"
-  say "dry run: refuse a link or another file type at the audit directory and at its anchors.jsonl"
+  say "dry run: refuse a link or another file type at the audit directory, on the host, and at its anchors.jsonl, in the container below"
   say "dry run: create the audit directory unless it exists (mode 0700)"
   say "dry run: generate the audit signing key at that path unless a file is there (openssl rand -base64 32, mode 0600)"
   say "dry run: docker compose run --rm --no-deps --pull $pull_policy --user root --entrypoint sh --volume <audit directory>:/run/remit-audit --volume <key path>:/run/remit-audit-signing-key app -c '$audit_directory_script$key_owner_script'"
@@ -293,11 +320,15 @@ if [ -e "$audit_path" ] && [ ! -d "$audit_path" ]; then
     "Move it aside and run this again."
 fi
 
-audit_real_path=$(real_path "$audit_path")
+# Resolved through its parent, never by entering it: after a first run the directory is mode 700
+# and owned by the image's user, which a host account other than root cannot enter.
+audit_parent_real_path=$(real_path "$(dirname -- "$audit_path")")
+audit_real_path="$audit_parent_real_path/$(basename -- "$audit_path")"
 
-# The backstop for a link type `[ -L ]` does not report.
-if [ "$audit_real_path" != "$(real_path "$(dirname -- "$audit_path")")/$(basename -- "$audit_path")" ]; then
-  fail "The audit directory $audit_path resolves to $audit_real_path, so it cannot hold the anchor log." \
+# The backstop for a link type `[ -L ]` does not report, where this account can enter the directory.
+if audit_entered_path=$(CDPATH='' cd -P -- "$audit_path" 2>/dev/null && pwd -P) &&
+  [ "$audit_entered_path" != "$audit_real_path" ]; then
+  fail "The audit directory $audit_path resolves to $audit_entered_path, so it cannot hold the anchor log." \
     "Put a directory there, not a link, and run this again."
 fi
 
@@ -336,16 +367,6 @@ case "$audit_real_path" in
     ;;
 esac
 
-if [ -L "$anchor_log_path" ]; then
-  fail "$anchor_log_path is a symbolic link, so it cannot be the anchor log." \
-    "Something other than Remit replaced the file. Check where it points, put the log back, and run this again."
-fi
-
-if [ -e "$anchor_log_path" ] && [ ! -f "$anchor_log_path" ]; then
-  fail "$anchor_log_path exists but is not a regular file, so it cannot be the anchor log." \
-    "Move it aside and run this again."
-fi
-
 if [ -e "$key_path" ] && [ ! -f "$key_path" ]; then
   fail "$key_path exists but is not a regular file, so it cannot be the audit signing key." \
     "It is most likely the directory Docker Desktop creates when docker compose up runs before the key exists; a Linux Docker Engine instead stops with \"bind source path does not exist\" and creates nothing." \
@@ -369,6 +390,7 @@ if [ -f "$key_path" ]; then
   set -e
 
   if [ "$owner_status" -ne 0 ]; then
+    refuse_anchor_log "$owner_status"
     fail "Could not give the existing audit signing key at $key_path to the image's nextjs user (exit code $owner_status)." \
       "The key was left as it was; fix the cause and run this again."
   fi
@@ -409,6 +431,7 @@ set -e
 
 if [ "$owner_status" -ne 0 ]; then
   rm -f "$key_path"
+  refuse_anchor_log "$owner_status"
   fail "Could not give the audit signing key to the image's nextjs user (exit code $owner_status)." \
     "The key was removed again; fix the cause and run this again."
 fi

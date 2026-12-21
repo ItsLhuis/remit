@@ -33,7 +33,7 @@ the `seq` of entries already sealed.
 #### Scenario: A younger transaction holds a lower seq open
 
 - WHEN an older transaction commits `seq` 2 to 4 while a younger one still holds `seq` 1
-- THEN the first pass seals 2 to 4, and the pass after the younger one commits seals `seq` 1
+- THEN the first pass seals 2 to 4, and once the younger one commits the next seal holds `seq` 1
 
 <!-- prettier-ignore -->
 Enforced by: `apps/web/features/auditChain/__tests__/sealer.integration.test.ts` `apps/web/features/auditChain/services/__tests__/seal.test.ts`
@@ -165,7 +165,7 @@ resolves them, give them and the log to the image's user, and refuse paths that 
 #### Scenario: A host path cannot hold the key or the anchor log
 
 - WHEN a key or anchor path is a link or the wrong file type, or the key, data and anchor paths nest
-- THEN the host scripts stop, naming the path, and write no key; without a key the worker refuses
+- THEN the host scripts stop, naming it, and keep no new key; their root container checks the log
 
 #### Scenario: The web server reaches for the key
 
@@ -281,7 +281,7 @@ the next anchored one covers it, as its chain hash covers every earlier seal. Li
 checkpoint until its line is synced. The sealer's lock is held only for the insert, so a slow sync
 never holds up sealing. Rejected: appending inside the transaction, which could anchor a rolled-back
 checkpoint; taking the anchor lock after the commit, which would let a later line land first;
-re-anchoring missing lines from the database, which would let a rewritten one fill a lost log.
+re-anchoring missing lines from the database, which would let a rewritten database fill a lost log.
 
 ### D5: The key is a file only the worker reads, never an environment variable
 

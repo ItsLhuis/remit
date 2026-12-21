@@ -1,5 +1,6 @@
 import { spawnSync, type SpawnSyncReturns } from "node:child_process"
 import {
+  chmodSync,
   cpSync,
   existsSync,
   mkdirSync,
@@ -44,6 +45,9 @@ const checkouts: string[] = []
 
 // A `docker` that records every invocation, hands `compose config` to the real CLI and answers the
 // rest as a host that runs them would. `STUB_FAIL_PREFIX` names invocations that exit non-zero.
+// `compose run` runs the root container's script with the anchor log's container path pointed at
+// the host audit directory and `chown` and `chmod` as no-ops, so the helper sees the exit status
+// that script returns in a real container.
 function makeCheckout(): Checkout {
   const directory = mkdtempSync(join(tmpdir(), "remit-audit-key-"))
   const binDirectory = join(directory, "stub-bin")
@@ -60,6 +64,15 @@ function makeCheckout(): Checkout {
       `printf "%s\\n" "$*" >> "${toPosixPath(commandLog)}"`,
       'if [ -n "${STUB_FAIL_PREFIX:-}" ] && [[ "$*" == "$STUB_FAIL_PREFIX"* ]]; then exit 3; fi',
       `if [ "$1 $2" = "compose config" ]; then exec "${realDocker}" "$@"; fi`,
+      'if [ "$1 $2" = "compose run" ]; then',
+      '  for argument in "$@"; do',
+      '    case "$argument" in *:/run/remit-audit) audit=${argument%:/run/remit-audit} ;; esac',
+      "  done",
+      "  target=/run/remit-audit/anchors.jsonl",
+      "  script=${@: -1}",
+      '  script=${script//"$target"/"$audit/anchors.jsonl"}',
+      '  exec bash -c "chown() { :; }; chmod() { :; }; $script"',
+      "fi",
       "exit 0",
       ""
     ].join("\n"),
@@ -191,7 +204,9 @@ describe("_create-audit-signing-key.sh", () => {
     expect(ownerCommand).toMatch(/[\/\\]anchors:\/run\/remit-audit --volume /)
     expect(ownerCommand).not.toContain("/run/remit-data")
     expect(ownerCommand).toContain(
-      "chown nextjs:nodejs /run/remit-audit && chmod 700 /run/remit-audit && " +
+      "-c { [ ! -L /run/remit-audit/anchors.jsonl ] || exit 90; } && " +
+        "{ [ ! -e /run/remit-audit/anchors.jsonl ] || [ -f /run/remit-audit/anchors.jsonl ] || exit 91; } && " +
+        "chown nextjs:nodejs /run/remit-audit && chmod 700 /run/remit-audit && " +
         "{ [ ! -e /run/remit-audit/anchors.jsonl ] || " +
         "chown -h nextjs:nodejs /run/remit-audit/anchors.jsonl; } && "
     )
@@ -211,9 +226,8 @@ describe("_create-audit-signing-key.sh", () => {
     expect(readOwnerCommands(checkout)).toHaveLength(1)
   })
 
-  // A link at the audit directory was made on the host, and one at the anchor log by anything that
-  // writes the directory, the worker among them; the helper names it rather than run its root
-  // container over it. Junctions, because Windows makes other directory links only for an
+  // A link at the audit directory was made on the host, and the helper names it rather than run its
+  // root container over it. Junctions, because Windows makes other directory links only for an
   // administrator; Git Bash reports a junction as a link, and elsewhere the type is ignored.
   test.each([
     [
@@ -225,19 +239,6 @@ describe("_create-audit-signing-key.sh", () => {
       "a file at the audit directory",
       (audit: string) => writeFileSync(audit, ""),
       "audit exists but is not a directory"
-    ],
-    [
-      "a link at the anchor log",
-      (audit: string, elsewhere: string) => {
-        mkdirSync(audit)
-        symlinkSync(elsewhere, join(audit, "anchors.jsonl"), "junction")
-      },
-      "anchors.jsonl is a symbolic link"
-    ],
-    [
-      "a directory at the anchor log",
-      (audit: string) => mkdirSync(join(audit, "anchors.jsonl"), { recursive: true }),
-      "anchors.jsonl exists but is not a regular file"
     ]
   ])("refuses %s, starts no container and writes no key", (_what, plant, message) => {
     const checkout = makeCheckout()
@@ -253,6 +254,87 @@ describe("_create-audit-signing-key.sh", () => {
     expect(readOwnerCommands(checkout)).toEqual([])
     expect(existsSync(defaultKeyPath(checkout))).toBe(false)
   })
+
+  // Anything that writes the audit directory, the worker among them, can plant a link at the anchor
+  // log, and the host account may not see inside a directory the image's user owns, so the root
+  // container checks it before it changes an owner, and the helper names it from the exit status.
+  test.each([
+    [
+      "a link at the anchor log",
+      (audit: string, elsewhere: string) => {
+        mkdirSync(audit)
+        symlinkSync(elsewhere, join(audit, "anchors.jsonl"), "junction")
+      },
+      "anchors.jsonl is a symbolic link"
+    ],
+    [
+      "a directory at the anchor log",
+      (audit: string) => mkdirSync(join(audit, "anchors.jsonl"), { recursive: true }),
+      "anchors.jsonl exists but is not a regular file"
+    ]
+  ])(
+    "refuses %s from the root container, naming it, and keeps no new key",
+    (_what, plant, message) => {
+      const checkout = makeCheckout()
+      const elsewhere = join(checkout.directory, "elsewhere")
+
+      mkdirSync(elsewhere)
+      plant(join(checkout.directory, "audit"), elsewhere)
+
+      const result = runScript(checkout)
+
+      expect(result.status).toBe(1)
+      expect(result.stderr).toContain(message)
+      expect(readOwnerCommands(checkout)).toHaveLength(1)
+      expect(existsSync(defaultKeyPath(checkout))).toBe(false)
+    }
+  )
+
+  // An earlier run leaves the audit directory mode 700 and owned by the image's user, which the
+  // account running the next upgrade cannot enter; mode 000 stands in for that owner. Root enters
+  // any directory, and Windows does not apply the mode.
+  test.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+    "hands over an audit directory the running account cannot enter",
+    () => {
+      const checkout = makeCheckout()
+      const audit = join(checkout.directory, "audit")
+
+      mkdirSync(audit)
+      chmodSync(audit, 0o000)
+
+      try {
+        const result = runScript(checkout)
+
+        expect(result.status, result.stderr).toBe(0)
+        expect(readOwnerCommands(checkout)).toHaveLength(1)
+      } finally {
+        chmodSync(audit, 0o700)
+      }
+    }
+  )
+
+  test.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+    "names a directory it cannot enter to resolve a path, and writes nothing",
+    () => {
+      const checkout = makeCheckout()
+      const locked = join(checkout.directory, "locked")
+
+      mkdirSync(locked)
+      chmodSync(locked, 0o000)
+      writeFileSync(join(checkout.directory, ".env"), "REMIT_DATA_DIR=./locked/data\n")
+
+      try {
+        const result = runScript(checkout)
+
+        expect(result.status).toBe(1)
+        expect(result.stderr).toContain(`this account cannot enter ${locked}`)
+        expect(existsSync(join(checkout.directory, "secrets"))).toBe(false)
+        expect(readOwnerCommands(checkout)).toEqual([])
+      } finally {
+        chmodSync(locked, 0o700)
+      }
+    }
+  )
 
   // A directory a container mounts writable could have the other replaced with a link inside it,
   // and `app` mounts the audit directory, so the key cannot live there either.
