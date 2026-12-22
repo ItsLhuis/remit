@@ -342,7 +342,7 @@ passes `pnpm lint` and `pnpm typecheck`. Each task that changes behaviour adds i
   - Done when: the gap row exists and the Unreleased section names every item of A54.
   - Verify: `pnpm exec vitest run tests/docs`
 
-- [ ] 21. State the test file naming the repository uses
+- [x] 21. State the test file naming the repository uses
   - Do: correct `.agents/rules/testing.md` to the naming the repository actually uses, in its own
     commit.
   - Done when: the rule's naming matches the test files it governs.

@@ -81,20 +81,30 @@ The integration schema is migrated freshly per run; tables are truncated between
 
 ## File placement and structure
 
-| Test kind                               | Location                                                                  |
-| --------------------------------------- | ------------------------------------------------------------------------- |
-| Service unit tests                      | `features/<feature>/services/__tests__/<serviceName>.test.ts`             |
-| Core helper unit tests                  | `packages/core/__tests__/<helperName>.test.ts`                            |
-| Shared utility unit tests               | `apps/web/lib/utils/__tests__/<utilityName>.test.ts`                      |
-| Shared hook tests                       | `apps/web/hooks/__tests__/<useHookName>.test.ts`                          |
-| Feature hook tests                      | Sibling `useHookName.test.ts` next to the hook file                       |
-| Component tests (folder component)      | `ComponentName/__tests__/ComponentName.test.tsx`                          |
-| Component tests (single-file component) | `__tests__/ComponentName.test.tsx` adjacent to the component              |
-| Server action integration tests         | `features/<feature>/__tests__/<actionName>.integration.test.ts`           |
-| E2E tests                               | `apps/web/tests/e2e/<flow-name>.spec.ts`, one flow per file               |
-| Host-side script tests                  | `scripts/host/__tests__/<scriptName>.test.ts`                             |
-| Test factories                          | `apps/web/tests/factories/<entity>.ts` exporting `makeEntity(overrides?)` |
-| Docs consistency tests                  | `tests/docs/*.test.ts`                                                    |
+| Test kind                               | Location                                                                             |
+| --------------------------------------- | ------------------------------------------------------------------------------------ |
+| Service unit tests                      | `features/<feature>/services/__tests__/<serviceName>.test.ts`                        |
+| Core helper unit tests                  | `packages/core/__tests__/<helperName>.test.ts`                                       |
+| Library unit tests                      | `apps/web/lib/<area>/__tests__/<moduleName>.test.ts`                                 |
+| Shared hook tests                       | `apps/web/hooks/__tests__/<useHookName>.test.ts`                                     |
+| Feature hook tests                      | `features/<feature>/hooks/__tests__/<useHookName>.test.ts`                           |
+| Component tests (folder component)      | `ComponentName/__tests__/ComponentName.test.tsx`                                     |
+| Component tests (single-file component) | `__tests__/ComponentName.test.tsx` adjacent to the component                         |
+| Server action integration tests         | `features/<feature>/__tests__/mutations.integration.test.ts`, one per `mutations.ts` |
+| Other integration tests                 | `__tests__/<moduleName>.integration.test.ts` beside the module it covers             |
+| Route handler tests                     | `apps/web/app/<route>/__tests__/route.test.ts` or `route.integration.test.ts`        |
+| `remit:*` script tests                  | `apps/web/scripts/core/<command>/__tests__/<moduleName>.test.ts`                     |
+| E2E tests                               | `apps/web/tests/e2e/<flowName>.spec.ts`, one flow per file                           |
+| Host-side script tests                  | `scripts/host/__tests__/<scriptName>.test.ts`                                        |
+| Test factories                          | `apps/web/tests/factories/<entities>.ts` exporting `makeEntity(overrides?)`          |
+| Docs consistency tests                  | `tests/docs/*.test.ts`                                                               |
+
+A test file is named for the module it covers. A file split by aspect adds the aspect
+(`EditorCanvas.reparent.test.tsx`); a test of a flow that spans modules is named for the flow
+(`publicInvoice.integration.test.ts`, `otpRoutes.test.ts`). The `.integration.test.ts` suffix is
+load-bearing: the `apps/web` and `apps/worker` Vitest configs send it to `pnpm test:integration` and
+keep it out of `pnpm test`, and outside `apps/web` and `tests/docs` only files under a `__tests__/`
+folder are collected.
 
 - Use top-level `test(...)` when a file has fewer than four tests; `describe(...)` only to group
   beyond that.
