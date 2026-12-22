@@ -8,7 +8,7 @@ the web server never holds, and anchors each in a log outside the database.
 
 ## Status
 
-draft
+verified
 
 ## Requirements
 

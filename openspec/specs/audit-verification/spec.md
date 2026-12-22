@@ -9,7 +9,7 @@ one `audit-sealing` builds.
 
 ## Status
 
-draft
+verified
 
 ## Requirements
 

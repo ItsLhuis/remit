@@ -10,7 +10,7 @@ where the key is, and each is audited as the `host_cli` actor `remit:audit`. The
 
 ## Status
 
-draft
+verified
 
 ## Requirements
 

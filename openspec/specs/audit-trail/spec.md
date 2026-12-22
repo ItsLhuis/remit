@@ -7,7 +7,7 @@ cannot change.
 
 ## Status
 
-draft
+verified
 
 ## Requirements
 
