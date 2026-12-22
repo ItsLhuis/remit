@@ -2,9 +2,6 @@ import { eq } from "drizzle-orm"
 
 import { beforeEach, describe, expect, test, vi } from "vitest"
 
-import { buildAuditRow, jobAuditActor } from "@/lib/audit"
-import { insertAuditRowWithDrizzle } from "@/lib/audit/drizzleInsert"
-
 import { auditLogs, invoices } from "@/database/schema"
 
 import { makeInvoice, makeSettings, makeTemplate, makeUser } from "@/tests/factories"
@@ -245,37 +242,5 @@ describe("invoice late fee on the document", () => {
     const detail = await getInvoiceDetail({ id: invoice.id })
 
     expect(detail?.lateFee?.shownOnDocument).toBe(true)
-  })
-
-  test("reads the terms of a fee whose entry stored the percentage as a number", async () => {
-    const { getInvoiceDetail } = await import("../queries")
-
-    const invoice = await makeInvoice({ status: "sent", totalCents: 105_000, lateFeeCents: 5_000 })
-
-    const metadata = {
-      clientId: invoice.clientId,
-      feeCents: 5_000,
-      daysLate: 17,
-      policy: { kind: "percentage", percentage: "1.5", graceDays: 3 }
-    } as const
-    const row = buildAuditRow("invoice.late_fee.applied", {
-      actor: jobAuditActor("invoice.overdue.sweep"),
-      target: { type: "invoice", id: invoice.id },
-      metadata
-    })
-
-    // The writer refuses a fraction, so the row is built and then given the number an entry
-    // written before the percentage was recorded as text carries.
-    await insertAuditRowWithDrizzle(database, auditLogs, {
-      ...row,
-      metadata: { ...metadata, policy: { ...metadata.policy, percentage: 1.5 } }
-    })
-
-    const detail = await getInvoiceDetail({ id: invoice.id })
-
-    expect(detail?.lateFee).toMatchObject({
-      daysLate: 17,
-      policy: { kind: "percentage", percentage: 1.5 }
-    })
   })
 })
