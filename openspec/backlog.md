@@ -19,9 +19,10 @@ Ordered; the first entry is next. Each entry is a change name and one line.
    issued snapshots behind triggers no migration may disable (D6, R5-2, R12-10).
 5. `ledger-books` - first ledger schema: accounts, roles, journals, entries and lines carrying the
    book column, with `ledger_books` primary, tax and IFRS (D2, R7-1, R7-Q4).
-6. `audit-chain-hardening` - key retirement on rotation, an atomic `rotate-key`, anchor-line
-   ordering across dropped connections, fork lines across anchor sources, an operator-set stall
-   threshold, and recovery from a restore stopped by an unverified chain.
+6. `audit-chain-hardening` - key retirement on rotation, every rotated key kept across a restore, an
+   atomic `rotate-key` that works on a read-only key mount, anchor-line ordering across dropped
+   connections, fork lines across anchor sources, an operator-set stall threshold, and recovery from
+   a restore stopped by an unverified chain.
 7. `migration-squash` - fresh baseline after every one-way door, hand-written schema SQL appended
    unchanged, data corrections dropped, CI schema-equivalence check, every database rebuilt;
    scheduled by the owner (D11, R12-9, C12-4).
