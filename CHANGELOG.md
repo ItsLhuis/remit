@@ -36,6 +36,28 @@ section, and refuse to run while it has no entries.
   off on every existing instance.
 - A second migration settles every issued invoice whose payments and credit notes already cover its
   total: it becomes paid, dated when it was covered, and stops being chased as overdue.
+- Thirteen more migrations, applied when the container starts, rebuild the audit log and add the
+  hash chain that seals it: `0013_boring_sabretooth.sql`, `0014_workable_eddie_brock.sql`,
+  `0015_reshape_audit_logs.sql`, `0016_pink_lockjaw.sql`, `0017_tough_sebastian_shaw.sql`,
+  `0018_stamp_audit_log_inserts.sql`, `0019_unique_demogoblin.sql`, `0020_guard_audit_seals.sql`,
+  `0021_hold_audit_log_transaction_id.sql`, `0022_slow_fenris.sql`,
+  `0023_guard_evidence_checkpoints.sql`, `0024_organic_snowbird.sql` and `0025_absurd_arachne.sql`.
+  The rebuild copies every existing audit entry in one transaction, holding new audit entries until
+  it commits, drops from their details the keys that named a person or carried typed text, and
+  records one `audit.log.reshaped` entry with the number of entries copied and the keys removed.
+- **The worker refuses to start without the audit signing key.** It signs the audit log's
+  checkpoints with a key Compose mounts into it alone, from `REMIT_AUDIT_SIGNING_KEY_PATH` (default
+  `./secrets/audit-signing.key`). `scripts/host/upgrade.sh` creates the key when it is missing,
+  before it restarts the stack, and never replaces an existing one. It also creates the audit
+  directory, `REMIT_AUDIT_DIR` (default `./audit`, beside the data directory), where the worker
+  appends the anchor log. [UPGRADE.md](docs/operations/UPGRADE.md) describes both.
+- **On Coolify, Dokploy or another panel-managed host, create the key and the audit directory by
+  hand before redeploying**, and set `REMIT_AUDIT_SIGNING_KEY_PATH` and `REMIT_AUDIT_DIR`, as step 3
+  of [the panel guide](docs/deploy/coolify-and-dokploy.md) shows. Nothing runs `upgrade.sh` there,
+  and without the key file the deploy fails.
+- `remit:backup`, `remit:restore` and `remit:audit` sign with that key, so they now run in the
+  worker: `docker compose exec -w /app worker pnpm remit:<command>`. Run in `app`, they stop and
+  print that command.
 - **Edit `.env` before upgrading, or the containers refuse to start.** Replace `BETTER_AUTH_URL` and
   `NEXT_PUBLIC_APP_URL` with a single `REMIT_PUBLIC_URL` holding the same origin, with no path or
   trailing slash, and delete `NEXT_PUBLIC_STORAGE_BASE_URL` and `MINIO_PUBLIC_URL`.

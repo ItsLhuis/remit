@@ -335,7 +335,7 @@ passes `pnpm lint` and `pnpm typecheck`. Each task that changes behaviour adds i
   - Verify: `pnpm exec vitest run tests/docs scripts/host apps/web/lib/auditChain`,
     `IT features/auditChain scripts`, and `docker compose config --quiet`
 
-- [ ] 20. Register the Redis counters gap and the upgrade notes (A53, A54)
+- [x] 20. Register the Redis counters gap and the upgrade notes (A53, A54)
   - Do: a `backlog.md` gap owned by `job-queues` for the Redis counters
     `remit:metrics:scheduled_jobs`, `remit:metrics:audit_write_failures` and
     `remit:metrics:audit_sealer`; `CHANGELOG.md` Unreleased upgrade notes per A54.
