@@ -21,8 +21,8 @@ function lintMessage(...lines: string[]) {
   return { status, stdout }
 }
 
-// Commitlint reads any body line that starts with "word: " as the start of the footer, which is why
-// an ordinary wrapped sentence can be refused.
+// Commitlint reads any body line that starts with "word: " or "word #12" as the start of the footer,
+// which is why an ordinary wrapped sentence can be refused.
 describe("commit message blank lines", () => {
   test("a Change: footer is refused when no blank line is above it", () => {
     const result = lintMessage("docs(x): y", "", "Body text.", "Change: z")
@@ -52,7 +52,21 @@ describe("commit message blank lines", () => {
     expect(result.status).toBe(1)
   })
 
-  test("the same sentence passes when it is wrapped elsewhere", () => {
+  test("a wrapped sentence is refused when a line of it starts with a word and an issue number", () => {
+    const result = lintMessage(
+      "docs(x): y",
+      "",
+      "This was reported in",
+      "issue #12 last week.",
+      "",
+      "Change: z"
+    )
+
+    expect(result.stdout).toContain("footer-leading-blank")
+    expect(result.status).toBe(1)
+  })
+
+  test("a wrapped sentence passes when no line of it starts like a footer", () => {
     const result = lintMessage(
       "docs(x): y",
       "",
