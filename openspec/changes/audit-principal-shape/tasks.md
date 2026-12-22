@@ -348,7 +348,7 @@ passes `pnpm lint` and `pnpm typecheck`. Each task that changes behaviour adds i
   - Done when: the rule's naming matches the test files it governs.
   - Verify: `pnpm exec vitest run tests/docs`
 
-- [ ] 22. Close the goal-backward review findings
+- [x] 22. Close the goal-backward review findings
   - Do:
     - Add `apps/web/features/auditChain/__tests__/watermarkPreconditions.integration.test.ts` to the
       single-writer allowlist with its reason, so `pnpm test` is green.

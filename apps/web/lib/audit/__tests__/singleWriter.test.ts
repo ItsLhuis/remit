@@ -31,6 +31,10 @@ const ALLOWED_FILES = new Set([
   // `seq`, around the trigger that stamps them, and metadata the encoding refuses, none of which
   // the writer can produce.
   "apps/web/features/auditChain/__tests__/verify.integration.test.ts",
+  // Inserts rows whose metadata is computed while the row is built, to probe whether the
+  // transaction already holds its id then, including under the replica role, none of which the
+  // writer can produce.
+  "apps/web/features/auditChain/__tests__/watermarkPreconditions.integration.test.ts",
   // Inserts metadata the encoding refuses (`1.0` as a jsonb number), which the writer cannot
   // produce from a JavaScript value, to show an adoption rolls back on it.
   "apps/web/scripts/core/auditChain/__tests__/adopt.integration.test.ts"

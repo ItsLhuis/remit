@@ -205,6 +205,16 @@ the row that holds its token, and an invitation by the SHA-256 of its id, which 
 because the id is random. Rejected: the token or the invitation id itself; the invited or signing
 email, which an insert-only row could never erase.
 
+### D2: A per-token rate-limit trip names the token
+
+The approved proposal lists rate-limit trips under `anonymous`, the pre-session actor. The per-token
+limits of `features/api/handleApiRequest.ts` and `features/mcp/handleMcpRequest.ts` run only after
+the token has authenticated, so the caller is known: the trip names the `api_token` actor on behalf
+of its creator, which tells an auditor whose token was throttled and who answers for it. A limit
+keyed on an address runs before any credential is checked and stays `anonymous`. Rejected:
+`anonymous` for every trip, which would drop a principal the request had already proven and leave
+the token's id only in the rate-limit key, which the entry does not carry.
+
 ## Known limits
 
 None.

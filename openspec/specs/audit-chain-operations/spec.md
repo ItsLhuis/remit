@@ -194,20 +194,20 @@ would only reset what verification bounds by the earlier epoch.
 
 ## Known limits
 
-- A restore stopped by an unverified chain leaves the restored database in place, unsealed, with no
-  new epoch and rows carrying the other cluster's transaction ids, so the sealer may stall: the
-  chain can only be checked once it is restored, and sealing moves on only after the instance is
+- GAP-140: a restore stopped by an unverified chain leaves the restored database in place, unsealed,
+  with no new epoch and rows carrying the other cluster's transaction ids, so the sealer may stall:
+  the chain can only be checked once it is restored, and sealing moves on only after the instance is
   restored again, from the pre-restore snapshot or with `--accept-unverified-audit`
-- A restore of an archive older than a key rotation stores only the current key, so checkpoint lines
-  of the superseded timeline signed by a key in between report `anchor_key_missing`
-- Rotation retires no key: a leaked old key still signs checkpoints verification trusts
+- GAP-141: a restore of an archive older than a key rotation stores only the current key, so
+  checkpoint lines of the superseded timeline signed by a key in between report `anchor_key_missing`
+- GAP-142: rotation retires no key: a leaked old key still signs checkpoints verification trusts
   (`services/verifyAnchors.ts`)
-- A recorded key change can be one whose anchoring failed: the `audit.signing_key.rotated` or
-  `audit.signing_key.reset` entry and the new public key commit before the anchor line is appended,
-  so a failed append leaves them while the staged seed is discarded, and a re-run records another
-  change. The failure names the discarded key's id (`runRotateKey.ts`); verification never trusts
-  that key, as no anchor line endorses or introduces it
-- Replacing the key needs write access to the key file's directory. Where the key file is a
+- GAP-143: a recorded key change can be one whose anchoring failed: the `audit.signing_key.rotated`
+  or `audit.signing_key.reset` entry and the new public key commit before the anchor line is
+  appended, so a failed append leaves them while the staged seed is discarded, and a re-run records
+  another change. The failure names the discarded key's id (`runRotateKey.ts`); verification never
+  trusts that key, as no anchor line endorses or introduces it
+- GAP-144: replacing the key needs write access to the key file's directory. Where the key file is a
   read-only mount, such as the Compose file secret, `rotate-key` fails before anchoring if it cannot
   stage the new seed, or after anchoring names the staged seed to move by hand (`runRotateKey.ts`).
   Under Compose it runs as root in a one-off worker container with the key's host directory mounted

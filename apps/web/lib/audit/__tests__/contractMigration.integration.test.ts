@@ -1,4 +1,3 @@
-import { readdirSync } from "node:fs"
 import { readFile } from "node:fs/promises"
 
 import { eq } from "drizzle-orm"
@@ -9,10 +8,14 @@ import { describe, expect, test } from "vitest"
 
 import { auditLogs, users } from "@/database/schema"
 
+import { type AuditRowInput, findUnencodableRows } from "@/features/auditChain/services"
+
 import { makeUser } from "@/tests/factories"
 import { client, database } from "@/tests/integration/database"
 
 import { writeAuditEntry } from "../index"
+
+import { type Catalog, readCatalog, readSnapshotCatalog } from "./auditLogsCatalog"
 
 const MIGRATIONS = new URL("../../../drizzle/migrations/", import.meta.url)
 
@@ -71,6 +74,9 @@ const HISTORY_ORDER = [
   "invoice.overdue",
   "api_token.created",
   "api_token.revoked",
+  "invoice.late_fee.applied",
+  "invoice.late_fee.applied",
+  "invoice.late_fee.applied",
   "mcp.tool.called",
   "audit.log.reshaped"
 ]
@@ -89,22 +95,12 @@ type ProbeRow = {
   created_at: string
 }
 
-type Catalog = {
-  columns: string[]
-  notNullColumns: string[]
-  primaryKey: string[]
-  indexes: string[]
-  checks: string[]
-  foreignKeys: string[]
-  sequence: string | null
-  triggers: string[]
-}
-
 type ProbeResult = {
   rows: ProbeRow[]
   nextSeq: string
   catalog: Catalog
   refusals: string[]
+  unencodable: string[]
 }
 
 class RollbackProbe extends Error {
@@ -218,6 +214,26 @@ describe("contracting audit_logs over legacy rows", () => {
       tokenRevoked: {},
       untouched: { email: "kept@example.com" }
     })
+  })
+
+  test("stores a legacy late fee's numeric percentage as the text the writer stores", async () => {
+    const { rows } = await replayOverLegacyRows()
+    const percentages = rows
+      .filter((row) => row.event === "invoice.late_fee.applied")
+      .map((row) => row.metadata?.policy)
+
+    expect(percentages).toEqual([
+      { kind: "percentage", percentage: "1.5", graceDays: 3 },
+      { kind: "percentage", percentage: "2", graceDays: 3 },
+      { kind: "percentage", percentage: "10.25", graceDays: 3 }
+    ])
+  })
+
+  test("leaves no copied row the sealer's encoding refuses", async () => {
+    const { rows, unencodable } = await replayOverLegacyRows()
+
+    expect(rows.length).toBe(HISTORY_ORDER.length)
+    expect(unencodable).toEqual([])
   })
 
   test("records the rewrite once, as the migration, with the rows it copied", async () => {
@@ -380,7 +396,35 @@ const LEGACY_ROWS = `
      '{"name": "Script", "scopes": ["clients:read"], "expiresAt": null}', NULL, NULL,
      '2026-01-17T09:00:00Z'),
     (gen_random_uuid(), 'api_token.revoked', '${OWNER_ID}', 'owner', 'api_token', '${TOKEN_ID}',
-     '{"name": "Script"}', NULL, NULL, '2026-01-18T09:00:00Z')
+     '{"name": "Script"}', NULL, NULL, '2026-01-18T09:00:00Z'),
+    (gen_random_uuid(), 'invoice.late_fee.applied', NULL, NULL, 'invoice', '${INVOICE_ID}',
+     '{"feeCents": 1575, "daysLate": 17,
+       "policy": {"kind": "percentage", "percentage": 1.5, "graceDays": 3}}', NULL, NULL,
+     '2026-01-19T09:00:00Z'),
+    (gen_random_uuid(), 'invoice.late_fee.applied', NULL, NULL, 'invoice', '${INVOICE_ID}',
+     '{"feeCents": 2100, "daysLate": 17,
+       "policy": {"kind": "percentage", "percentage": 2, "graceDays": 3}}', NULL, NULL,
+     '2026-01-20T09:00:00Z'),
+    (gen_random_uuid(), 'invoice.late_fee.applied', NULL, NULL, 'invoice', '${INVOICE_ID}',
+     '{"feeCents": 10763, "daysLate": 17,
+       "policy": {"kind": "percentage", "percentage": 10.25, "graceDays": 3}}', NULL, NULL,
+     '2026-01-21T09:00:00Z')
+`
+
+// Every probe row in the form the sealer reads it: the columns and casts of `AUDIT_ROW_COLUMNS` in
+// `features/auditChain/auditRowColumns.ts`, which that feature keeps behind its doors, named as
+// `toAuditRowInput` names them. A row whose `metadata` the encoding refuses would never be sealed.
+const SEALER_ROWS = `
+  SELECT a.seq::text AS "seq", a.tx_id::text AS "txId",
+    (extract(epoch FROM a.created_at) * 1000000)::bigint::text AS "createdAtMicros",
+    a.event, a.actor_type::text AS "actorType", a.actor_id AS "actorId",
+    a.on_behalf_of_type::text AS "onBehalfOfType", a.on_behalf_of_id AS "onBehalfOfId",
+    a.session_id AS "sessionId", a.auth_method AS "authMethod", a.actor_roles AS "actorRoles",
+    a.entity_id::text AS "entityId", a.correlation_id AS "correlationId",
+    a.target_entity_type AS "targetEntityType", a.target_entity_id AS "targetEntityId",
+    a.metadata::text AS "metadataJson", a.ip_address AS "ipAddress", a.user_agent AS "userAgent"
+  FROM audit_logs a
+  ORDER BY a.seq
 `
 
 // A row written between the expand and the contract, already carrying its principal. Every other
@@ -431,6 +475,7 @@ async function replayOverLegacyRows(): Promise<ProbeResult> {
       FROM audit_logs
       ORDER BY audit_logs.seq
     `)
+    const sealerRows = await transaction.unsafe<AuditRowInput[]>(SEALER_ROWS)
     const [next] = await transaction.unsafe<{ seq: string }[]>(`
       INSERT INTO audit_logs (event, actor_type) VALUES ('probe.next', 'anonymous')
       RETURNING seq::text AS seq
@@ -445,119 +490,14 @@ async function replayOverLegacyRows(): Promise<ProbeResult> {
       rows: [...rows],
       nextSeq: next?.seq ?? "",
       catalog: await readCatalog(transaction, PROBE_SCHEMA),
-      refusals
+      refusals,
+      unencodable: findUnencodableRows(sealerRows)
     }
   })
 }
 
 function actorFields(row: ProbeRow) {
   return [row.actor_type, row.actor_id, row.auth_method, row.actor_roles]
-}
-
-async function readCatalog(sql: postgres.Sql | postgres.TransactionSql, schema: string) {
-  const table = `"${schema}"."audit_logs"`
-  const columns = await sql<{ name: string; not_null: boolean }[]>`
-    SELECT attname AS name, attnotnull AS not_null
-    FROM pg_attribute
-    WHERE attrelid = ${table}::regclass AND attnum > 0 AND NOT attisdropped
-  `
-  const constraints = await sql<{ name: string; type: string; columns: string[] }[]>`
-    SELECT conname AS name, contype::text AS type,
-      ARRAY(
-        SELECT attname::text FROM pg_attribute
-        WHERE attrelid = conrelid AND attnum = ANY (conkey) ORDER BY attnum
-      ) AS columns
-    FROM pg_constraint
-    WHERE conrelid = ${table}::regclass
-  `
-  const indexes = await sql<{ name: string }[]>`
-    SELECT indexrelid::regclass::text AS name
-    FROM pg_index
-    WHERE indrelid = ${table}::regclass AND NOT indisprimary
-  `
-  const [sequence] = await sql<{ name: string | null }[]>`
-    SELECT pg_get_serial_sequence(${table}, 'seq') AS name
-  `
-  const triggers = await sql<{ name: string }[]>`
-    SELECT tgname AS name FROM pg_trigger WHERE tgrelid = ${table}::regclass AND NOT tgisinternal
-  `
-  const named = (type: string) =>
-    constraints.filter((constraint) => constraint.type === type).map((row) => row.name)
-
-  return {
-    columns: columns.map((column) => column.name).sort(),
-    notNullColumns: columns
-      .filter((column) => column.not_null)
-      .map((column) => column.name)
-      .sort(),
-    primaryKey: constraints
-      .filter((constraint) => constraint.type === "p")
-      .flatMap((constraint) => [constraint.name, ...constraint.columns]),
-    indexes: indexes.map((index) => index.name.replace(`${schema}.`, "")).sort(),
-    checks: named("c").sort(),
-    foreignKeys: named("f").sort(),
-    sequence: sequence?.name?.replace(`${schema}.`, "") ?? null,
-    triggers: triggers.map((trigger) => trigger.name).sort()
-  } satisfies Catalog
-}
-
-type SnapshotColumn = {
-  name: string
-  primaryKey: boolean
-  notNull: boolean
-  identity?: { name: string }
-}
-
-type SnapshotTable = {
-  columns: Record<string, SnapshotColumn>
-  indexes: Record<string, unknown>
-  foreignKeys: Record<string, unknown>
-  compositePrimaryKeys: Record<string, unknown>
-  checkConstraints: Record<string, unknown>
-}
-
-// The latest snapshot is what the next generated migration diffs from, so the table must carry its
-// names. The triggers are not in it: Drizzle cannot declare them, and the migrations that create
-// them are hand-written.
-async function readSnapshotCatalog(): Promise<Catalog> {
-  const latest = readdirSync(new URL("meta/", MIGRATIONS))
-    .filter((name) => name.endsWith("_snapshot.json"))
-    .sort()
-    .at(-1)
-
-  if (!latest) throw new Error("No migration snapshot found")
-
-  const snapshot = JSON.parse(await readFile(new URL(`meta/${latest}`, MIGRATIONS), "utf8")) as {
-    tables: Record<string, SnapshotTable>
-  }
-  const table = snapshot.tables["public.audit_logs"]
-
-  if (!table) throw new Error(`${latest} has no audit_logs table`)
-
-  const columns = Object.values(table.columns)
-  const primary = columns.filter((column) => column.primaryKey).map((column) => column.name)
-
-  expect(Object.keys(table.compositePrimaryKeys)).toEqual([])
-
-  return {
-    columns: columns.map((column) => column.name).sort(),
-    notNullColumns: columns
-      .filter((column) => column.notNull || column.primaryKey)
-      .map((column) => column.name)
-      .sort(),
-    primaryKey: ["audit_logs_pkey", ...primary],
-    indexes: Object.keys(table.indexes).sort(),
-    checks: Object.keys(table.checkConstraints).sort(),
-    foreignKeys: Object.keys(table.foreignKeys).sort(),
-    sequence: columns.flatMap((column) => column.identity?.name ?? [])[0] ?? null,
-    triggers: [
-      "audit_logs_hold_transaction_id",
-      "audit_logs_no_delete",
-      "audit_logs_no_truncate",
-      "audit_logs_no_update",
-      "audit_logs_stamp_insert"
-    ].sort()
-  }
 }
 
 // The probe runs inside one transaction that is always rolled back, so the scratch schema and

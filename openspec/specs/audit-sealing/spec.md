@@ -295,5 +295,5 @@ leak would grant both decryption and forgery; the key in `.env`.
 
 - GAP-128: on pg-boss the sweep's finished jobs are kept for an age only, not removed on completion
   and failure as BullMQ's template does (owner: see `openspec/backlog.md`)
-- A checkpoint writer whose connection drops between its commit and its synced line loses the anchor
-  lock with the session, so the next checkpoint's line can land first (`checkpointWrites.ts`)
+- GAP-136: a checkpoint writer whose connection drops between its commit and its synced line loses
+  its session's anchor lock, so the next checkpoint's line can land first (`checkpointWrites.ts`)

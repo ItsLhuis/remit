@@ -262,7 +262,7 @@ Verifying needs no secret, so a run without the key, such as one checking a copy
 worker, still verifies and exits by what it found, and warns that it took no checkpoint. Rejected:
 exit `2`, which would make a correct chain fail wherever the key is deliberately absent.
 
-### D5: A fork names the range it supersedes
+### D4: A fork names the range it supersedes
 
 A `fork` line names the archive's checkpoint, the newest checkpoint the log held, the new epoch and
 its first seal, and the pre-restore snapshot (`signFork`, `explainsCheckpoint` in
@@ -271,26 +271,26 @@ the restore kept and the database later lost is still tampering. Rejected: expla
 checkpoint, which hid later truncation; listing each superseded one, which grows with the archive's
 age.
 
-### D4: Trust starts from the anchor log, not from the line being checked
+### D5: Trust starts from the anchor log, not from the line being checked
 
 The anchor log is outside the database, so its first key is the root of trust: a checkpoint or
 `fork` line counts only under a key the log already trusts, and that key must also be in
 `audit_signing_keys`, and a new key is trusted once such a checkpoint endorses it. A `key_reset`
 line is the one exception: it is trusted on its own signature, as a key reset after a lost key has
-no older key to endorse it, which leaves the gap Known limits states. Rejected: trusting the key any
-checkpoint or `fork` line carries, which would let anyone who can write a line sign it.
+no older key to endorse it, which leaves GAP-137. Rejected: trusting the key any checkpoint or
+`fork` line carries, which would let anyone who can write a line sign it.
 
 ## Known limits
 
-- A `key_reset` line is trusted on its own signature, as `rotate-key --lost` needs, and a `fork`
-  line under any trusted key explains every anchored checkpoint before it, whatever that checkpoint
-  names (`services/verifyAnchors.ts`). Someone who can write the database around its guards and
-  append to the anchor log, without the signing key, can therefore do what `--lost` does: sign a
-  `key_reset` with a key of their own, add that key to `audit_signing_keys`, rewrite entries, seals
-  and checkpoints under it and append a `fork` line naming the range they rewrote, and the run exits
-  `0` with warnings only. Only an `--anchor` copy kept off the host, which lacks the appended lines,
-  reports it
-- A fork explains checkpoints only in its own source: an `--anchor` archive taken after the restored
-  one and before the restore is reported as a rollback (`services/verifyAnchors.ts`)
-- Stalled-sealer warnings use a fixed five-minute threshold (`STALLED_AFTER_MICROS` in
+- GAP-137: a `key_reset` line is trusted on its own signature, as `rotate-key --lost` needs, and a
+  `fork` line under any trusted key explains every anchored checkpoint before it, whatever that
+  checkpoint names (`services/verifyAnchors.ts`). Someone who can write the database around its
+  guards and append to the anchor log, without the signing key, can therefore do what `--lost` does:
+  sign a `key_reset` with a key of their own, add that key to `audit_signing_keys`, rewrite entries,
+  seals and checkpoints under it and append a `fork` line naming the range they rewrote, and the run
+  exits `0` with warnings only. Only an `--anchor` copy kept off the host, which lacks the appended
+  lines, reports it
+- GAP-138: a fork explains checkpoints only in its own source: an `--anchor` archive taken after the
+  restored one and before the restore is reported as a rollback (`services/verifyAnchors.ts`)
+- GAP-139: stalled-sealer warnings use a fixed five-minute threshold (`STALLED_AFTER_MICROS` in
   `services/verify.ts`)

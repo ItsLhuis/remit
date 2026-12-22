@@ -130,14 +130,17 @@ it recorded, the host command or the scheduled backup that wrote it, `anonymous`
 with no actor, the document of a public link's entry, or else the `system` actor `legacy` with the
 auth method `none`. An entry SHALL count as a host command's or the scheduled backup's only when its
 user agent and event are a pair that command or the backup wrote and it records no address. The copy
-SHALL remove the metadata keys that named a person or carried typed text, and SHALL be recorded as
-one `audit.log.reshaped` entry with the number of rows copied and the keys removed.
+SHALL remove the metadata keys that named a person or carried typed text, SHALL store a late fee's
+percentage held as a JSON number as the decimal text the current writer stores, so that every copied
+entry can be sealed, and SHALL be recorded as one `audit.log.reshaped` entry with the number of rows
+copied and the keys removed.
 
 #### Scenario: An instance upgrades with a history of entries
 
 - WHEN the migration runs over entries written by the earlier writers
-- THEN each keeps its time, takes a `seq` in history order and its mapped actor, and carries no
-  email, name, file name, termination reason, expense search term or expense category
+- THEN each keeps its time, takes a `seq` in history order and its mapped actor, carries no email,
+  name, file name, termination reason, expense search term or expense category, and encodes for
+  sealing
 
 #### Scenario: A request claimed a host command's user agent
 
@@ -279,17 +282,18 @@ to trust.
 
 ## Known limits
 
-- In development, `pnpm dev` loads the root `.env` into the web process, so that process may receive
-  the signing key file's path, though never the key; the guarantee that the web server never holds
-  the key is the Compose topology's (`docker-compose.yml`, `tests/docs/packaging.test.ts`)
+- GAP-133: in development, `pnpm dev` loads the root `.env` into the web process, so that process
+  may receive the signing key file's path, though never the key; the guarantee that the web server
+  never holds the key is the Compose topology's (`docker-compose.yml`,
+  `tests/docs/packaging.test.ts`)
 - GAP-130: on a panel-managed host the operator creates the signing key and the anchor directory,
   and gives them and the data directory to the image's user, by hand, as no host script runs there
   (`docs/deploy/coolify-and-dokploy.md`)
-- An entry written best-effort, by a write that has no transaction to join, is lost when its insert
-  fails; the log line and `remit_audit_write_failures_total` are what show it
+- GAP-134: an entry written best-effort, by a write that has no transaction to join, is lost when
+  its insert fails; the log line and `remit_audit_write_failures_total` are what show it
   (`apps/web/lib/audit/writeAuditEntry.ts`)
-- The chain proves that what was sealed is unchanged, not that its writers were honest: someone who
-  holds the signing key and can write the database around its guards can rewrite every entry after
-  the last checkpoint that left the host and sign checkpoints over it. Only an anchor kept off the
-  host, today a backup archive passed to `remit:audit verify --anchor`, shows it
+- GAP-135: the chain proves that what was sealed is unchanged, not that its writers were honest:
+  someone who holds the signing key and can write the database around its guards can rewrite every
+  entry after the last checkpoint that left the host and sign checkpoints over it. Only an anchor
+  kept off the host, today a backup archive passed to `remit:audit verify --anchor`, shows it
   (`openspec/specs/audit-verification/spec.md`)
