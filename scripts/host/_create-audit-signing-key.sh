@@ -120,6 +120,8 @@ trap cleanup EXIT
 # spaces per level, as `project_name` in install.sh also relies on, and each wanted value is a
 # string on its own line. Only the `\\`, `\"` and `\/` escapes are decoded; a path that needs any
 # other prints nothing, so the caller refuses it rather than use a wrong path.
+# A closing `]` stands first in its bracket expression, the one spelling every POSIX awk reads as
+# literal: BusyBox awk, Alpine's, takes `\]` there as a backslash and a bracket that ends it.
 compose_paths() {
   awk '
     function decode(text,    out, i, character) {
@@ -148,10 +150,10 @@ compose_paths() {
       return decode(line)
     }
 
-    /^  [}\]]/ { section = "" }
+    /^  []}]/ { section = "" }
     /^  "secrets": \{$/ { section = "secrets" }
     /^  "services": \{$/ { section = "services" }
-    /^    [}\]]/ { in_key = 0; in_app = 0; in_worker = 0 }
+    /^    []}]/ { in_key = 0; in_app = 0; in_worker = 0 }
     section == "secrets" && /^    "remit_audit_signing_key": \{$/ { in_key = 1 }
     section == "services" && /^    "app": \{$/ { in_app = 1 }
     section == "services" && /^    "worker": \{$/ { in_worker = 1 }

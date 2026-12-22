@@ -46,8 +46,9 @@ const checkouts: string[] = []
 // A `docker` that records every invocation, hands `compose config` to the real CLI and answers the
 // rest as a host that runs them would. `STUB_FAIL_PREFIX` names invocations that exit non-zero.
 // `compose run` runs the root container's script with the anchor log's container path pointed at
-// the host audit directory and `chown` and `chmod` as no-ops, so the helper sees the exit status
-// that script returns in a real container.
+// the host audit directory, read from the environment so that no path is parsed as script text, and
+// `chown` and `chmod` as no-ops, so the helper sees the exit status that script returns in a real
+// container.
 function makeCheckout(): Checkout {
   const directory = mkdtempSync(join(tmpdir(), "remit-audit-key-"))
   const binDirectory = join(directory, "stub-bin")
@@ -70,8 +71,8 @@ function makeCheckout(): Checkout {
       "  done",
       "  target=/run/remit-audit/anchors.jsonl",
       "  script=${@: -1}",
-      '  script=${script//"$target"/"$audit/anchors.jsonl"}',
-      '  exec bash -c "chown() { :; }; chmod() { :; }; $script"',
+      `  script=\${script//"$target"/'"$STUB_AUDIT_DIRECTORY/anchors.jsonl"'}`,
+      '  STUB_AUDIT_DIRECTORY=$audit exec bash -c "chown() { :; }; chmod() { :; }; $script"',
       "fi",
       "exit 0",
       ""
@@ -82,6 +83,19 @@ function makeCheckout(): Checkout {
   checkouts.push(directory)
 
   return { directory, binDirectory, commandLog }
+}
+
+// mawk and gawk read `\]` inside a bracket expression as an escaped bracket; POSIX and BusyBox awk,
+// the one Alpine hosts run, read a backslash, so the helper's Compose parsing is also run under
+// BusyBox wherever it is installed.
+const busybox = spawnSync("bash", ["-c", "command -v busybox"], { encoding: "utf8" }).stdout.trim()
+
+function useBusyboxAwk(checkout: Checkout): void {
+  writeFileSync(
+    join(checkout.binDirectory, "awk"),
+    ["#!/usr/bin/env bash", `exec "${busybox}" awk "$@"`, ""].join("\n"),
+    { mode: 0o755 }
+  )
 }
 
 function toPosixPath(path: string): string {
@@ -290,6 +304,24 @@ describe("_create-audit-signing-key.sh", () => {
     }
   )
 
+  test("refuses a link at the anchor log while it hands over an existing key, keeping its content", () => {
+    const checkout = makeCheckout()
+    const audit = join(checkout.directory, "audit")
+    const elsewhere = join(checkout.directory, "elsewhere")
+
+    mkdirSync(join(checkout.directory, "secrets"))
+    writeFileSync(defaultKeyPath(checkout), "the existing key\n")
+    mkdirSync(audit)
+    mkdirSync(elsewhere)
+    symlinkSync(elsewhere, join(audit, "anchors.jsonl"), "junction")
+
+    const result = runScript(checkout)
+
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain("anchors.jsonl is a symbolic link")
+    expect(readFileSync(defaultKeyPath(checkout), "utf8")).toBe("the existing key\n")
+  })
+
   // An earlier run leaves the audit directory mode 700 and owned by the image's user, which the
   // account running the next upgrade cannot enter; mode 000 stands in for that owner. Root enters
   // any directory, and Windows does not apply the mode.
@@ -390,6 +422,41 @@ describe("_create-audit-signing-key.sh", () => {
   test("refuses a configuration that gives app no host data directory", () => {
     const checkout = makeCheckout()
 
+    writeFileSync(
+      join(checkout.directory, "docker-compose.override.yml"),
+      "services:\n  app:\n    volumes: !reset []\n"
+    )
+
+    const result = runScript(checkout)
+
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain("set REMIT_DATA_DIR to a host path")
+    expect(readOwnerCommands(checkout)).toEqual([])
+  })
+
+  test("reads the paths Compose mounts under BusyBox awk", (context) => {
+    context.skip(busybox === "", "busybox is not installed on this host")
+
+    const checkout = makeCheckout()
+
+    useBusyboxAwk(checkout)
+
+    const result = runScript(checkout)
+    const [ownerCommand] = readOwnerCommands(checkout)
+
+    expect(result.status, result.stderr).toBe(0)
+    expect(existsSync(defaultKeyPath(checkout))).toBe(true)
+    expect(ownerCommand).toMatch(/[\/\\]audit:\/run\/remit-audit --volume /)
+  })
+
+  // A closing brace the parser misses carries `app` on into the services after it, and the worker's
+  // data mount would then pass for the app's.
+  test("refuses a configuration that gives app no host data directory under BusyBox awk", (context) => {
+    context.skip(busybox === "", "busybox is not installed on this host")
+
+    const checkout = makeCheckout()
+
+    useBusyboxAwk(checkout)
     writeFileSync(
       join(checkout.directory, "docker-compose.override.yml"),
       "services:\n  app:\n    volumes: !reset []\n"
