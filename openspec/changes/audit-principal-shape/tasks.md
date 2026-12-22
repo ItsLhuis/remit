@@ -347,3 +347,22 @@ passes `pnpm lint` and `pnpm typecheck`. Each task that changes behaviour adds i
     commit.
   - Done when: the rule's naming matches the test files it governs.
   - Verify: `pnpm exec vitest run tests/docs`
+
+- [ ] 22. Close the goal-backward review findings
+  - Do:
+    - Add `apps/web/features/auditChain/__tests__/watermarkPreconditions.integration.test.ts` to the
+      single-writer allowlist with its reason, so `pnpm test` is green.
+    - In `0015_reshape_audit_logs.sql`, rewrite a numeric `{policy,percentage}` of legacy
+      `invoice.late_fee.applied` rows to decimal text, so every copied row encodes under v1; add a
+      contract migration case asserting that every copied row encodes under v1.
+    - Give every Known limit in the audit specs a `GAP-<n>` in `backlog.md` with one owner: those
+      the approved proposal states as limits are `accepted` (development key path, section 12; a
+      chain that cannot prove honest writers, section 10; a self-signed `key_reset`, A38); the
+      best-effort entry lost on a failed insert is owned by `command-layer-outbox` (Q2); the rest
+      are owned by `owner`.
+    - Record in `audit-actors` the decision that a per-token rate-limit trip names the `api_token`
+      actor, with the rejected alternative.
+    - Number the `audit-verification` Decisions in order.
+  - Done when: `pnpm test` is green, the contract migration test fails if a copied row does not
+    encode under v1, and every Known limit cites a registered gap.
+  - Verify: `pnpm test`, `IT lib/audit features/auditChain`, `pnpm exec vitest run tests/docs`
