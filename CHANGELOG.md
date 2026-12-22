@@ -45,6 +45,9 @@ section, and refuse to run while it has no entries.
   The rebuild copies every existing audit entry in one transaction, holding new audit entries until
   it commits, drops from their details the keys that named a person or carried typed text, and
   records one `audit.log.reshaped` entry with the number of entries copied and the keys removed.
+- Migration `0015_reshape_audit_logs.sql` also turns the fractional late-fee percentages that
+  existing `invoice.late_fee.applied` audit entries stored as numbers, such as `1.5`, into their
+  text form, `"1.5"`, the form new entries store.
 - **The worker refuses to start without the audit signing key.** It signs the audit log's
   checkpoints with a key Compose mounts into it alone, from `REMIT_AUDIT_SIGNING_KEY_PATH` (default
   `./secrets/audit-signing.key`). `scripts/host/upgrade.sh` creates the key when it is missing,
