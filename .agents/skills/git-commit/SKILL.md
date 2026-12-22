@@ -78,8 +78,12 @@ Change: <change-name>, task <n>
 
 - Scope is the capability or area (`invoicing`, `rules`, `openspec`).
 - The `Change:` line is required for commits that complete a task of an `openspec` change;
-  `next-step` finds tasks by it. Commitlint reads it as a footer and warns `footer-leading-blank`
-  without a blank line above it, so it ends the message as its own paragraph.
+  `next-step` finds tasks by it. It ends the message as its own paragraph: commitlint reads it as a
+  footer and refuses the commit (`footer-leading-blank`) without a blank line above it.
+- A wrapped body line must not start with `word: ` (`row: `, `storage: `): commitlint takes it for a
+  footer and refuses it the same way. Re-wrap the sentence; do not put a blank line inside it.
+- A blank line separates the subject from the body; commitlint refuses the commit without it
+  (`body-leading-blank`).
 - English only. No co-author lines, AI credits, `Co-Authored-By` or any trailer other than
   `Change:`, and no mention that the commit was generated.
 
