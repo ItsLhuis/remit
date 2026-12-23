@@ -4263,7 +4263,8 @@ export const english: Language = {
         lastTestNever: "This destination has not been verified yet",
         lastFailure: "Last backup failed {date}",
         lastFailureUnknown: "No reason was recorded",
-        runManually: "Take a backup by running pnpm remit:backup inside the app container.",
+        runManually:
+          "Take a backup by running pnpm remit:backup inside the worker container, in /app/apps/web.",
         systemLink: "See backup health on the system page",
         testConnection: "Test destination",
         testSucceeded: "Destination accepted a test write",

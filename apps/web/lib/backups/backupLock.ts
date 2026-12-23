@@ -17,11 +17,11 @@ export const BACKUP_LOCK_ID = "7261890413556104219"
 
 // Session-scoped rather than transaction-scoped, and that is the whole reason a Postgres advisory
 // lock is the guard here rather than a BullMQ job id. A job id collapses duplicate *enqueues* and
-// is released the instant the job completes, and it is invisible to `pnpm remit:backup` running in
-// the app container — the realistic overlap is an operator backing up by hand while the sweep
-// fires, and both would `pg_dump` the same database and race the same retention pass. A session
-// lock covers both processes, and a worker that dies holding it ends its session, so Postgres
-// releases the lock without anything having to notice the crash.
+// is released the instant the job completes, and it is invisible to `pnpm remit:backup`, a process
+// of its own in the worker container — the realistic overlap is an operator backing up by hand
+// while the sweep fires, and both would `pg_dump` the same database and race the same retention
+// pass. A session lock covers both processes, and a worker that dies holding it ends its session,
+// so Postgres releases the lock without anything having to notice the crash.
 //
 // Every path that writes an archive or swaps restored data takes it: the scheduled sweep
 // (`features/backups/jobs.ts`), `pnpm remit:backup` (`scripts/core/backup/runBackup.ts`'s

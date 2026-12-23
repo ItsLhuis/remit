@@ -61,7 +61,7 @@ export async function dumpDatabaseToTempFile(
 
     if (exitCode !== 0) {
       throw new DatabaseDumpError(
-        `pg_dump failed. Run pnpm services:up first and confirm the app container can reach PostgreSQL. ${stderr}`
+        `pg_dump failed. Run pnpm services:up first and confirm this container can reach PostgreSQL. ${stderr}`
       )
     }
 

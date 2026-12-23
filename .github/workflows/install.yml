@@ -6,6 +6,7 @@ on:
       - main
     paths:
       - Dockerfile
+      - .dockerignore
       - docker-compose.yml
       - docker-entrypoint.sh
       - scripts/host/**

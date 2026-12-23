@@ -12,7 +12,7 @@ command contract is specified in [`apps/web/scripts/README.md`](../../apps/web/s
 
 `remit:restore` is an in-container operational command. It may restore either:
 
-- A local archive path visible to the app container.
+- A local archive path visible to the worker container, where the command runs.
 - A remote archive URI in the form `remit://<destination>/<key>` for configured S3-compatible
   destinations.
 
@@ -140,9 +140,10 @@ database is then in place but not sealed into an epoch of its own, and its rows 
 ids of the cluster that wrote them, so the sealer may stall on them: before sealing can move on, the
 instance must be restored again, either from the pre-restore snapshot or from the same archive with
 `--accept-unverified-audit`, which finishes such a restore and is audited. It then seals the
-restored log into a new epoch and appends a signed `fork` line to `<REMIT_AUDIT_DIR>/anchors.jsonl`,
-which `remit:audit verify` reports as the warning `anchor_forked`. The anchor log is never in an
-archive and is only appended to (`openspec/specs/audit-chain-operations/spec.md`).
+restored log into a new epoch. When `<REMIT_AUDIT_DIR>/anchors.jsonl` already holds a checkpoint, it
+also appends a signed `fork` line there, which `remit:audit verify` reports as the warning
+`anchor_forked`. The anchor log is never in an archive and is only appended to
+(`openspec/specs/audit-chain-operations/spec.md`).
 
 ## Database and file effects
 

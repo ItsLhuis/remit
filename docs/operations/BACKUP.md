@@ -181,7 +181,7 @@ last is the only one that proves recovery.
 
 ### Check that an archive is intact
 
-Run a dry-run restore against the archive in the instance's own app container. It decrypts the
+Run a dry-run restore against the archive in the instance's own worker container. It decrypts the
 archive with the live key, checks the header and every checksum, and prints what the archive holds.
 It writes no snapshot, no audit entry, no database change and no file to the stores
 (`apps/web/scripts/core/restore/runRestore.ts`, `apps/web/scripts/core/restore/dryRunSummary.ts`).
