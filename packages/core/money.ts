@@ -2,8 +2,8 @@ import { type Decimal, multiplyDecimals, parseDecimal, roundQuotient } from "./d
 
 const AMOUNT_PATTERN = /^\d+(\.\d{1,2})?$/
 
-// The most decimals each value may have. A longer one is refused, because rounding it here would price
-// a value nobody wrote.
+// The most decimals each value may have. A longer one is refused, because rounding it here would
+// price a value nobody wrote.
 const QUANTITY_DECIMALS = 6
 const UNIT_PRICE_DECIMALS = 10
 const PERCENTAGE_DECIMALS = 6
@@ -86,14 +86,16 @@ export function prorateAmount(amount: number, numerator: number, denominator: nu
 // going to the earlier line. Every fraction has the same denominator, so comparing the integer
 // remainders is exact where comparing floats picks the wrong line.
 //
-// The shares add up to the amount unless every weight is zero. No line can take the amount then, so
-// every share is zero.
+// The shares always add up to the amount. An amount above zero is refused when every weight is
+// zero, because shares of zero would drop it without a trace. A free document has such weights too,
+// but its amount is zero.
 export function allocateAmount(amount: number, weights: readonly number[]): number[] {
   const exactAmount = toAllocatable(amount)
   const exactWeights = weights.map(toAllocatable)
   const totalWeight = exactWeights.reduce((total, weight) => total + weight, 0n)
 
-  if (totalWeight === 0n) return weights.map(() => 0)
+  if (exactAmount === 0n) return weights.map(() => 0)
+  if (totalWeight === 0n) throw new Error(`No weight to allocate the amount over: "${amount}"`)
 
   const shares = exactWeights.map((weight) => (weight * exactAmount) / totalWeight)
   const leftover = exactAmount - shares.reduce((total, share) => total + share, 0n)

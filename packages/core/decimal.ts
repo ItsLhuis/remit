@@ -46,8 +46,8 @@ export function roundQuotient(
   return numerator < 0n === denominator < 0n ? quotient + 1n : quotient - 1n
 }
 
-// PostgreSQL pads a `numeric` to its column's scale: a 2 in a `numeric(20,6)` column is read back as
-// "2.000000".
+// PostgreSQL pads a `numeric` to its column's scale: a 2 in a `numeric(20,6)` column is read back
+// as "2.000000".
 export function normalizeDecimal(value: string): string | null {
   const decimal = parseDecimal(value)
 

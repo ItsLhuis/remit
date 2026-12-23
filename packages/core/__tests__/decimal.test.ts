@@ -101,7 +101,9 @@ describe("roundQuotient", () => {
     { numerator: 7n, denominator: 3n, expected: 2n },
     { numerator: 8n, denominator: 3n, expected: 3n },
     { numerator: -7n, denominator: 3n, expected: -2n },
-    { numerator: -8n, denominator: 3n, expected: -3n }
+    { numerator: -8n, denominator: 3n, expected: -3n },
+    { numerator: 7n, denominator: -3n, expected: -2n },
+    { numerator: 1n, denominator: -3n, expected: 0n }
   ])("rounds $numerator / $denominator to the nearest integer in both modes", (row) => {
     expect(roundQuotient(row.numerator, row.denominator)).toBe(row.expected)
     expect(roundQuotient(row.numerator, row.denominator, "halfEven")).toBe(row.expected)

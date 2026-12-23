@@ -191,7 +191,8 @@ describe("prorateAmount", () => {
     expect(() => prorateAmount(9500, 1, 0)).toThrow(RangeError)
   })
 
-  test("throws when the result is beyond the safe integer range", () => {
+  test("throws when the amount or the result is beyond the safe integer range", () => {
+    expect(() => prorateAmount(2 ** 53, 0, 1)).toThrow("safe integer")
     expect(() => prorateAmount(9007199254740991, 2, 1)).toThrow("safe integer")
   })
 })
@@ -232,11 +233,15 @@ describe("allocateAmount", () => {
     expect(total).toBe(BigInt(amount))
   })
 
-  test("returns zero for every line when there is no amount or no weight", () => {
+  test("returns zero for every line when the amount is zero", () => {
     expect(allocateAmount(0, [1, 2])).toEqual([0, 0])
     expect(allocateAmount(0, [0, 0])).toEqual([0, 0])
-    expect(allocateAmount(100, [0, 0])).toEqual([0, 0])
     expect(allocateAmount(0, [])).toEqual([])
+  })
+
+  test("throws when there is an amount and no weight to take it", () => {
+    expect(() => allocateAmount(100, [0, 0])).toThrow("No weight")
+    expect(() => allocateAmount(100, [])).toThrow("No weight")
   })
 
   test("throws when the amount or a weight is negative", () => {
