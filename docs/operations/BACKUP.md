@@ -214,6 +214,7 @@ Do not run a restore against your live instance to test it.
    REMIT_AUDIT_DIR=/srv/remit-scratch/audit
    REMIT_AUDIT_SIGNING_KEY_PATH=/srv/remit-scratch/secrets/audit-signing.key
    COMPOSE_PROFILES=
+   REDIS_URL=redis://redis:6379
    S3_ENDPOINT=http://storage:9000
    S3_FORCE_PATH_STYLE=true
    REMIT_METRICS_TOKEN=
@@ -224,15 +225,16 @@ Do not run a restore against your live instance to test it.
    whose key fingerprint differs. The S3 endpoint must be the scratch project's own bundled store,
    even when production uses an external bucket: a restore deletes every stored file in the public
    and documents buckets that the archive does not hold, in whatever store the environment names
-   ([`RESTORE.md`](RESTORE.md)).
+   ([`RESTORE.md`](RESTORE.md)). Redis must be the scratch project's own too, or production's worker
+   would run the scratch app's jobs.
 
    `REMIT_AUDIT_DIR` and `REMIT_AUDIT_SIGNING_KEY_PATH` must not be production's. A restore appends
    a `fork` line to an anchor log that already holds a checkpoint, and production's log must never
    record a restore that happened somewhere else.
 
 2. Create the scratch directories and a signing key of their own, then start only the database,
-   Redis, the object store and the app. Never start the worker service, so the scratch copy of your
-   data never sends reminders, emails or webhooks:
+   Redis, the object store and the app. Never start the worker service, so no job runs on the
+   scratch copy of your data and it sends no reminders, invoices or webhooks:
 
    ```bash
    sudo mkdir -p /srv/remit-scratch/data
@@ -251,11 +253,15 @@ Do not run a restore against your live instance to test it.
 3. Find the archive. For a local destination it is in `./data/backups`; for a remote one, download
    the object with your provider's tools first, because the scratch instance has no backup
    credentials of its own to fetch it with, and use the downloaded file's path in the next step.
-   That step mounts the one file read-only.
+   Check that the file exists, because Docker creates a directory in place of a missing one:
+
+   ```bash
+   ls -l ./data/backups/<archive>.remitbak
+   ```
 
 4. Restore it in a one-off worker container. It holds the scratch signing key, and it runs the
-   command in place of the job consumer. The scratch database holds only the empty schema, so
-   nothing of value is replaced:
+   command in place of the job consumer. The archive is mounted read-only. The scratch database
+   holds only the empty schema, so nothing of value is replaced:
 
    ```bash
    docker compose -p remit-scratch --env-file .env.scratch run --rm --no-deps -w /app/apps/web --entrypoint pnpm \
@@ -265,10 +271,11 @@ Do not run a restore against your live instance to test it.
 
    It first warns that the archive's audit checkpoint "is signed by a key this instance's anchor log
    has never seen". That is expected here: production's key signed the checkpoint, and the scratch
-   anchor log is new. The checkpoint's signature is still verified against the public key the
-   archive carries, and the restored audit log against the checkpoint, so an altered archive still
-   fails. The scratch anchor log stays empty, because it holds no earlier checkpoint for the restore
-   to replace.
+   anchor log is new. The restore still fails when the archive was changed without signing it again,
+   but it cannot tell whose key signed it. The dry run [above](#check-that-an-archive-is-intact)
+   can, because it runs against production's anchor log: there, the same warning means that
+   production never anchored that key. The scratch anchor log stays empty, because it holds no
+   earlier checkpoint for the restore to replace.
 
    The command then asks you to type the database name and the pre-restore snapshot path, prints
    "Restore complete." and exits 0. If it refuses, the message names the reason
@@ -286,6 +293,9 @@ Do not run a restore against your live instance to test it.
    instant. Then open `http://localhost:3100`, sign in with a production account, and open an
    invoice and a stored file such as a logo. Signing in proves the encrypted columns decrypt with
    the key, and a file that opens proves the object store was restored.
+
+   The scratch app holds production's mail settings, and it sends some email itself: password
+   resets, team invitations, signing codes and the settings test. Do not use those there.
 
 6. Remove the scratch instance and its copy of your data:
 
