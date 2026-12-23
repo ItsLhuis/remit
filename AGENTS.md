@@ -79,8 +79,10 @@ Standing decisions of the owner. Only the owner changes them.
    Agents never push, merge, amend, rebase, reset, check out, switch, restore, clean, stash, tag,
    create branches or worktrees, bypass hooks, or run `git add -A`/`git add .`. The owner reviews
    and pushes. Procedure: `.agents/skills/git-commit/SKILL.md`.
-2. Everything is pre-v1 until the owner declares v1. No migration paths or back-compat notes for
-   unreleased changes.
+2. Remit is unreleased until the owner declares the first release. Until then a change is made the
+   way it should be from the start, drastic or not: no data conversion, backwards compatibility,
+   upgrade step or upgrade note, and development databases are recreated and reseeded. From the
+   first release on, every change assumes people are using Remit.
 3. The database migration history will be squashed before schema freeze; the owner schedules it.
 4. Skills, agents and rules are general, never tied to one feature.
 5. The owner keeps UI/UX, Figma mockups and the design system: UI changes stop at the design gate.
