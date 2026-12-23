@@ -105,7 +105,7 @@ export function getRestoreHelpText(): string {
     "  Restore always takes a local pre-restore snapshot before destructive work, writes and verifies every archived file, applies the database with pg_restore --single-transaction, then deletes stored files the archive does not contain.",
     "",
     heading("Audit log"),
-    "  Restore checks the archive's audit checkpoint before it applies anything, holds the audit sealer's lock from before pg_restore to the end, checks the restored audit log against that checkpoint, seals it into a new epoch and appends a signed fork line to the anchor log. It needs the audit signing key REMIT_AUDIT_SIGNING_KEY_FILE names.",
+    "  Restore checks the archive's audit checkpoint before it applies anything, holds the audit sealer's lock from before pg_restore to the end, checks the restored audit log against that checkpoint, seals it into a new epoch and, when the anchor log holds a checkpoint, appends a signed fork line to it. It needs the audit signing key REMIT_AUDIT_SIGNING_KEY_FILE names.",
     "",
     heading("Remote archives"),
     "  Use remit://<destination>/<key> for remote archives, for example remit://s3/remit-backups/2026/05/archive.remitbak. Destination must be s3, r2, or b2.",

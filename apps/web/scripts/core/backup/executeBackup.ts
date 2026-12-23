@@ -324,7 +324,7 @@ export function redactBackupReason(error: unknown): string {
       }
 
       if (message.includes("ECONNREFUSED") || message.startsWith("Failed query:")) {
-        return "Database unavailable. Run pnpm services:up first and confirm this container can reach PostgreSQL."
+        return "Database unavailable. Run pnpm services:up first and confirm the container running the backup can reach PostgreSQL."
       }
 
       return null

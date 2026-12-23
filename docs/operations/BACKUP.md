@@ -271,11 +271,14 @@ Do not run a restore against your live instance to test it.
 
    It first warns that the archive's audit checkpoint "is signed by a key this instance's anchor log
    has never seen". That is expected here: production's key signed the checkpoint, and the scratch
-   anchor log is new. The restore still fails when the archive was changed without signing it again,
-   but it cannot tell whose key signed it. The dry run [above](#check-that-an-archive-is-intact)
-   can, because it runs against production's anchor log: there, the same warning means that
-   production never anchored that key. The scratch anchor log stays empty, because it holds no
-   earlier checkpoint for the restore to replace.
+   anchor log is new. This restore cannot tell whose key signed it. The dry run
+   [above](#check-that-an-archive-is-intact) can, because it runs against production's anchor log:
+   there, the same warning means that production never anchored that key. The scratch anchor log
+   stays empty, because it holds no earlier checkpoint for the restore to replace.
+
+   Neither run proves that an archive is unaltered. Changing one takes `REMIT_ENCRYPTION_KEY`, but
+   the checkpoint covers only the sealed audit log, so whoever holds that key can change other
+   tables or stored files and both runs still pass.
 
    The command then asks you to type the database name and the pre-restore snapshot path, prints
    "Restore complete." and exits 0. If it refuses, the message names the reason
@@ -295,7 +298,8 @@ Do not run a restore against your live instance to test it.
    the key, and a file that opens proves the object store was restored.
 
    The scratch app holds production's mail settings, and it sends some email itself: password
-   resets, team invitations, signing codes and the settings test. Do not use those there.
+   resets, email address changes, team invitations, signing codes and the settings test. Do not use
+   those there.
 
 6. Remove the scratch instance and its copy of your data:
 
