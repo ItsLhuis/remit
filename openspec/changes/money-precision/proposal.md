@@ -25,15 +25,16 @@ meaning of stored integers. `issuance-series` freezes documents, `ledger-books` 
 
 ## Decisions
 
-The owner settled these before this proposal was written.
+The owner settled these before this proposal was written. The answers given at Gate 1 are under
+"Gate 1 decisions".
 
 1. **FR2 is accepted** with the storage scales of R8 2.4 (section 1 below). Unit-of-measure factors
    and fixed per-unit taxes have no column today, so only their scale is recorded in the rules.
 2. **`packages/core` owns the ISO 4217 table and one rounding primitive.** The table holds code,
-   numeric code, exponent and validity dates, and keeps historical codes. The primitive takes an
-   explicit mode, half away from zero by default, and is built on BigInt with no decimal dependency.
-   `numeric` values cross the query boundary as strings. A result outside the safe integer range is
-   refused.
+   numeric code, name and exponent, and keeps historical codes with the month they were withdrawn.
+   The primitive takes an explicit mode, half away from zero by default, and is built on BigInt with
+   no decimal dependency. `numeric` values cross the query boundary as strings. A result outside the
+   safe integer range is refused.
 3. **Every parse, format and input helper takes the currency.** `Intl` receives its fraction digits
    from the table. `CurrencySelect` and every currency schema validate against the table.
 4. **`line_items.unit_price_cents` becomes `unit_price numeric(28,10)` in major units.** API v1
@@ -43,8 +44,8 @@ The owner settled these before this proposal was written.
    and names the rows when a value does not convert exactly. It never recomputes a stored total and
    never touches a sealed audit entry.
 6. **Stripe amounts go through one adapter in both directions**, with ISK and UGX sent as
-   two-decimal values. The three-decimal rule was to be confirmed in the current Stripe
-   documentation; it could not be (section 5, Q2). The defect is GAP-145, owned by this change.
+   two-decimal values. Card payment is offered only in currencies whose rule Stripe's documentation
+   states (section 5). The defect is GAP-145, owned by this change.
 7. **Out of scope** items are listed under Out.
 8. **The `*Cents` names stay.** `rename-minor-units` is a new Next entry just before
    `migration-squash`.
@@ -71,13 +72,21 @@ priced from it, so it moves with the columns.
 
 #### 2. `packages/core`
 
-- **The table**, generated from the SIX current and historical lists, with its source and
-  publication date in the file. A lookup of an unknown code is an error, never exponent 2.
+- **The table**, taken from the SIX current list (published 2026-09-17) and historical list
+  (published 2026-01-01), with both dates in the file. The historical list gives a withdrawal month
+  but no minor units. The table fills them in for the eight withdrawn codes `CurrencySelect` offers
+  today (ANG, BGN, EEK, HRK, LTL, LVL, SLL and VEF, all 2). Any other withdrawn code has no
+  exponent, like a metal. A lookup of an unknown code, or of one with no exponent, is an error,
+  never exponent 2.
 - **The primitive.** Multiply and divide exact decimals (BigInt minor units, `numeric` strings,
   integer ratios such as seconds over 3,600) and round once to a currency's exponent.
 - **Largest-remainder allocation**, exact. Today's `allocateShares` picks remainders from floats.
 - **Helpers** to parse, format and render an input value for an amount, a unit price and a plain
   decimal. No float sits between the input or the database and the rounded result.
+- **Input limits.** A form accepts what the column stores and refuses more: ten decimals for a unit
+  price, six for a quantity or a percentage, and the currency's exponent for an amount.
+- **Display** shows at least the currency's digits for a price, and drops trailing zeros from
+  quantities and percentages.
 - **The safe-integer check** where a `bigint` or an SQL `sum()` becomes a `number`. Queries call
   `Number(...)` for this today and lose precision silently.
 
@@ -87,11 +96,14 @@ shared.
 
 #### 3. Currency choice
 
-New writes accept a code the table says is valid today and that has an exponent. A row holding a
-withdrawn code still displays and exports with that code's exponent. `CurrencySelect` takes its list
-from the table instead of `country-data-list`, which changes what it offers:
+A new record accepts a code on the current ISO list that has an exponent and is not a fund code. An
+edit also accepts the code the row already holds, so a client billed in a withdrawn currency such as
+BGN can still be edited. A row holding a withdrawn code displays and exports with that code's
+exponent. `CurrencySelect` takes its list from the table instead of `country-data-list`, which
+changes what it offers:
 
-- It stops offering withdrawn codes it lists today, such as `EEK`, `LTL`, `LVL`, `VEF` and `SLL`.
+- It stops offering the eight withdrawn codes it lists today, except as the current value of a row
+  that holds one.
 - It starts offering valid ones it hides, such as `VND`, `XAF`, `XOF`, `XPF`, `OMR` and `VES`.
 - Metals, test codes and fund codes stay out.
 
@@ -114,17 +126,24 @@ from the table instead of `country-data-list`, which changes what it offers:
   | `tasks.hourly_rate_cents`, both `time_entries` rate columns | The project, the client, the instance default |
   | `settings` hourly rate, late-fee amount and late-fee cap    | The instance default                          |
 
-  Billing, tasks and time tracking skip the client step today; reports use it. The plan makes
-  readers follow the same order as the migration.
+  Billing, tasks and time tracking skip the client step today; reports use it. The migration writes
+  the resolved currency into every project that has none and makes `projects.currency` NOT NULL, so
+  from then on every reader takes it from the project.
 
 - **Soft-deleted rows convert too**, since they can be restored from the trash.
-- **A code missing from the table** aborts the migration like an inexact value does.
+- **A currency code with no exponent in the table** aborts the migration like an inexact value does,
+  whether or not its row holds an amount.
 - **All or nothing.** An abort changes nothing and lists table, id, currency and value of every row
   at fault, not only the first.
-- **Older archives.** `remit:restore` of an archive taken before this change runs the same
-  migration, after it has replaced the database. An abort there leaves the restored data in place at
-  the old schema, so the plan checks the archive's rows first or documents the way back to the
-  pre-restore snapshot.
+- **No override.** Nothing rounds a row for the operator. `docs/operations/UPGRADE.md` shows how to
+  list the rows and how to correct each by hand, including the rows the application refuses to edit,
+  and its correction for a document keeps the lines adding up to the document.
+- **The same check runs before anything is replaced.** `scripts/host/upgrade.sh` runs it from the
+  new image before it replaces any container, and `remit:restore` runs it over the archive's rows
+  before it replaces the database. A failure in either leaves the running version and its data as
+  they were.
+- **The worker stops first.** `upgrade.sh` stops the old worker before the new version migrates, so
+  no process on the old scale writes an amount after the conversion.
 
 The migration is hand-written because Drizzle cannot express the conversion. `migration-squash`
 drops it as a data correction.
@@ -132,35 +151,41 @@ drops it as a data correction.
 **Audit entries keep their old scale.** The invoice page reads the fixed late-fee amount back from
 the `invoice.late_fee.applied` entry (`apps/web/features/invoices/queries.ts`, `getInvoiceLateFee`),
 so after the migration it would misread older entries. The migration therefore appends one audit
-entry recording the rescale, and readers treat amounts in entries before it as hundredths.
-`audit_logs` itself is not rewritten.
+entry recording the rescale, and readers treat amounts in entries before it as hundredths. It writes
+the entry only when `audit_logs` already holds history. The one `audit.log.reshaped` entry that
+`0015_reshape_audit_logs.sql` writes on every database, a new one included, does not count. A test
+proves that the entry is sealed and verifies. `audit_logs` itself is not rewritten.
 
 #### 5. Stripe adapter
 
 One module converts between Remit's minor units and Stripe's `amount`, used by `stripeCheckout.ts`
-(`unit_amount`) and `stripeWebhook.ts` (`amount_received`). What the current documentation says:
+(`unit_amount`) and `stripeWebhook.ts` (`amount_received`). The rules come from the live
+[Supported currencies](https://docs.stripe.com/currencies) page, which the owner read in a browser
+on 2026-12-23:
 
-| Currencies                  | Stripe `amount`                                                       | Source                                                                                                                                                 |
-| --------------------------- | --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Two decimals (the default)  | Minor units                                                           | [Supported currencies](https://docs.stripe.com/currencies)                                                                                             |
-| JPY and "zero-decimal" ones | Major units: 500 JPY is `500`                                         | Same page. The rule is confirmed; the list of codes did not appear in any copy that could be read                                                      |
-| ISK, UGX                    | Two-decimal values ending in `00`: 5 ISK is `500`                     | Same page, "Special cases"                                                                                                                             |
-| BHD, JOD, KWD, OMR, TND     | **Not confirmed.** Stripe names them as supported three-decimal codes | [UAE support page](https://support.stripe.com/questions/which-payments-methods-and-products-are-available-in-the-uae); the currencies page has no rule |
+| Currencies                                                              | Stripe `amount`                                                                        |
+| ----------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| Two decimals in ISO, MGA aside                                          | Minor units, the page's default                                                        |
+| BIF, CLP, DJF, GNF, JPY, KMF, KRW, PYG, RWF, VND, VUV, XAF, XOF and XPF | Major units: 500 JPY is `500`                                                          |
+| MGA                                                                     | Major units, although ISO gives it two decimals, so only whole ariary can be charged   |
+| ISK, UGX                                                                | Two-decimal values ending in `00`: 5 UGX is `500`. UGX is on the zero-decimal list too |
+| BHD, JOD, KWD, OMR, TND, and every other currency                       | The page gives no rule: no card payment                                                |
 
-- The adapter lists each currency and its rule. A currency it does not list has no card payment, and
-  an amount that does not convert exactly is refused in both directions, never rounded.
+- An amount that does not convert exactly is refused in both directions, never rounded.
+- A currency or an amount that cannot be charged is not offered for card payment on the public page.
 - HUF and TWD are special only for payouts, which Remit does not make.
 - ISK and UGX are charged correctly today, because the old scale happens to match Stripe's.
-  Rescaling without the adapter would break them, so the two land in the same release.
+  Rescaling without the adapter would break them, so the adapter lands first.
 
 **Upgrade consequences**, for the CHANGELOG:
 
-- A card payment already taken in a zero-decimal currency (ISK and UGX aside) collected 100 times
-  the invoice. The migration converts the row like any other amount, so the invoice stays settled.
-  The notes give a query that lists these payments, to be refunded in Stripe, and the underpaid
-  three-decimal ones.
+- A card payment already taken in a currency Stripe treats as zero-decimal (UGX aside) collected 100
+  times the invoice. The migration converts the row like any other amount, so the invoice stays
+  settled. The notes give a query that lists these payments, to be refunded in Stripe, and the
+  underpaid three-decimal ones.
 - A Checkout Session opened before the upgrade and paid after it still carries the old amount. For
-  JPY the webhook refuses it as an overpayment and records `payment.stripe.rejected`.
+  JPY the webhook refuses it as an overpayment, and for a three-decimal currency as one with no
+  rule. Both record `payment.stripe.rejected`.
 
 #### 6. Every place that computes money outside `packages/core`
 
@@ -168,24 +193,25 @@ Paths are under `apps/web/`. The plan covers each one.
 
 **Multiplies, divides or rounds:**
 
-| Area                | Place                                                                                       | What it does                                                                                         |
-| ------------------- | ------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| Invoice totals      | `features/invoices/services/calculateInvoiceTotal.ts:96,125,141,155-159`                    | Line gross, tax, percentage discount, discount shares                                                |
-| Proposal totals     | `features/proposals/services/calculateProposalTotal.ts:93,122,138,152-156`                  | The same                                                                                             |
-| Credit note totals  | `features/creditNotes/services/calculateCreditNoteTotal.ts:72,75,82`                        | Line gross, tax, percentage discount                                                                 |
-| Credit note average | `features/creditNotes/services/summarizeCreditNotes.ts:53`                                  | Mean amount                                                                                          |
-| Late fees           | `features/invoices/services/lateFee.ts:72,141`                                              | Percentage of the outstanding amount                                                                 |
-| Expense markup      | `features/expenses/services/expenseRebilling.ts:16`                                         | Amount plus markup                                                                                   |
-| Unbilled work       | `features/dashboard/services/summarizeUnbilledWork.ts:44,57`                                | A second copy of time value and of markup                                                            |
-| Retainer overage    | `features/recurringInvoices/services/retainerPool.ts:35,56`                                 | Overage value from float hours                                                                       |
-| Overage line        | `features/recurringInvoices/jobs.ts`, `toOverageLineItems`                                  | Bills unrounded float hours, so the stored quantity times the price can differ from the stored total |
-| Time value          | `features/timeTracking/services/timeEntryDuration.ts:34`                                    | Seconds times the hourly rate; also feeds reports, the API and the unbilled totals                   |
-| Billed hours        | `features/invoices/services/billableConversion.ts:76`                                       | Seconds to hundredths of an hour                                                                     |
-| Billable lines      | `features/invoices/services/billableConversion.ts`, `toTimeLineDraft`, `toExpenseLineDraft` | Hourly rate or marked-up expense becomes a unit price, now in major units                            |
-| Billing preview     | `features/invoices/components/BillableWorkSheet/BillableWorkPreview.tsx:57,96`              | Recomputes the line gross in the component                                                           |
-| Range filter        | `components/ui/DataTable/DataTableRangeFilter.tsx:22,25`                                    | Divides and multiplies by 100 with no currency                                                       |
-| Demo seed           | `scripts/core/seedDemo/plan.ts:528,586,634-635,678,696,723,741,780-781,793`                 | Tax at 0.23, price splits, line totals                                                               |
-| Demo seed output    | `scripts/core/seedDemo/runSeedDemo.ts:575`                                                  | Its own `Intl` formatter, dividing by 100                                                            |
+| Area                    | Place                                                                                       | What it does                                                                                         |
+| ----------------------- | ------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| Invoice totals          | `features/invoices/services/calculateInvoiceTotal.ts:96,125,141,155-159`                    | Line gross, tax, percentage discount, discount shares                                                |
+| Proposal totals         | `features/proposals/services/calculateProposalTotal.ts:93,122,138,152-156`                  | The same                                                                                             |
+| Credit note totals      | `features/creditNotes/services/calculateCreditNoteTotal.ts:72,75,82`                        | Line gross, tax, percentage discount                                                                 |
+| Credit note average     | `features/creditNotes/services/summarizeCreditNotes.ts:53`                                  | Mean amount                                                                                          |
+| Late fees (section 8)   | `features/invoices/services/lateFee.ts:72,141`                                              | Percentage of the outstanding amount                                                                 |
+| Expense markup          | `features/expenses/services/expenseRebilling.ts:16`                                         | Amount plus markup                                                                                   |
+| Unbilled work           | `features/dashboard/services/summarizeUnbilledWork.ts:44,57`                                | A second copy of time value and of markup                                                            |
+| Retainer overage        | `features/recurringInvoices/services/retainerPool.ts:35,56`                                 | Overage value from float hours                                                                       |
+| Overage line            | `features/recurringInvoices/jobs.ts`, `toOverageLineItems`                                  | Bills unrounded float hours, so the stored quantity times the price can differ from the stored total |
+| Time value              | `features/timeTracking/services/timeEntryDuration.ts:34`                                    | Seconds times the hourly rate; also feeds reports, the API and the unbilled totals                   |
+| Rate ladder (section 7) | `features/timeTracking/services/resolveHourlyRate.ts`                                       | Reads the client's and the instance's rate as if they were in the project's currency                 |
+| Billed hours            | `features/invoices/services/billableConversion.ts:76`                                       | Seconds to hundredths of an hour                                                                     |
+| Billable lines          | `features/invoices/services/billableConversion.ts`, `toTimeLineDraft`, `toExpenseLineDraft` | Hourly rate or marked-up expense becomes a unit price, now in major units                            |
+| Billing preview         | `features/invoices/components/BillableWorkSheet/BillableWorkPreview.tsx:57,96`              | Recomputes the line gross in the component                                                           |
+| Range filter            | `components/ui/DataTable/DataTableRangeFilter.tsx:22,25`                                    | Divides and multiplies by 100 with no currency                                                       |
+| Demo seed               | `scripts/core/seedDemo/plan.ts:528,586,634-635,678,696,723,741,780-781,793`                 | Tax at 0.23, price splits, line totals                                                               |
+| Demo seed output        | `scripts/core/seedDemo/runSeedDemo.ts:575`                                                  | Its own `Intl` formatter, dividing by 100                                                            |
 
 **Reads a `numeric` as a float on the way to one of those:**
 
@@ -219,25 +245,62 @@ Paths are under `apps/web/`. The plan covers each one.
 **Compares amounts of different currencies.** One scale for every currency hid this. After the
 change, 500 JPY and 5.00 EUR are both `500`, so each of these needs major units:
 
+- The sort on expense amounts: `features/expenses/queries.ts:370`.
 - The range filters and the sort on totals: `features/invoices/overviewQueries.ts:138-139,269-270`,
   `features/proposals/overviewQueries.ts:114,228-229`, `features/creditNotes/queries.ts:246,379-380`
   and `features/clients/queries.ts:122,335-336`.
 - The leading currency: `features/dashboard/services/currencyTotals.ts`, and the summaries of
   invoices, proposals, credit notes and clients.
 - The bar widths in `features/clients/components/ClientsListPage/OutstandingBreakdown.tsx:37`.
+- A client's balance and billing trend: `features/clients/queryFragments.ts:39` and
+  `features/clients/queries.ts:396` add up the client's invoices whatever their currency and label
+  the sum with the client's. Each keeps only the invoices in the client's currency. The summary
+  band, which already lists one total per currency, takes the rest, and a client that owes in any
+  currency still reads as owing.
 
 **Not on the list because they are safe.** Additions and subtractions within one document or
 currency stay integer arithmetic and need only the safe-range check. Shares, deltas and win rates on
 the dashboard are display ratios, not money.
 
-#### 7. Rules and docs
+#### 7. Currency changes
+
+Hourly rates, budgets and the late-fee settings take their currency from another record. A write
+that changes that currency keeps the number the user typed: 50.00 EUR an hour becomes 50 JPY, never
+5,000. It rescales the stored amounts in the same transaction and is refused, naming the record,
+when one does not convert exactly.
+
+- **A project stores its own currency.** It takes the client's when it is created. An ordinary edit
+  leaves it alone; `updateProject` copies the client's currency on every save today.
+- **Changing a client's currency** moves the client's projects that have no logged time, their
+  budgets and rates, and their tasks' rates.
+- **A project with any time entry**, billed or not, keeps its currency and cannot move to a client
+  with another one. A project without time that moves to such a client takes the new client's.
+- **Changing the instance default** rescales the settings amounts and the default rate of the
+  clients that follow the default. Projects keep their currency.
+- **An inherited rate.** A project can now differ in currency from its client or the instance. Time
+  logged on it still takes the number of their rate, as today, and is refused with a message when
+  the project's currency cannot hold that number.
+
+#### 8. Late fees
+
+The fixed fee and the cap are in the instance's default currency, and Remit has no rates to convert
+them with.
+
+- A fixed fee is charged only on invoices in the default currency.
+- A percentage fee with no cap applies in every currency.
+- A percentage fee with a cap is charged only in the default currency. In another it is skipped,
+  never charged without its cap.
+- Each skip has its own named reason, which the nightly sweep logs.
+
+#### 9. Rules and docs
 
 - `.agents/rules/money-and-dates.md`: the primitive and its default mode replace `Math.round`;
   helpers take a currency; `numeric` stays a string.
 - `.agents/rules/database.md`: the scale table, including the two values with no column yet, and the
   removal of the advice to call `Intl.NumberFormat` directly.
 - `.agents/rules/queries.md` and `.agents/agents/reviewer.md`, where they describe money conversion.
-- CHANGELOG: the API change, the migration, how an abort reads, and the Stripe consequences above.
+- CHANGELOG: the API change, the migration, how an abort reads, the Stripe consequences above, and
+  the new currency-change and late-fee behaviour.
 
 ### Out
 
@@ -252,9 +315,13 @@ the dashboard are display ratios, not money.
 
 ## Capabilities touched
 
-- `money` (new): currencies, exact arithmetic, rounding, storage and display.
+- `money` (new): currencies, exact arithmetic, rounding, storage, conversion, input and display.
+- `currency-inheritance` (new): which currency an amount without its own takes, and what happens
+  when that currency changes. Late fees belong here.
 - `card-payments` (new): only the amount conversion at the Stripe boundary.
-- `audit-trail` (`openspec/specs/audit-trail/spec.md`): the rescale entry.
+
+`audit-trail` is at the 300-line limit `tests/docs/openspec.test.ts` enforces, so the rule for
+reading older audit amounts goes in `money`.
 
 ## Spec impact
 
@@ -265,11 +332,21 @@ the dashboard are display ratios, not money.
   - Displayed fraction digits follow the table, not `Intl` defaults.
   - Input that cannot be stored exactly is refused.
   - Amounts outside the safe integer range are refused.
+  - Amounts in different currencies are compared in major units and never added together.
+  - An instance's amounts are converted whole or not at all, and the check runs before an upgrade or
+    a restore replaces anything.
+  - Amounts recorded in the audit log before the rescale entry are read at the old scale.
   - API v1 returns unit prices and quantities as decimal strings.
+- Added, in `currency-inheritance`:
+  - A project keeps its own currency.
+  - Changing a currency keeps the number the user typed, or is refused.
+  - Logged time fixes its project's currency.
+  - An inherited rate keeps its number.
+  - A late fee is never charged from an amount in another currency.
 - Added, in `card-payments`:
   - A card charge equals the amount the invoice shows, in every supported currency.
   - A currency or amount Stripe cannot represent exactly is not offered for card payment.
-- Modified, in `audit-trail`: amounts recorded before the rescale entry are read at the old scale.
+- Modified: none.
 - Removed: none.
 - Unchanged behaviour that must survive:
   - Stored totals of existing documents. In a two-decimal currency no stored amount changes.
@@ -282,45 +359,29 @@ the dashboard are display ratios, not money.
   - The Checkout idempotency key and the `remit_invoice_id` metadata contract.
   - Audit entries, seals and checkpoints verify as before.
 
+### Gate 1 decisions
+
+- **Q1 No override.** An abort lists every row and a person corrects each figure. The same check
+  also runs before `upgrade.sh` replaces any container and before a restore replaces the database,
+  so a failure leaves the old version running. The documented hand correction keeps the lines adding
+  up to their document (section 4).
+- **Q2 Card payment only where the rule is confirmed.** The live page settles the zero-decimal list,
+  ISK, UGX and MGA. It gives no rule for BHD, JOD, KWD, OMR and TND, so they get no card payment
+  (section 5).
+- **Q3 Input limits.** Accepted as recommended (section 2).
+- **Q4 Currency changes, amended.** Every project stores its own currency, and any logged time fixes
+  it (sections 4 and 7).
+- **Q5 Late fees, amended.** A fixed fee, or a percentage fee with a cap, applies only in the
+  default currency. A capped fee is skipped with a named reason, never charged uncapped (section 8).
+- **Rescale entry.** The migration writes it only when `audit_logs` already holds rows, and a test
+  proves that it seals and verifies (section 4).
+- **One scale per commit.** No commit may leave the stored scale, the helpers and the Stripe
+  conversion disagreeing. `design.md` orders the tasks around that switch.
+
 ## Open questions
 
-**Q1. What can an operator do when the migration aborts?** It will happen on real yen data. A 10 %
-tax on 1,055 JPY was stored as `10550`, or 105.5 yen, which has no exact form, and an issued invoice
-cannot be edited. Nothing is lost, but the new version does not start, because the container
-migrates before it serves. Recommended: no override in this change. The error lists every row, and
-`docs/operations/UPGRADE.md` shows how to list them before upgrading and how to correct each by
-hand, so a person decides every changed figure. The alternative is an explicit operator setting that
-rounds the listed rows; it is easier to use, but it alters issued documents in bulk.
-
-**Q2. How do three-decimal currencies go to Stripe?** The current public documentation names the
-five codes but no longer shows a rule for their amounts, and the zero-decimal list did not render
-either. The Stripe CLI, which reads gated pages, is not installed here. Recommended: fail closed.
-Card payment is offered only in currencies whose rule is confirmed, from the documentation read
-while signed in or from a test-mode charge. Until then BHD, JOD, KWD, OMR and TND invoices show no
-card payment, as does any zero-decimal code not confirmed. MGA needs particular care: ISO gives it
-two decimals, and Stripe's own list decides how it is sent.
-
-**Q3. How many decimals may a person type?** Forms accept two today. The columns will hold ten for a
-unit price and six for quantities and percentages. Recommended: accept what the column stores and
-refuse more, for unit prices, quantities and percentages. Without it, sub-cent prices exist only in
-the database. Amounts accept the currency's exponent. Display shows at least the currency's digits
-for a price and drops trailing zeros elsewhere.
-
-**Q4. What happens to inherited amounts when a currency changes?** Hourly rates, budgets and the
-late-fee settings take their currency from the project, client or instance. Today, moving a client
-from EUR to JPY turns a 50.00 rate into 50 yen. With real minor units the stored `5000` would become
-5,000 yen. Recommended: keep the number the user typed. The write that changes the currency rescales
-the amounts that inherit it in the same transaction, and is refused when one does not convert
-exactly. Logged time also takes its currency from the project, so a project's currency cannot change
-while it has unbilled time.
-
-**Q5. Does a fixed late fee apply to an invoice in another currency?** The fee and the cap are in
-the instance's default currency, but they are charged as a bare number on any invoice: a 5.00 EUR
-fee becomes 5 yen today and would become 500 yen after this change. Remit has no rates to convert
-with. Recommended: charge a fixed fee only on invoices in the default currency, and skip the others
-with a named reason. A percentage fee still applies everywhere, and its cap only in the default
-currency.
+None.
 
 ## Gate 1
 
-pending
+approved
