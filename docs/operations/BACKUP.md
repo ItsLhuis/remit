@@ -278,7 +278,8 @@ Do not run a restore against your live instance to test it.
 
    Neither run proves that an archive is unaltered. Changing one takes `REMIT_ENCRYPTION_KEY`, but
    the checkpoint covers only the sealed audit log, so whoever holds that key can change other
-   tables or stored files and both runs still pass.
+   tables or stored files and both runs still pass. Only the restore compares the audit log itself
+   with the checkpoint; the dry run checks just the checkpoint's signature.
 
    The command then asks you to type the database name and the pre-restore snapshot path, prints
    "Restore complete." and exits 0. If it refuses, the message names the reason
@@ -298,8 +299,8 @@ Do not run a restore against your live instance to test it.
    the key, and a file that opens proves the object store was restored.
 
    The scratch app holds production's mail settings, and it sends some email itself: password
-   resets, email address changes, team invitations, signing codes and the settings test. Do not use
-   those there.
+   resets, email address changes, team invitations, the codes for accepting or rejecting a proposal,
+   and the settings test. Do not use those there.
 
 6. Remove the scratch instance and its copy of your data:
 
