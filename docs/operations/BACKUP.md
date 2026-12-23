@@ -210,7 +210,9 @@ Do not run a restore against your live instance to test it.
    PORT=3100
    REMIT_APP_BIND=127.0.0.1
    REMIT_PUBLIC_URL=http://localhost:3100
-   REMIT_DATA_DIR=/srv/remit-scratch-data
+   REMIT_DATA_DIR=/srv/remit-scratch/data
+   REMIT_AUDIT_DIR=/srv/remit-scratch/audit
+   REMIT_AUDIT_SIGNING_KEY_PATH=/srv/remit-scratch/secrets/audit-signing.key
    COMPOSE_PROFILES=
    S3_ENDPOINT=http://storage:9000
    S3_FORCE_PATH_STYLE=true
@@ -224,34 +226,52 @@ Do not run a restore against your live instance to test it.
    and documents buckets that the archive does not hold, in whatever store the environment names
    ([`RESTORE.md`](RESTORE.md)).
 
-2. Start only the database, Redis, the object store and the app. Leave the worker out, so the
-   scratch copy of your data never runs reminders, emails or webhooks:
+   `REMIT_AUDIT_DIR` and `REMIT_AUDIT_SIGNING_KEY_PATH` must not be production's. A restore appends
+   a `fork` line to an anchor log that already holds a checkpoint, and production's log must never
+   record a restore that happened somewhere else.
+
+2. Create the scratch directories and a signing key of their own, then start only the database,
+   Redis, the object store and the app. Never start the worker service, so the scratch copy of your
+   data never sends reminders, emails or webhooks:
 
    ```bash
+   sudo mkdir -p /srv/remit-scratch/data
+   sudo chown "$(id -u)" /srv/remit-scratch
+   COMPOSE_PROJECT_NAME=remit-scratch COMPOSE_ENV_FILES=.env.scratch bash scripts/host/_create-audit-signing-key.sh
    docker compose -p remit-scratch --env-file .env.scratch run --rm --no-deps --user root --entrypoint chown app nextjs:nodejs /app/data
-   docker compose -p remit-scratch --env-file .env.scratch up -d database redis storage app
+   docker compose -p remit-scratch --env-file .env.scratch up -d --wait database redis storage app
    ```
 
-   The `-p remit-scratch` project name gives the scratch instance its own volumes. The first command
-   lets the app's user write to the data directory, as in [`INSTALL.md`](INSTALL.md). Wait for
-   `docker compose -p remit-scratch --env-file .env.scratch ps` to show `app` healthy.
+   The `remit-scratch` project name gives the scratch instance its own volumes. The script creates
+   the key and the audit directory at the paths in `.env.scratch` and prints the key's path: check
+   that it is under `/srv/remit-scratch` before going on. The next command lets the app's user write
+   to the data directory, as in [`INSTALL.md`](INSTALL.md), and the last returns once `app` is
+   healthy.
 
-3. Put a copy of the archive into the scratch app container. For a local destination the archive is
-   in `./data/backups`; for a remote one, download the object with your provider's tools first,
-   because the scratch instance has no backup credentials of its own to fetch it with:
+3. Find the archive. For a local destination it is in `./data/backups`; for a remote one, download
+   the object with your provider's tools first, because the scratch instance has no backup
+   credentials of its own to fetch it with, and use the downloaded file's path in the next step.
+   That step mounts the one file read-only.
+
+4. Restore it in a one-off worker container. It holds the scratch signing key, and it runs the
+   command in place of the job consumer. The scratch database holds only the empty schema, so
+   nothing of value is replaced:
 
    ```bash
-   docker compose -p remit-scratch --env-file .env.scratch cp ./data/backups/<archive>.remitbak worker:/tmp/test.remitbak
+   docker compose -p remit-scratch --env-file .env.scratch run --rm --no-deps -w /app/apps/web --entrypoint pnpm \
+     --volume "$PWD/data/backups/<archive>.remitbak:/tmp/test.remitbak:ro" \
+     worker remit:restore /tmp/test.remitbak
    ```
 
-4. Restore it. The scratch database holds only the empty schema, so nothing of value is replaced:
+   It first warns that the archive's audit checkpoint "is signed by a key this instance's anchor log
+   has never seen". That is expected here: production's key signed the checkpoint, and the scratch
+   anchor log is new. The checkpoint's signature is still verified against the public key the
+   archive carries, and the restored audit log against the checkpoint, so an altered archive still
+   fails. The scratch anchor log stays empty, because it holds no earlier checkpoint for the restore
+   to replace.
 
-   ```bash
-   docker compose -p remit-scratch --env-file .env.scratch exec -T -w /app/apps/web worker pnpm remit:restore /tmp/test.remitbak
-   ```
-
-   The command asks you to type the database name and the pre-restore snapshot path. It prints the
-   archive it restored and exits 0. If it refuses, the message names the reason
+   The command then asks you to type the database name and the pre-restore snapshot path, prints
+   "Restore complete." and exits 0. If it refuses, the message names the reason
    ([`RESTORE.md`](RESTORE.md) lists them).
 
 5. Compare what came back with what you expect. Counts of the main tables should equal those in
@@ -271,12 +291,12 @@ Do not run a restore against your live instance to test it.
 
    ```bash
    docker compose -p remit-scratch --env-file .env.scratch down -v
-   sudo rm -rf /srv/remit-scratch-data
+   sudo rm -rf /srv/remit-scratch
    rm -f .env.scratch
    ```
 
-   `-v` removes only the volumes of the `remit-scratch` project. `sudo` is needed because step 2
-   changed the owner of the data directory to the app's user.
+   `-v` removes only the volumes of the `remit-scratch` project. The directory holds the scratch
+   data, anchor log and signing key. `sudo` is needed because step 2 gave them to the app's user.
 
 Repeat the scratch restore after changing the encryption key, the object storage or the backup
 destination, and on a schedule you will keep, because it is the only step in this runbook that fails
@@ -317,5 +337,5 @@ What is not executed by any automation:
   own.
 - The sweep on a hosted instance, and the sweep standing down for a key rotation.
 - Restoring a real archive into a second Compose project, which is the "Testing a backup" procedure
-  above. It is written from the commands in `package.json` and `docker-compose.yml`, and no
-  automated run or recorded manual run has followed it.
+  above. One manual run followed its commands on a Linux filesystem, between two throwaway projects
+  holding one user, no invoices and no stored files.

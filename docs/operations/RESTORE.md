@@ -215,4 +215,4 @@ directory cover the archive, dump, schema gate and object deletions. One manual 
 restore on a real host is recorded in the [Linux host](../deploy/linux-host.md) guide's label. CI
 stops at taking a backup (`.github/workflows/install.yml`); no automation restores one into an
 installed stack, and the scratch-instance procedure in [`BACKUP.md`](BACKUP.md#testing-a-backup) has
-no recorded run.
+been followed once, by hand, without stored files.
