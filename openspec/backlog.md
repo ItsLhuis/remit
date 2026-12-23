@@ -21,8 +21,8 @@ Ordered; the first entry is next. Each entry is a change name and one line.
    book column, with `ledger_books` primary, tax and IFRS (D2, R7-1, R7-Q4).
 6. `audit-chain-hardening` - key retirement on rotation, every rotated key kept across a restore, an
    atomic `rotate-key` that works on a read-only key mount, anchor-line ordering across dropped
-   connections, fork lines across anchor sources, an operator-set stall threshold, and recovery from
-   a restore stopped by an unverified chain.
+   connections, fork lines across anchor sources, an operator-set stall threshold, recovery from a
+   restore stopped by an unverified chain, and archive manifests signed with the audit key.
 7. `rename-minor-units` - rename `*Cents` identifiers and `*_cents` columns, which hold ISO 4217
    minor units and not always cents, before the baseline fixes the names.
 8. `migration-squash` - fresh baseline after every one-way door, hand-written schema SQL appended
@@ -328,3 +328,4 @@ owner decision), or `accepted` (a known limit kept on purpose).
 | GAP-144 | `remit:audit rotate-key` needs write access to the key file's directory: on a read-only mount it fails or names a staged seed to move by hand, and under Compose an anchor log it creates is root's until `_create-audit-signing-key.sh` gives it back (`docs/operations/UPGRADE.md`)      | `audit-chain-hardening`     |
 | GAP-145 | Stripe amounts are the stored hundredths in every currency: a 500 JPY invoice is stored as 50000 and charged as 50,000 JPY, a 1.25 KWD one as 0.125 KWD, and the webhook settles the invoice with the same number (`apps/web/features/payments/stripeCheckout.ts`, `stripeWebhook.ts`)     | `money-precision`           |
 | GAP-146 | `_create-audit-signing-key.sh` reports success but misses a key under Windows' Temp folder: Git Bash names it `/tmp/...`, which Docker Desktop resolves inside its own VM, so after `remit:audit rotate-key` the key stays root's and the worker restarts in a loop                        | `audit-chain-hardening`     |
+| GAP-147 | Only `REMIT_ENCRYPTION_KEY`, which `app` also holds, authenticates a backup; its signed checkpoint covers only the sealed audit log, so that key's holder can alter invoices or files that restore and dry run accept. Signing the manifest and digests with the audit key closes it       | `audit-chain-hardening`     |
