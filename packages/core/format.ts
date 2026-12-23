@@ -108,8 +108,8 @@ export function formatMonthYear(monthKey: string, locale: string): string {
 }
 
 // `Intl` has its own digits for a currency, and they are not always those of ISO 4217: it shows no
-// decimals for HUF, IDR or COP. Every currency formatter therefore states them from the table, except
-// `formatCompactCurrency` for an amount large enough to abbreviate, which shows at most one.
+// decimals for HUF, IDR or COP. Every currency formatter therefore states them from the table,
+// except `formatCompactCurrency` for an amount large enough to abbreviate, which shows at most one.
 export function formatCurrency(cents: number, currency: string, locale?: string): string {
   const digits = getCurrencyDigits(currency)
 

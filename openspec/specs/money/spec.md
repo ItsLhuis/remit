@@ -1,7 +1,7 @@
 # Money
 
-The rules every amount in Remit shares: how many decimals a currency has, how an amount is computed
-without losing a minor unit, and how it is written on a page, a document or an export.
+The rules `packages/core` holds for amounts: how many decimals a currency has, how an amount is
+computed without losing a minor unit, and how it is written for a reader, an input or a file.
 
 ## Status
 
@@ -11,9 +11,9 @@ draft
 
 ### Requirement: The decimals of a currency come from the ISO 4217 table
 
-The system SHALL take the number of decimals of a currency from one ISO 4217 table that keeps
-withdrawn currencies, and SHALL refuse to show an amount, or to parse one in a currency, when its
-code is unknown or ISO gives it no minor unit.
+The helpers of `packages/core` that are given a currency SHALL take its number of decimals from one
+ISO 4217 table that keeps withdrawn currencies, and SHALL refuse to show or parse an amount when the
+code is unknown or has no minor unit.
 
 #### Scenario: A currency whose decimals are not two
 
@@ -27,8 +27,8 @@ code is unknown or ISO gives it no minor unit.
 
 #### Scenario: A code with no minor unit
 
-- WHEN an amount is formatted or parsed in a metal such as XAU, or in a code that is not in the
-  table
+- WHEN a helper is given a metal such as XAU, or a code that is not in the table, to show or parse
+  an amount in
 - THEN it fails, and never falls back to two decimals
 
 <!-- prettier-ignore -->
@@ -38,7 +38,8 @@ Enforced by: `packages/core/__tests__/currencies.test.ts` `packages/core/__tests
 
 The money operations of `packages/core` SHALL compute from integers and decimal text, never from a
 float, SHALL round once, half away from zero, and SHALL refuse a malformed value, a value with more
-decimals than its kind allows and a result outside the safe integer range.
+decimals than its kind allows and an amount outside the safe integer range. The exception to the
+rounding is an amount split over lines, whose shares SHALL be rounded so that they add up to it.
 
 #### Scenario: A price that floats round down
 
@@ -57,7 +58,7 @@ decimals than its kind allows and a result outside the safe integer range.
 
 #### Scenario: A result too large to hold
 
-- WHEN the result is above 9,007,199,254,740,991 minor units
+- WHEN the amount an operation would return is above 9,007,199,254,740,991 minor units
 - THEN the operation fails instead of returning the nearest number
 
 #### Scenario: Amounts in two currencies
@@ -114,10 +115,10 @@ Enforced by: `packages/core/__tests__/format.test.ts` `packages/core/__tests__/m
 `packages/core/money.ts` the operations on amounts and `packages/core/format.ts` the formatters.
 
 An amount is an integer. `getAmountDigits` says at which scale it is stored, and every helper that
-takes a currency asks it; today it is two decimals in every currency. `getCurrencyDigits` says how
-many decimals the currency has. Typed text may have as many as the currency, and is refused when the
-stored scale cannot hold it: `parseAmountToCents` takes 1.250 in KWD and refuses 1.255.
-`toMajorUnits` goes the other way, and gives `Intl` a decimal string.
+reads or writes a stored amount in a currency asks it; today it is two decimals in every currency.
+`getCurrencyDigits` says how many decimals the currency has. Typed text may have as many as the
+currency, and is refused when the stored scale cannot hold it: `parseAmountToCents` takes 1.250 in
+KWD and refuses 1.255. `toMajorUnits` goes the other way, and gives `Intl` a decimal string.
 
 `parseAmountToCents`, `isValidAmount` and `formatCentsForInput` read and write two decimals when the
 caller names no currency, and no form or export names one. Without a currency they also check no
@@ -157,6 +158,6 @@ a scale stored beside each amount, or a constant at each call site.
 
 ## Known limits
 
-- GAP-8: Every amount is stored in hundredths, so a KWD amount with a third decimal cannot be
-  stored. Document totals, time, expenses and retainers do not use the core operations and round
-  from floats.
+- GAP-8: Every amount is stored in hundredths, so a KWD amount whose third decimal is not zero
+  cannot be stored. Document totals, late fees, time, expenses and retainers do not use the core
+  operations and round from floats.

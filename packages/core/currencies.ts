@@ -1,11 +1,11 @@
 // ISO 4217 as SIX, its maintenance agency, publishes it: the current list (List One, published
-// 2026-09-17) and the historical list (List Three, published 2026-01-01). A code on both is current.
-// A code the historical list repeats keeps the name and the date of its last withdrawal.
+// 2026-09-17) and the historical list (List Three, published 2026-01-01). A code on both is
+// current. A code the historical list repeats keeps the name and the date of its last withdrawal.
 //
-// The historical list gives no minor units, so a withdrawn code has no exponent here. ANG, BGN, EEK,
-// HRK, LTL, LVL, SLL and VEF are the exception: each had two decimals, which this table fills in. A
-// currency withdrawn after these lists keeps the exponent of its row, because the amounts already
-// stored in it cannot be read without one.
+// The historical list gives no minor units, so a withdrawn code has no exponent here. ANG, BGN,
+// EEK, HRK, LTL, LVL, SLL and VEF are the exception: each had two decimals, which this table fills
+// in. A currency withdrawn after these lists keeps the exponent of its row, because the amounts
+// already stored in it cannot be read without one.
 
 export type Currency = {
   code: string

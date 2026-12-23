@@ -204,10 +204,11 @@ describe("compareAmounts", () => {
     expect(compareAmounts(fiveHundredYen, fiveHundredEuros)).toBe(0)
   })
 
-  // Not the two largest amounts: a comparison in floats still tells those apart, and loses this pair.
+  // Not the two largest amounts: floats still tell those apart when both are scaled up. They lose
+  // this pair whether the amounts are scaled up or divided into major units.
   test("tells apart two amounts one minor unit apart near the end of the safe range", () => {
-    const larger = { amount: 9007199254740990, currency: "EUR" }
-    const smaller = { amount: 9007199254740989, currency: "KWD" }
+    const larger = { amount: 9007199254740977, currency: "EUR" }
+    const smaller = { amount: 9007199254740976, currency: "KWD" }
 
     expect(compareAmounts(larger, smaller)).toBeGreaterThan(0)
   })
@@ -353,8 +354,8 @@ describe("allocateAmount", () => {
     expect(allocateAmount(2, [5, 5, 5])).toEqual([1, 1, 0])
   })
 
-  // The exact shares are 1/3, 1/3 and 7/3, a three-way tie. As floats the last one drops the largest
-  // fraction, so a comparison of floats gives the unit to the last line.
+  // The exact shares are 1/3, 1/3 and 7/3, a three-way tie. As floats the last one drops the
+  // largest fraction, so a comparison of floats gives the unit to the last line.
   test("sees a tie that floats hide", () => {
     expect(allocateAmount(3, [1, 1, 7])).toEqual([1, 0, 2])
   })
