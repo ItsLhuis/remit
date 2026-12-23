@@ -1,4 +1,13 @@
+import { getCurrencyDigits } from "./currencies"
 import { toHundredthHours } from "./datetime"
+import { isDecimalText, toDecimalText } from "./decimal"
+import {
+  getAmountDigits,
+  PERCENTAGE_DECIMALS,
+  QUANTITY_DECIMALS,
+  toMajorUnits,
+  UNIT_PRICE_DECIMALS
+} from "./money"
 
 const FILE_SIZE_UNITS = ["B", "KB", "MB", "GB", "TB"] as const
 
@@ -98,11 +107,31 @@ export function formatMonthYear(monthKey: string, locale: string): string {
   }).format(new Date(Date.UTC(year, month - 1, 1)))
 }
 
+// `Intl` has its own digits for a currency, and they are not always those of ISO 4217: it shows no
+// decimals for HUF, IDR or COP. Every currency formatter therefore states them from the table.
 export function formatCurrency(cents: number, currency: string, locale?: string): string {
-  return getNumberFormatter(`currency|${locale ?? ""}|${currency}`, locale, {
+  const digits = getCurrencyDigits(currency)
+
+  const formatter = getNumberFormatter(`currency|${locale ?? ""}|${currency}`, locale, {
     style: "currency",
-    currency
-  }).format(cents / 100)
+    currency,
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits
+  })
+
+  return formatAmount(formatter, cents, currency)
+}
+
+// A price is in major units and may be below one minor unit, so it shows every decimal it has.
+export function formatUnitPrice(unitPrice: string, currency: string, locale?: string): string {
+  const formatter = getNumberFormatter(`unitPrice|${locale ?? ""}|${currency}`, locale, {
+    style: "currency",
+    currency,
+    minimumFractionDigits: getCurrencyDigits(currency),
+    maximumFractionDigits: UNIT_PRICE_DECIMALS
+  })
+
+  return formatDecimalText(formatter, unitPrice)
 }
 
 export function formatCompactNumber(value: number, locale?: string): string {
@@ -113,15 +142,18 @@ export function formatCompactNumber(value: number, locale?: string): string {
 }
 
 export function formatCompactCurrency(cents: number, currency: string, locale?: string): string {
-  const value = cents / 100
-  const compact = Math.abs(value) >= COMPACT_CURRENCY_THRESHOLD
+  const threshold = COMPACT_CURRENCY_THRESHOLD * 10 ** getAmountDigits(currency)
 
-  return getNumberFormatter(`compactCurrency|${locale ?? ""}|${currency}|${compact}`, locale, {
+  if (Math.abs(cents) < threshold) return formatCurrency(cents, currency, locale)
+
+  const formatter = getNumberFormatter(`compactCurrency|${locale ?? ""}|${currency}`, locale, {
     style: "currency",
     currency,
-    notation: compact ? "compact" : "standard",
-    maximumFractionDigits: compact ? 1 : 2
-  }).format(value)
+    notation: "compact",
+    maximumFractionDigits: 1
+  })
+
+  return formatAmount(formatter, cents, currency)
 }
 
 export function formatNumber(value: number, locale?: string): string {
@@ -131,11 +163,23 @@ export function formatNumber(value: number, locale?: string): string {
   }).format(value)
 }
 
+export function formatQuantity(quantity: string, locale?: string): string {
+  const formatter = getNumberFormatter(`quantity|${locale ?? ""}`, locale, {
+    maximumFractionDigits: QUANTITY_DECIMALS
+  })
+
+  return formatDecimalText(formatter, quantity)
+}
+
 // Takes a value already expressed in percent (20 means 20%) and returns a bare localized number
 // with no percent sign — `style: "percent"` would divide by 100 and append the symbol. The sign
 // belongs to the caller's translated string, so that ICU controls its placement per locale.
-export function formatPercentage(value: number, locale?: string): string {
-  return formatNumber(value, locale)
+export function formatPercentage(percentage: string, locale?: string): string {
+  const formatter = getNumberFormatter(`percentage|${locale ?? ""}`, locale, {
+    maximumFractionDigits: PERCENTAGE_DECIMALS
+  })
+
+  return formatDecimalText(formatter, percentage)
 }
 
 // Decimal hours rather than "3h 30m": the value sits in a report column beside money columns a
@@ -147,6 +191,12 @@ export function formatHours(seconds: number, locale: string): string {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2
   }).format(toHundredthHours(seconds) / 100)
+}
+
+// Machine-readable, so it takes no locale: a CSV cell keeps the point as its separator wherever the
+// file is opened. `formatHours` is the one a person reads.
+export function formatHundredthHours(hundredths: number): string {
+  return toDecimalText({ units: BigInt(hundredths), scale: 2 })
 }
 
 export function formatBytes(bytes: number, locale: string): string {
@@ -165,4 +215,23 @@ export function formatBytes(bytes: number, locale: string): string {
   }).format(value)
 
   return `${formattedValue} ${FILE_SIZE_UNITS[unitIndex]}`
+}
+
+// An amount reaches `Intl` as a decimal string, which it formats without a float. Two numbers that
+// are not amounts go through a float instead of throwing, because a throw here takes the page down:
+// a chart's axis tick can fall between two minor units, and a form's live preview can price what is
+// being typed beyond the safe range. Zero goes with them because BigInt would drop the sign of a
+// negated zero.
+function formatAmount(formatter: Intl.NumberFormat, cents: number, currency: string): string {
+  if (cents === 0 || !Number.isSafeInteger(cents)) {
+    return formatter.format(cents / 10 ** getAmountDigits(currency))
+  }
+
+  return formatDecimalText(formatter, toMajorUnits(cents, currency))
+}
+
+function formatDecimalText(formatter: Intl.NumberFormat, value: string): string {
+  if (!isDecimalText(value)) throw new Error(`Not a plain decimal: "${value}"`)
+
+  return formatter.format(value)
 }

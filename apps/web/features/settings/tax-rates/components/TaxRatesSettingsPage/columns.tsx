@@ -64,7 +64,7 @@ export function getTaxRateColumns({
       cell: ({ row }) => (
         <span className="font-mono text-sm tabular-nums">
           {t("settings.taxRates.percentageValue", {
-            percentage: formatPercentage(row.original.percentage, locale)
+            percentage: formatPercentage(String(row.original.percentage), locale)
           })}
         </span>
       )

@@ -61,6 +61,26 @@ describe("buildReportCsvRows", () => {
     expect(rows[1]).toEqual(["Client A", "", "EUR", "1", "1.50"])
   })
 
+  test("writes hours with two decimals whatever the currency of the row", () => {
+    const rows = buildReportCsvRows(
+      toReportResult(
+        ["hours"],
+        [
+          makeBucket({ currency: "JPY", cells: [{ kind: "duration", seconds: 5400 }] }),
+          makeBucket({ currency: "KWD", cells: [{ kind: "duration", seconds: 5400 }] })
+        ]
+      ),
+      { ...HEADERS, columns: ["Hours"] }
+    )
+
+    expect(rows.slice(1).map((row) => [row[2], row[3]])).toEqual([
+      ["JPY", "1.50"],
+      ["JPY", "1.50"],
+      ["KWD", "1.50"],
+      ["KWD", "1.50"]
+    ])
+  })
+
   test("closes each currency with its own total row and never a combined one", () => {
     const rows = buildReportCsvRows(
       toReportResult(COLUMNS, [

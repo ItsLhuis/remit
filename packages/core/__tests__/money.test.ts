@@ -1,15 +1,34 @@
 import { describe, expect, test } from "vitest"
 
+import { CURRENCIES } from "../currencies"
 import {
   allocateAmount,
   calculatePercentage,
+  compareAmounts,
   formatCentsForInput,
+  getAmountDigits,
   isValidAmount,
   parseAmountToCents,
   priceLine,
   prorateAmount,
+  rescaleAmount,
+  toMajorUnits,
   toSafeAmount
 } from "../money"
+
+describe("getAmountDigits", () => {
+  test("returns 2 for every currency that has a minor unit", () => {
+    const codes = CURRENCIES.filter(({ exponent }) => exponent !== null).map(({ code }) => code)
+
+    expect(codes).toContain("JPY")
+    expect(codes).toContain("KWD")
+    expect(codes.filter((code) => getAmountDigits(code) !== 2)).toEqual([])
+  })
+
+  test.each(["ABC", "eur", "", "XAU", "DEM"])("throws for %j", (code) => {
+    expect(() => getAmountDigits(code)).toThrow(/unknown currency|no minor unit/i)
+  })
+})
 
 describe("parseAmountToCents", () => {
   test("converts a whole-number amount to cents", () => {
@@ -48,6 +67,48 @@ describe("parseAmountToCents", () => {
     expect(parseAmountToCents("1500.555")).toBeNull()
     expect(parseAmountToCents("abc")).toBeNull()
   })
+
+  test.each([
+    { value: "12.34", currency: "EUR", expected: 1234 },
+    { value: " 12.3 ", currency: "EUR", expected: 1230 },
+    { value: "500", currency: "JPY", expected: 50000 },
+    { value: "5", currency: "UGX", expected: 500 },
+    { value: "7.50", currency: "MGA", expected: 750 },
+    { value: "1.25", currency: "KWD", expected: 125 },
+    { value: "1.250", currency: "KWD", expected: 125 }
+  ])("stores $value in $currency", ({ value, currency, expected }) => {
+    expect(parseAmountToCents(value, currency)).toBe(expected)
+  })
+
+  test.each([
+    { value: "12.345", currency: "EUR" },
+    { value: "12.340", currency: "EUR" },
+    { value: "500.5", currency: "JPY" },
+    { value: "500.00", currency: "JPY" },
+    { value: "5.50", currency: "UGX" },
+    { value: "7.505", currency: "MGA" },
+    { value: "1.2500", currency: "KWD" }
+  ])("refuses $value in $currency, which has fewer decimals", ({ value, currency }) => {
+    expect(parseAmountToCents(value, currency)).toBeNull()
+  })
+
+  test("refuses rather than rounds an amount the stored scale cannot hold", () => {
+    expect(parseAmountToCents("1.255", "KWD")).toBeNull()
+  })
+
+  test.each(["", "  ", "-5", "-0", "1,500", "1e3", "abc"])("refuses %j in a currency", (value) => {
+    expect(parseAmountToCents(value, "EUR")).toBeNull()
+  })
+
+  test("refuses an amount beyond the safe integer range", () => {
+    expect(parseAmountToCents("90071992547409.91", "EUR")).toBe(9007199254740991)
+    expect(parseAmountToCents("90071992547409.92", "EUR")).toBeNull()
+  })
+
+  test("throws when the currency is unknown or has no minor unit", () => {
+    expect(() => parseAmountToCents("5", "ABC")).toThrow(/unknown currency/i)
+    expect(() => parseAmountToCents("5", "XAU")).toThrow(/no minor unit/i)
+  })
 })
 
 describe("isValidAmount", () => {
@@ -60,6 +121,15 @@ describe("isValidAmount", () => {
     expect(isValidAmount("-1")).toBe(false)
     expect(isValidAmount("1.234")).toBe(false)
   })
+
+  test("accepts in a currency what can be stored in it", () => {
+    expect(isValidAmount(" ", "JPY")).toBe(true)
+    expect(isValidAmount("500", "JPY")).toBe(true)
+    expect(isValidAmount("500.5", "JPY")).toBe(false)
+    expect(isValidAmount("1.250", "KWD")).toBe(true)
+    expect(isValidAmount("1.255", "KWD")).toBe(false)
+    expect(isValidAmount("90071992547409.92", "EUR")).toBe(false)
+  })
 })
 
 describe("formatCentsForInput", () => {
@@ -70,6 +140,81 @@ describe("formatCentsForInput", () => {
 
   test("returns an empty string when there is no value", () => {
     expect(formatCentsForInput(null)).toBe("")
+    expect(formatCentsForInput(null, "JPY")).toBe("")
+  })
+
+  test.each([
+    { currency: "EUR", typed: "12.34" },
+    { currency: "JPY", typed: "500" },
+    { currency: "KWD", typed: "1.250" },
+    { currency: "UGX", typed: "5" },
+    { currency: "MGA", typed: "7.50" }
+  ])("gives back the $typed typed in $currency", ({ currency, typed }) => {
+    expect(formatCentsForInput(parseAmountToCents(typed, currency), currency)).toBe(typed)
+  })
+
+  test("keeps decimals the currency does not have, which the parser then refuses", () => {
+    expect(formatCentsForInput(50050, "JPY")).toBe("500.50")
+    expect(parseAmountToCents("500.50", "JPY")).toBeNull()
+  })
+})
+
+describe("toMajorUnits", () => {
+  test("writes an amount as a decimal with the currency's digits", () => {
+    expect(toMajorUnits(123456, "EUR")).toBe("1234.56")
+    expect(toMajorUnits(5, "EUR")).toBe("0.05")
+    expect(toMajorUnits(-5, "EUR")).toBe("-0.05")
+    expect(toMajorUnits(0, "EUR")).toBe("0.00")
+    expect(toMajorUnits(50000, "JPY")).toBe("500")
+    expect(toMajorUnits(125, "KWD")).toBe("1.250")
+  })
+
+  test("keeps every digit of the largest amount", () => {
+    expect(toMajorUnits(9007199254740991, "EUR")).toBe("90071992547409.91")
+  })
+
+  test("throws when the amount is not a safe integer", () => {
+    expect(() => toMajorUnits(12.5, "EUR")).toThrow("safe integer")
+    expect(() => toMajorUnits(2 ** 53, "EUR")).toThrow("safe integer")
+  })
+})
+
+describe("rescaleAmount", () => {
+  test("keeps the number that was typed", () => {
+    expect(rescaleAmount(5000, { from: "EUR", to: "USD" })).toBe(5000)
+    expect(rescaleAmount(5000, { from: "EUR", to: "JPY" })).toBe(5000)
+    expect(rescaleAmount(50000, { from: "JPY", to: "KWD" })).toBe(50000)
+  })
+
+  test("throws when the amount is not a safe integer or a currency has no minor unit", () => {
+    expect(() => rescaleAmount(2 ** 53, { from: "EUR", to: "JPY" })).toThrow("safe integer")
+    expect(() => rescaleAmount(5000, { from: "EUR", to: "XAU" })).toThrow(/no minor unit/i)
+    expect(() => rescaleAmount(5000, { from: "ABC", to: "EUR" })).toThrow(/unknown currency/i)
+  })
+})
+
+describe("compareAmounts", () => {
+  test("orders amounts of different currencies by their major units", () => {
+    const fiveEuros = { amount: 500, currency: "EUR" }
+    const fiveHundredEuros = { amount: 50000, currency: "EUR" }
+    const fiveHundredYen = { amount: 50000, currency: "JPY" }
+
+    expect(compareAmounts(fiveHundredYen, fiveEuros)).toBeGreaterThan(0)
+    expect(compareAmounts(fiveEuros, fiveHundredYen)).toBeLessThan(0)
+    expect(compareAmounts(fiveHundredYen, fiveHundredEuros)).toBe(0)
+  })
+
+  test("tells apart the two largest amounts", () => {
+    const largest = { amount: 9007199254740991, currency: "EUR" }
+    const next = { amount: 9007199254740990, currency: "KWD" }
+
+    expect(compareAmounts(largest, next)).toBeGreaterThan(0)
+  })
+
+  test("throws when an amount is not a safe integer", () => {
+    const euros = { amount: 500, currency: "EUR" }
+
+    expect(() => compareAmounts(euros, { amount: 0.5, currency: "EUR" })).toThrow("safe integer")
   })
 })
 

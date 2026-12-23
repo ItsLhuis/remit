@@ -1,26 +1,51 @@
-import { type Decimal, multiplyDecimals, parseDecimal, roundQuotient } from "./decimal"
+import { getCurrencyDigits } from "./currencies"
+import {
+  type Decimal,
+  multiplyDecimals,
+  parseDecimal,
+  powerOfTen,
+  rescaleDecimal,
+  roundQuotient,
+  toDecimalText
+} from "./decimal"
 
 const AMOUNT_PATTERN = /^\d+(\.\d{1,2})?$/
 
+const STORED_AMOUNT_DIGITS = 2
+
 // The most decimals each value may have. A longer one is refused, because rounding it here would
 // price a value nobody wrote.
-const QUANTITY_DECIMALS = 6
-const UNIT_PRICE_DECIMALS = 10
-const PERCENTAGE_DECIMALS = 6
+export const QUANTITY_DECIMALS = 6
+export const UNIT_PRICE_DECIMALS = 10
+export const PERCENTAGE_DECIMALS = 6
 
-export function isValidAmount(value: string): boolean {
+// The scale amounts are stored at, and the only place it comes from. It is not the number of
+// decimals a currency has, which is `getCurrencyDigits`: 500 JPY is stored as 50000 and shown with
+// none.
+export function getAmountDigits(currency: string): number {
+  // Called for its refusal: an amount in a currency with no minor unit has no scale to read it at.
+  getCurrencyDigits(currency)
+
+  return STORED_AMOUNT_DIGITS
+}
+
+export function isValidAmount(value: string, currency?: string): boolean {
   const normalized = value.trim()
 
-  return normalized === "" || AMOUNT_PATTERN.test(normalized)
+  if (normalized === "") return true
+  if (currency !== undefined) return parseAmountToCents(normalized, currency) !== null
+
+  return AMOUNT_PATTERN.test(normalized)
 }
 
 // Parses digit-by-digit rather than multiplying the parsed float by 100: `Number("8.20") * 100`
 // is 819.9999999999999, so the obvious one-liner silently loses a cent on some inputs. The
 // right-padded slice turns "2" into 20 cents and "20" into 20 cents, which the pattern's 1-2
 // fraction digits are the only cases to cover.
-export function parseAmountToCents(value: string): number | null {
+export function parseAmountToCents(value: string, currency?: string): number | null {
   const normalized = value.trim()
 
+  if (currency !== undefined) return parseAmountInCurrency(normalized, currency)
   if (!AMOUNT_PATTERN.test(normalized)) return null
 
   const [whole, fraction = ""] = normalized.split(".")
@@ -29,8 +54,9 @@ export function parseAmountToCents(value: string): number | null {
   return Number(whole) * 100 + fractionCents
 }
 
-export function formatCentsForInput(cents: number | null): string {
+export function formatCentsForInput(cents: number | null, currency?: string): string {
   if (cents === null) return ""
+  if (currency !== undefined) return toMajorUnits(cents, currency)
 
   const sign = cents < 0 ? "-" : ""
   const absolute = Math.abs(cents)
@@ -38,6 +64,41 @@ export function formatCentsForInput(cents: number | null): string {
   const fraction = absolute % 100
 
   return `${sign}${whole}.${String(fraction).padStart(2, "0")}`
+}
+
+// Written with the decimals the currency has, which is what `parseAmountToCents` reads back. An
+// amount that needs more keeps them: 500.50 stored in JPY stays "500.50", which the parser refuses,
+// because "501" in an input would save an amount nobody typed.
+export function toMajorUnits(amount: number, currency: string): string {
+  const stored = { units: toExactAmount(amount), scale: getAmountDigits(currency) }
+
+  return toDecimalText(rescaleDecimal(stored, getCurrencyDigits(currency)) ?? stored)
+}
+
+// Keeps the number that was typed, not its worth: 50.00 an hour in EUR becomes 50 in JPY. Null when
+// the scale of the other currency cannot hold that number.
+export function rescaleAmount(
+  amount: number,
+  { from, to }: { from: string; to: string }
+): number | null {
+  const stored = { units: toExactAmount(amount), scale: getAmountDigits(from) }
+  const rescaled = rescaleDecimal(stored, getAmountDigits(to))
+
+  return rescaled && toSafeAmount(rescaled.units)
+}
+
+export type CurrencyAmount = {
+  amount: number
+  currency: string
+}
+
+// Compares the numbers in major units, not what they are worth: 500 JPY is more than 5.00 EUR. The
+// sign is the one `sort` expects.
+export function compareAmounts(left: CurrencyAmount, right: CurrencyAmount): number {
+  const leftUnits = toExactAmount(left.amount) * powerOfTen(getAmountDigits(right.currency))
+  const rightUnits = toExactAmount(right.amount) * powerOfTen(getAmountDigits(left.currency))
+
+  return Number(leftUnits - rightUnits)
 }
 
 // Throws rather than returning the nearest number: past 2^53 a `number` skips integers, so the
@@ -111,6 +172,23 @@ export function allocateAmount(amount: number, weights: readonly number[]): numb
   )
 }
 
+// The text may have the decimals the currency has, and the amount must then fit the scale it is
+// stored at. The two are separate refusals because the scale can be the smaller: 1.255 is a valid
+// KWD amount that hundredths cannot hold.
+function parseAmountInCurrency(value: string, currency: string): number | null {
+  const typed = parseDecimal(value, { scale: getCurrencyDigits(currency) })
+
+  if (!typed || value.startsWith("-")) return null
+
+  const stored = rescaleDecimal(typed, getAmountDigits(currency))
+
+  if (!stored) return null
+
+  const amount = Number(stored.units)
+
+  return Number.isSafeInteger(amount) ? amount : null
+}
+
 function toDecimal(value: string, maxDecimals: number): Decimal {
   const decimal = parseDecimal(value, { scale: maxDecimals })
 
@@ -129,8 +207,4 @@ function toAllocatable(value: number): bigint {
   if (value < 0) throw new Error(`Cannot allocate a negative amount or weight: "${value}"`)
 
   return toExactAmount(value)
-}
-
-function powerOfTen(exponent: number): bigint {
-  return 10n ** BigInt(exponent)
 }

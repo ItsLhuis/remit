@@ -7,11 +7,15 @@ export type Decimal = {
 
 const DECIMAL_PATTERN = /^-?\d+(\.\d+)?$/
 
+export function isDecimalText(value: string): value is `${number}` {
+  return DECIMAL_PATTERN.test(value)
+}
+
 // Given a scale, the result is at that scale and `scale` is the most decimals the text may write.
 // Trailing zeros count towards it: "1.500" typed as an amount of euros may mean one thousand five
 // hundred, so it is refused instead of read as 1.50.
 export function parseDecimal(value: string, options: { scale?: number } = {}): Decimal | null {
-  if (!DECIMAL_PATTERN.test(value)) return null
+  if (!isDecimalText(value)) return null
 
   const [whole, fraction = ""] = value.split(".")
   const scale = options.scale ?? fraction.length
@@ -23,6 +27,18 @@ export function parseDecimal(value: string, options: { scale?: number } = {}): D
 
 export function multiplyDecimals(left: Decimal, right: Decimal): Decimal {
   return { units: left.units * right.units, scale: left.scale + right.scale }
+}
+
+// Null when the new scale cannot hold the value exactly, so that rounding stays a decision of the
+// caller.
+export function rescaleDecimal({ units, scale }: Decimal, newScale: number): Decimal | null {
+  if (newScale >= scale) return { units: units * powerOfTen(newScale - scale), scale: newScale }
+
+  const divisor = powerOfTen(scale - newScale)
+
+  if (units % divisor !== 0n) return null
+
+  return { units: units / divisor, scale: newScale }
 }
 
 type RoundingMode = "halfAwayFromZero" | "halfEven"
@@ -63,7 +79,7 @@ export function normalizeDecimal(value: string): string | null {
   return toDecimalText({ units, scale })
 }
 
-function toDecimalText({ units, scale }: Decimal): string {
+export function toDecimalText({ units, scale }: Decimal): string {
   const sign = units < 0n ? "-" : ""
   const digits = absolute(units)
     .toString()
@@ -72,6 +88,10 @@ function toDecimalText({ units, scale }: Decimal): string {
   if (scale === 0) return `${sign}${digits}`
 
   return `${sign}${digits.slice(0, -scale)}.${digits.slice(-scale)}`
+}
+
+export function powerOfTen(exponent: number): bigint {
+  return 10n ** BigInt(exponent)
 }
 
 function absolute(value: bigint): bigint {

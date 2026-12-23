@@ -1,6 +1,12 @@
 import { describe, expect, test } from "vitest"
 
-import { multiplyDecimals, normalizeDecimal, parseDecimal, roundQuotient } from "../decimal"
+import {
+  multiplyDecimals,
+  normalizeDecimal,
+  parseDecimal,
+  rescaleDecimal,
+  roundQuotient
+} from "../decimal"
 
 describe("parseDecimal", () => {
   test("keeps every decimal the text states when no scale is given", () => {
@@ -66,6 +72,24 @@ describe("multiplyDecimals", () => {
       units: -45n,
       scale: 1
     })
+  })
+})
+
+describe("rescaleDecimal", () => {
+  test("writes the same value at a larger or an equal scale", () => {
+    expect(rescaleDecimal({ units: 5n, scale: 0 }, 2)).toEqual({ units: 500n, scale: 2 })
+    expect(rescaleDecimal({ units: -125n, scale: 2 }, 3)).toEqual({ units: -1250n, scale: 3 })
+    expect(rescaleDecimal({ units: 125n, scale: 2 }, 2)).toEqual({ units: 125n, scale: 2 })
+  })
+
+  test("writes the same value at a smaller scale when only zeros are dropped", () => {
+    expect(rescaleDecimal({ units: 1250n, scale: 3 }, 2)).toEqual({ units: 125n, scale: 2 })
+    expect(rescaleDecimal({ units: -500n, scale: 2 }, 0)).toEqual({ units: -5n, scale: 0 })
+  })
+
+  test("returns null when the smaller scale cannot hold the value", () => {
+    expect(rescaleDecimal({ units: 1255n, scale: 3 }, 2)).toBeNull()
+    expect(rescaleDecimal({ units: -4950n, scale: 2 }, 0)).toBeNull()
   })
 })
 

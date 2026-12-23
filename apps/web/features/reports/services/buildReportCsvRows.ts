@@ -1,4 +1,4 @@
-import { formatCentsForInput, toHundredthHours } from "@remit/core"
+import { formatCentsForInput, formatHundredthHours, toHundredthHours } from "@remit/core"
 
 import { type ReportCell, type ReportResult } from "./reportTable"
 
@@ -36,7 +36,7 @@ export function buildReportCsvRows(result: ReportResult, headers: ReportCsvHeade
 
 function toCsvCell(cell: ReportCell): string {
   if (cell.kind === "money") return formatCentsForInput(cell.cents)
-  if (cell.kind === "duration") return formatCentsForInput(toHundredthHours(cell.seconds))
+  if (cell.kind === "duration") return formatHundredthHours(toHundredthHours(cell.seconds))
 
   return String(cell.value)
 }

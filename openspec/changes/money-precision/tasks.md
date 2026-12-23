@@ -52,7 +52,7 @@ step or an upgrade note (`AGENTS.md`, owner decision 2).
   - Verify:
     `pnpm exec vitest run packages/core/__tests__/decimal.test.ts packages/core/__tests__/money.test.ts`
 
-- [ ] 3. Give every helper a currency, on one stored scale
+- [x] 3. Give every helper a currency, on one stored scale
   - Do:
     - `getAmountDigits(currency)` in `money.ts`. It returns 2 for every currency in the table and
       throws for the others.
