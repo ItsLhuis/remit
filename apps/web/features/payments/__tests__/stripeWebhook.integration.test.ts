@@ -8,6 +8,7 @@ import { auditLogs, invoices, payments, settings } from "@/database/schema"
 
 import { makeInvoice, makeSettings } from "@/tests/factories"
 import { database } from "@/tests/integration/database"
+import { toStoredAmount } from "@/tests/support/storedAmount"
 
 const mocks = vi.hoisted(() => ({
   emit: vi.fn(),
@@ -43,7 +44,7 @@ const SECRET_KEY = "stripe-api-value-for-integration-tests-not-real"
 function buildEventPayload(input: {
   invoiceId: string
   paymentIntentId: string
-  amountCents: number
+  amountReceived: number
   currency?: string
   type?: string
 }): string {
@@ -55,7 +56,7 @@ function buildEventPayload(input: {
       object: {
         id: input.paymentIntentId,
         object: "payment_intent",
-        amount_received: input.amountCents,
+        amount_received: input.amountReceived,
         currency: input.currency ?? "eur",
         created: 1_780_000_000,
         metadata: { remit_invoice_id: input.invoiceId }
@@ -103,7 +104,7 @@ describe("stripe webhook receiver", () => {
     const payload = buildEventPayload({
       invoiceId: invoice.id,
       paymentIntentId: "pi_first",
-      amountCents: 30000
+      amountReceived: 30000
     })
 
     const result = await handleStripeWebhook({
@@ -150,7 +151,7 @@ describe("stripe webhook receiver", () => {
     const payload = buildEventPayload({
       invoiceId: invoice.id,
       paymentIntentId: "pi_replayed",
-      amountCents: 10000
+      amountReceived: 10000
     })
     const signature = signPayload(payload)
 
@@ -184,7 +185,7 @@ describe("stripe webhook receiver", () => {
     const payload = buildEventPayload({
       invoiceId: invoice.id,
       paymentIntentId: "pi_replayed_events",
-      amountCents: 10000
+      amountReceived: 10000
     })
     const signature = signPayload(payload)
 
@@ -201,13 +202,13 @@ describe("stripe webhook receiver", () => {
     const payload = buildEventPayload({
       invoiceId: invoice.id,
       paymentIntentId: "pi_forged",
-      amountCents: 30000
+      amountReceived: 30000
     })
     const signature = signPayload(
       buildEventPayload({
         invoiceId: invoice.id,
         paymentIntentId: "pi_forged",
-        amountCents: 100
+        amountReceived: 100
       })
     )
 
@@ -230,7 +231,7 @@ describe("stripe webhook receiver", () => {
     const payload = buildEventPayload({
       invoiceId: invoice.id,
       paymentIntentId: "pi_unsigned",
-      amountCents: 30000
+      amountReceived: 30000
     })
 
     const result = await handleStripeWebhook({
@@ -271,7 +272,7 @@ describe("stripe webhook receiver", () => {
     const payload = buildEventPayload({
       invoiceId: invoice.id,
       paymentIntentId: "pi_other_event",
-      amountCents: 30000,
+      amountReceived: 30000,
       type: "payment_intent.created"
     })
 
@@ -322,7 +323,7 @@ describe("stripe webhook receiver", () => {
     const payload = buildEventPayload({
       invoiceId: invoice.id,
       paymentIntentId: "pi_usd",
-      amountCents: 30000,
+      amountReceived: 30000,
       currency: "usd"
     })
 
@@ -344,7 +345,7 @@ describe("stripe webhook receiver", () => {
     const payload = buildEventPayload({
       invoiceId: invoice.id,
       paymentIntentId: "pi_overpaid",
-      amountCents: 30001
+      amountReceived: 30001
     })
 
     const result = await handleStripeWebhook({
@@ -366,10 +367,84 @@ describe("stripe webhook receiver", () => {
       expect.objectContaining({
         actorType: "system",
         actorId: "stripe.webhook",
-        authMethod: "provider_signature"
+        authMethod: "provider_signature",
+        metadata: {
+          reason: "overpaid",
+          paymentIntentId: "pi_overpaid",
+          amountCents: 30001,
+          stripeAmount: 30001,
+          stripeCurrency: "EUR"
+        }
       })
     ])
   })
+
+  test.each([
+    {
+      condition: "does not convert",
+      typed: "5",
+      invoiceCurrency: "UGX",
+      amountReceived: 450,
+      currency: "ugx",
+      reason: "amount_not_representable"
+    },
+    {
+      condition: "is in a currency with no rule",
+      typed: "1.250",
+      invoiceCurrency: "KWD",
+      amountReceived: 1250,
+      currency: "kwd",
+      reason: "amount_not_representable"
+    },
+    {
+      condition: "is in another currency, one with no rule",
+      typed: "300",
+      invoiceCurrency: "EUR",
+      amountReceived: 1250,
+      currency: "kwd",
+      reason: "currency_mismatch"
+    }
+  ])(
+    "refuses an intent and audits what Stripe took when its amount $condition",
+    async ({ typed, invoiceCurrency, amountReceived, currency, reason }) => {
+      const { handleStripeWebhook } = await import("../stripeWebhook")
+
+      const invoice = await makeInvoice({
+        status: "sent",
+        totalCents: toStoredAmount(typed, invoiceCurrency),
+        currency: invoiceCurrency
+      })
+      const payload = buildEventPayload({
+        invoiceId: invoice.id,
+        paymentIntentId: "pi_unconverted",
+        amountReceived,
+        currency
+      })
+
+      const result = await handleStripeWebhook({
+        payload,
+        signature: signPayload(payload),
+        ipAddress: null,
+        userAgent: null
+      })
+
+      expect(result).toEqual({ data: { status: "rejected", reason } })
+      expect(await listRecordedPayments(invoice.id)).toHaveLength(0)
+
+      const [entry] = await database
+        .select()
+        .from(auditLogs)
+        .where(eq(auditLogs.event, "payment.stripe.rejected"))
+
+      expect(entry?.metadata).toEqual({
+        reason,
+        paymentIntentId: "pi_unconverted",
+        amountCents: null,
+        stripeAmount: amountReceived,
+        stripeCurrency: currency.toUpperCase()
+      })
+    }
+  )
 
   test("reports the instance as unconfigured when no webhook secret is stored", async () => {
     const { handleStripeWebhook } = await import("../stripeWebhook")
@@ -393,7 +468,7 @@ describe("stripe webhook receiver", () => {
     const payload = buildEventPayload({
       invoiceId: invoice.id,
       paymentIntentId: "pi_audit",
-      amountCents: 30000
+      amountReceived: 30000
     })
 
     await handleStripeWebhook({

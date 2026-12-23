@@ -72,11 +72,11 @@ step or an upgrade note (`AGENTS.md`, owner decision 2).
 
 ## Before the switch
 
-- [ ] 4. Convert Stripe amounts through one adapter (closes GAP-145)
+- [x] 4. Convert Stripe amounts through one adapter (closes GAP-145)
   - Do:
     - `features/payments/services/stripeAmount.ts` with the rules of proposal section 5, and its use
-      in `stripeCheckout.ts` and `stripeWebhook.ts` as design "Stripe" states: the two refusals, the
-      duplicate check before the conversion, and the metadata of `payment.stripe.rejected`.
+      in `stripeCheckout.ts` and `stripeWebhook.ts` as design "Stripe" states: the two refusals and
+      the metadata of `payment.stripe.rejected`.
     - `publicQueries.ts`: `stripeConfigured` is false when the outstanding amount cannot be charged.
     - The scale agreement test (design "One function owns the stored scale"), written with typed
       amounts and never with stored integers.

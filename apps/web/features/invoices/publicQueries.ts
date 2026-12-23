@@ -5,6 +5,8 @@ import { matchesPublicToken } from "@/lib/publicToken"
 import { database } from "@/database"
 import { clients, creditNotes, invoices, projects } from "@/database/schema"
 
+import { decideInvoiceCheckout } from "@/features/payments/services"
+
 import { getPublicPaymentBlock } from "@/features/settings/server"
 
 import { listInvoiceLineItems, toInvoiceDetailLineItem } from "./queries"
@@ -95,7 +97,13 @@ export async function getPublicInvoice(input: unknown): Promise<PublicInvoice | 
       ibanDisplay: payment.paymentIbanDisplay,
       instructions: payment.paymentInstructions,
       hasBankTransferDetails: payment.hasBankTransferDetails,
-      stripeConfigured: payment.stripeConfigured
+      // The decision checkout itself makes, so the page never offers a card payment that checkout
+      // would refuse, such as one in a currency Stripe cannot charge.
+      stripeConfigured: decideInvoiceCheckout({
+        ...amounts,
+        currency: invoice.currency,
+        stripeConfigured: payment.stripeConfigured
+      }).payable
     },
     lineItems: rows.map(toInvoiceDetailLineItem),
     creditNotes: credits

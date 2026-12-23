@@ -174,7 +174,8 @@ export type PublicInvoiceIssuer = {
 
 // The payment affordances an anonymous holder may see. It is `PublicPaymentBlock` from
 // `@/features/settings/server` flattened onto the invoice, so the page never has to know that the
-// two come from different tables. `stripeConfigured` is a boolean and never a key.
+// two come from different tables. `stripeConfigured` is a boolean and never a key, and is also false
+// when this invoice cannot be paid by card.
 export type PublicInvoicePayment = {
   bankName: string | null
   ibanDisplay: string | null

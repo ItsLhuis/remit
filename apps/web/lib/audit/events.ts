@@ -275,7 +275,13 @@ export type AuditEventMap = AuditEventCatalog<{
     currency: string
   }
   "payment.stripe.recorded": PaymentAmounts & { paymentIntentId: string; settled: boolean }
-  "payment.stripe.rejected": { reason: string; paymentIntentId: string; amountCents: number }
+  "payment.stripe.rejected": {
+    reason: string
+    paymentIntentId: string
+    amountCents: number | null
+    stripeAmount: number
+    stripeCurrency: string
+  }
   "payment.stripe.signature_rejected": { route: string }
 
   "recurring_invoice.created": RecurringSchedule

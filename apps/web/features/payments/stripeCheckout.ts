@@ -59,6 +59,7 @@ export async function startInvoiceCheckout({
     totalCents: invoice.totalCents,
     amountPaidCents: invoice.amountPaidCents,
     creditedCents: invoice.creditedCents,
+    currency: invoice.currency,
     stripeConfigured: configuration !== null
   })
 
@@ -83,7 +84,8 @@ export async function startInvoiceCheckout({
     secretKey: configuration.secretKey,
     token,
     invoice,
-    amountCents: decision.amountCents
+    amountCents: decision.amountCents,
+    stripeAmount: decision.stripeAmount
   })
 
   if (!session) return { error: t("invoices.public.payment.startFailed") }
@@ -110,6 +112,7 @@ type CheckoutSessionInput = {
   token: string
   invoice: InvoiceCheckoutTarget
   amountCents: number
+  stripeAmount: number
 }
 
 // The whole trust boundary of hosted checkout is the amount and the metadata key set
@@ -118,7 +121,8 @@ async function createCheckoutSession({
   secretKey,
   token,
   invoice,
-  amountCents
+  amountCents,
+  stripeAmount
 }: CheckoutSessionInput): Promise<{ id: string; url: string } | null> {
   const stripe = new Stripe(secretKey, {
     apiVersion: STRIPE_API_VERSION,
@@ -135,7 +139,7 @@ async function createCheckoutSession({
             quantity: 1,
             price_data: {
               currency: invoice.currency.toLowerCase(),
-              unit_amount: amountCents,
+              unit_amount: stripeAmount,
               product_data: {
                 name: t("invoices.public.payment.lineItemName", { number: invoice.number })
               }

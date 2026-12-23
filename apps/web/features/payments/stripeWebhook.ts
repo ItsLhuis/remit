@@ -10,7 +10,8 @@ import { database } from "@/database"
 
 import { emitInvoiceSettled, emitPaymentReceived } from "./events"
 import { revalidatePaymentPaths } from "./mutationContext"
-import { recordStripePaymentWrite, type PaymentRejectionReason } from "./paymentWrites"
+import { recordStripePaymentWrite, type StripePaymentRejectionReason } from "./paymentWrites"
+import { fromStripeAmount } from "./services"
 
 // The receiver behind `POST /api/webhooks/stripe`. It sits here rather than in the route so the
 // route stays the thin HTTP shell `routes.md` asks for, and so the same logic is reachable from a
@@ -24,7 +25,7 @@ export type StripeWebhookOutcome =
   | { status: "recorded"; paymentId: string; invoiceId: string; settled: boolean }
   | { status: "duplicate"; paymentId: string }
   | { status: "ignored"; reason: "unhandled_event" | "unlinked_intent" }
-  | { status: "rejected"; reason: PaymentRejectionReason }
+  | { status: "rejected"; reason: StripePaymentRejectionReason }
 
 export type StripeWebhookFailure = "not_configured" | "invalid_signature"
 
@@ -91,10 +92,14 @@ export async function handleStripeWebhook(
   if (!parsed.success) return { data: { status: "ignored", reason: "unlinked_intent" } }
 
   const invoiceId = parsed.data.metadata.remit_invoice_id
+  const stripeAmount = parsed.data.amount_received
+  const currency = parsed.data.currency.toUpperCase()
+
+  const amountCents = fromStripeAmount(stripeAmount, currency)
   const result = await recordStripePaymentWrite({
     invoiceId,
-    amountCents: parsed.data.amount_received,
-    currency: parsed.data.currency.toUpperCase(),
+    amountCents,
+    currency,
     // Stripe stamps `created` in whole seconds since the epoch.
     paidAt: new Date(parsed.data.created * 1000),
     stripePaymentIntentId: parsed.data.id
@@ -105,7 +110,9 @@ export async function handleStripeWebhook(
   }
 
   // A verified event Remit refuses is worth a permanent record: it means Stripe moved money that the
-  // aggregate could not accept, and somebody has to reconcile it by hand.
+  // aggregate could not accept, and somebody has to reconcile it by hand. Stripe's own integer and
+  // currency are what that person finds in Stripe, and `amountCents` is null when they do not
+  // convert.
   if (result.status === "rejected") {
     logger.error(
       { action: "handleStripeWebhook", invoiceId, reason: result.reason },
@@ -118,7 +125,9 @@ export async function handleStripeWebhook(
       metadata: {
         reason: result.reason,
         paymentIntentId: parsed.data.id,
-        amountCents: parsed.data.amount_received
+        amountCents,
+        stripeAmount,
+        stripeCurrency: currency
       },
       ipAddress: request.ipAddress,
       userAgent: request.userAgent

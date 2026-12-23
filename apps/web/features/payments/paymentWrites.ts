@@ -47,10 +47,14 @@ export type PaymentWriteResult =
   | { status: "applied"; payment: AppliedPayment }
   | { status: "rejected"; reason: PaymentRejectionReason }
 
-// Only the Stripe path can be a replay, so only its result carries that case; the manual paths would
-// have to handle a branch they can never reach.
+export type StripePaymentRejectionReason = PaymentRejectionReason | "amount_not_representable"
+
+// Only the Stripe path can be a replay or bring an amount in another scale, so only its result
+// carries those cases; the manual paths would have to handle branches they can never reach.
 export type StripePaymentWriteResult =
-  PaymentWriteResult | { status: "duplicate"; paymentId: string }
+  | { status: "applied"; payment: AppliedPayment }
+  | { status: "rejected"; reason: StripePaymentRejectionReason }
+  | { status: "duplicate"; paymentId: string }
 
 export type RecordPaymentWriteInput = {
   invoiceId: string
@@ -63,7 +67,9 @@ export type RecordPaymentWriteInput = {
 
 export type RecordStripePaymentWriteInput = {
   invoiceId: string
-  amountCents: number
+  // Null when Stripe's amount does not convert (`services/stripeAmount.ts`). It is refused here and
+  // not by the caller, so that an intent with a more telling fault is refused for that one.
+  amountCents: number | null
   currency: string
   paidAt: Date
   stripePaymentIntentId: string
@@ -142,6 +148,10 @@ export async function recordStripePaymentWrite(
 
     if (input.currency !== invoice.currency) {
       return { status: "rejected", reason: "currency_mismatch" }
+    }
+
+    if (input.amountCents === null) {
+      return { status: "rejected", reason: "amount_not_representable" }
     }
 
     // Read under the invoice lock, so two deliveries of the same event serialise here rather than

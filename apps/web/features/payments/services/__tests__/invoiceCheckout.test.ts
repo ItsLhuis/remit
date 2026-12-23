@@ -9,10 +9,11 @@ describe("decideInvoiceCheckout", () => {
       totalCents: 30000,
       amountPaidCents: 0,
       creditedCents: 0,
+      currency: "EUR",
       stripeConfigured: true
     })
 
-    expect(decision).toEqual({ payable: true, amountCents: 30000 })
+    expect(decision).toEqual({ payable: true, amountCents: 30000, stripeAmount: 30000 })
   })
 
   test("charges only the outstanding balance when the invoice is partially paid", () => {
@@ -21,10 +22,11 @@ describe("decideInvoiceCheckout", () => {
       totalCents: 30000,
       amountPaidCents: 12500,
       creditedCents: 0,
+      currency: "EUR",
       stripeConfigured: true
     })
 
-    expect(decision).toEqual({ payable: true, amountCents: 17500 })
+    expect(decision).toEqual({ payable: true, amountCents: 17500, stripeAmount: 17500 })
   })
 
   test("charges the credited balance when credit notes stand against the invoice", () => {
@@ -33,10 +35,11 @@ describe("decideInvoiceCheckout", () => {
       totalCents: 30000,
       amountPaidCents: 5000,
       creditedCents: 10000,
+      currency: "EUR",
       stripeConfigured: true
     })
 
-    expect(decision).toEqual({ payable: true, amountCents: 15000 })
+    expect(decision).toEqual({ payable: true, amountCents: 15000, stripeAmount: 15000 })
   })
 
   test("refuses an invoice its credit notes have already covered", () => {
@@ -45,6 +48,7 @@ describe("decideInvoiceCheckout", () => {
       totalCents: 30000,
       amountPaidCents: 20000,
       creditedCents: 10000,
+      currency: "EUR",
       stripeConfigured: true
     })
 
@@ -57,6 +61,7 @@ describe("decideInvoiceCheckout", () => {
       totalCents: 30000,
       amountPaidCents: 0,
       creditedCents: 0,
+      currency: "EUR",
       stripeConfigured: false
     })
 
@@ -69,6 +74,7 @@ describe("decideInvoiceCheckout", () => {
       totalCents: 30000,
       amountPaidCents: 0,
       creditedCents: 0,
+      currency: "EUR",
       stripeConfigured: true
     })
 
@@ -81,6 +87,7 @@ describe("decideInvoiceCheckout", () => {
       totalCents: 30000,
       amountPaidCents: 30000,
       creditedCents: 0,
+      currency: "EUR",
       stripeConfigured: true
     })
 
@@ -93,6 +100,7 @@ describe("decideInvoiceCheckout", () => {
       totalCents: 0,
       amountPaidCents: 0,
       creditedCents: 0,
+      currency: "EUR",
       stripeConfigured: true
     })
 
@@ -105,10 +113,40 @@ describe("decideInvoiceCheckout", () => {
       totalCents: 30000,
       amountPaidCents: 45000,
       creditedCents: 0,
+      currency: "EUR",
       stripeConfigured: true
     })
 
     expect(decision).toEqual({ payable: false, reason: "nothing_outstanding" })
+  })
+
+  test("refuses a currency Stripe gives no rule for", () => {
+    const decision = decideInvoiceCheckout({
+      status: "sent",
+      totalCents: 30000,
+      amountPaidCents: 0,
+      creditedCents: 0,
+      currency: "KWD",
+      stripeConfigured: true
+    })
+
+    expect(decision).toEqual({ payable: false, reason: "currency_not_chargeable" })
+  })
+
+  test("refuses an amount Stripe cannot represent, even one payment away from one it can", () => {
+    const invoice = {
+      status: "sent",
+      totalCents: 1750,
+      creditedCents: 0,
+      currency: "MGA",
+      stripeConfigured: true
+    } as const
+
+    const unpaid = decideInvoiceCheckout({ ...invoice, amountPaidCents: 0 })
+    const paidDown = decideInvoiceCheckout({ ...invoice, amountPaidCents: 1050 })
+
+    expect(unpaid).toEqual({ payable: false, reason: "amount_not_representable" })
+    expect(paidDown).toEqual({ payable: true, amountCents: 700, stripeAmount: 7 })
   })
 })
 

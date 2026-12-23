@@ -8,6 +8,7 @@ import { auditLogs, invoices, payments, settings } from "@/database/schema"
 
 import { makeCreditNote, makeInvoice, makeSettings } from "@/tests/factories"
 import { database } from "@/tests/integration/database"
+import { toStoredAmount } from "@/tests/support/storedAmount"
 
 const mocks = vi.hoisted(() => ({
   createSession: vi.fn(),
@@ -179,6 +180,52 @@ describe("public invoice checkout", () => {
     expect(updated?.status).toBe("paid")
   })
 
+  test.each([
+    { typed: "12.34", currency: "EUR", unitAmount: 1234 },
+    { typed: "500", currency: "JPY", unitAmount: 500 },
+    { typed: "7", currency: "MGA", unitAmount: 7 },
+    { typed: "5", currency: "UGX", unitAmount: 500 },
+    { typed: "5", currency: "ISK", unitAmount: 500 }
+  ])(
+    "sends Stripe $unitAmount for $typed $currency and records what the invoice asked for",
+    async ({ typed, currency, unitAmount }) => {
+      const { startPublicInvoiceCheckout } = await import("@/features/invoices/server")
+      const { handleStripeWebhook } = await import("../stripeWebhook")
+
+      const totalCents = toStoredAmount(typed, currency)
+      const invoice = await makeInvoice({ status: "sent", totalCents, currency })
+
+      await startPublicInvoiceCheckout({
+        token: publicTokenOf(invoice),
+        ipAddress: null,
+        userAgent: null
+      })
+
+      const [params, options] = lastCreateSessionCall()
+
+      expect(params.line_items?.[0]?.price_data?.unit_amount).toBe(unitAmount)
+      expect(options.idempotencyKey).toBe(`remit_invoice_checkout_${invoice.id}_${totalCents}`)
+
+      const payload = buildSucceededEventFor(params)
+      const settled = await handleStripeWebhook({
+        payload,
+        signature: signPayload(payload),
+        ipAddress: null,
+        userAgent: null
+      })
+
+      expect(settled).toMatchObject({ data: { status: "recorded", settled: true } })
+
+      const [recorded] = await database
+        .select()
+        .from(payments)
+        .where(eq(payments.invoiceId, invoice.id))
+
+      expect(recorded).toMatchObject({ method: "stripe", currency })
+      expect(Number(recorded?.amountCents)).toBe(totalCents)
+    }
+  )
+
   test("charges the amount the invoice says is outstanding, never one supplied by a caller", async () => {
     const { startPublicInvoiceCheckout } = await import("@/features/invoices/server")
 
@@ -301,7 +348,7 @@ describe("public invoice checkout", () => {
 
 describe("public invoice checkout refusals", () => {
   // Every refusal answers with the same message an unknown token answers with, so a caller cannot
-  // tell any of these five states apart from each other or from a token that never existed.
+  // tell any of these states apart from each other or from a token that never existed.
   async function expectIndistinguishableRefusal(token: string) {
     const { startPublicInvoiceCheckout } = await import("@/features/invoices/server")
 
@@ -359,6 +406,17 @@ describe("public invoice checkout refusals", () => {
     await setStripeSettings({ stripeSecretKey: null, stripeWebhookSecret: null })
 
     const invoice = await makeInvoice({ status: "sent", totalCents: 30000 })
+
+    await expectIndistinguishableRefusal(publicTokenOf(invoice))
+  })
+
+  test.each([
+    { typed: "7.50", currency: "MGA" },
+    { typed: "1.250", currency: "KWD" },
+    { typed: "1.250", currency: "IQD" }
+  ])("refuses $typed $currency, which Stripe cannot charge", async ({ typed, currency }) => {
+    const totalCents = toStoredAmount(typed, currency)
+    const invoice = await makeInvoice({ status: "sent", totalCents, currency })
 
     await expectIndistinguishableRefusal(publicTokenOf(invoice))
   })

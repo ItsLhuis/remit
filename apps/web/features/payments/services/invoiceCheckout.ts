@@ -3,15 +3,26 @@ import {
   type InvoiceOutstandingInput
 } from "@/features/invoices/services"
 
+import { hasStripeAmountRule, toStripeAmount } from "./stripeAmount"
+
 export type InvoiceCheckoutInput = InvoiceOutstandingInput & {
   status: "draft" | "sent" | "paid"
+  currency: string
   stripeConfigured: boolean
 }
 
-export type InvoiceCheckoutRefusal = "not_configured" | "invoice_not_issued" | "nothing_outstanding"
+export type InvoiceCheckoutRefusal =
+  | "not_configured"
+  | "invoice_not_issued"
+  | "nothing_outstanding"
+  | "currency_not_chargeable"
+  | "amount_not_representable"
 
+// `amountCents` is Remit's amount and `stripeAmount` the same amount as Stripe writes it, which is
+// the only one of the two a session may be opened with.
 export type InvoiceCheckoutDecision =
-  { payable: true; amountCents: number } | { payable: false; reason: InvoiceCheckoutRefusal }
+  | { payable: true; amountCents: number; stripeAmount: number }
+  | { payable: false; reason: InvoiceCheckoutRefusal }
 
 // Whether a Checkout Session may be started for an invoice, and for how much. The amount is derived
 // here and nowhere else, so a caller cannot be talked into charging a number that arrived in a
@@ -24,10 +35,10 @@ export type InvoiceCheckoutDecision =
 // notes included, so the card is never charged more than the client was shown.
 //
 // The refusals are ordered by what a caller may learn: configuration is a property of the instance
-// and says nothing about the token, so it is checked first; the two invoice-shaped refusals below it
-// are collapsed into one response by the route.
+// and says nothing about the token, so it is checked first; the invoice-shaped refusals below it are
+// collapsed into one response by the route.
 export function decideInvoiceCheckout(invoice: InvoiceCheckoutInput): InvoiceCheckoutDecision {
-  const { status, stripeConfigured } = invoice
+  const { status, currency, stripeConfigured } = invoice
 
   if (!stripeConfigured) return { payable: false, reason: "not_configured" }
 
@@ -40,7 +51,13 @@ export function decideInvoiceCheckout(invoice: InvoiceCheckoutInput): InvoiceChe
 
   if (outstandingCents <= 0) return { payable: false, reason: "nothing_outstanding" }
 
-  return { payable: true, amountCents: outstandingCents }
+  if (!hasStripeAmountRule(currency)) return { payable: false, reason: "currency_not_chargeable" }
+
+  const stripeAmount = toStripeAmount(outstandingCents, currency)
+
+  if (stripeAmount === null) return { payable: false, reason: "amount_not_representable" }
+
+  return { payable: true, amountCents: outstandingCents, stripeAmount }
 }
 
 // The Stripe idempotency key for the session this decision authorises. Two submissions that would

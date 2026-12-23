@@ -15,6 +15,7 @@ import {
   makeSettings
 } from "@/tests/factories"
 import { database } from "@/tests/integration/database"
+import { toStoredAmount } from "@/tests/support/storedAmount"
 
 import { getPublicInvoice } from "../publicQueries"
 import { recordPublicInvoiceView } from "../publicView"
@@ -266,6 +267,33 @@ describe("getPublicInvoice payment affordances", () => {
 
     expect(result?.payment.stripeConfigured).toBe(false)
   })
+
+  test.each([
+    { typed: "7", currency: "MGA", offered: true },
+    { typed: "7.50", currency: "MGA", offered: false },
+    { typed: "1.250", currency: "KWD", offered: false },
+    { typed: "1.250", currency: "IQD", offered: false }
+  ])(
+    "offers card payment only for an amount Stripe can charge when $typed $currency is owed",
+    async ({ typed, currency, offered }) => {
+      await setPaymentSettings({
+        paymentBankName: "Acme Bank",
+        stripeSecretKey: "sk_test_never_public",
+        stripeWebhookSecret: "whsec_never_public"
+      })
+      const { invoice } = await makeSentInvoice({
+        currency,
+        subtotalCents: toStoredAmount(typed, currency),
+        taxAmountCents: 0,
+        totalCents: toStoredAmount(typed, currency)
+      })
+
+      const result = await getPublicInvoice({ token: invoice.publicToken })
+
+      expect(result?.payment.stripeConfigured).toBe(offered)
+      expect(result?.payment.hasBankTransferDetails).toBe(true)
+    }
+  )
 
   test("offers both methods when both are configured", async () => {
     await setPaymentSettings({
