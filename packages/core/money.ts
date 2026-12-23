@@ -19,9 +19,10 @@ export const QUANTITY_DECIMALS = 6
 export const UNIT_PRICE_DECIMALS = 10
 export const PERCENTAGE_DECIMALS = 6
 
-// The scale amounts are stored at, and the only place it comes from. It is not the number of
-// decimals a currency has, which is `getCurrencyDigits`: 500 JPY is stored as 50000 and shown with
-// none.
+// The scale amounts are stored at, and the only place a helper given a currency reads it from. Given
+// none, `parseAmountToCents`, `isValidAmount` and `formatCentsForInput` assume two decimals. The
+// scale is not the number of decimals a currency has, which is `getCurrencyDigits`: 500 JPY is
+// stored as 50000 and shown with none.
 export function getAmountDigits(currency: string): number {
   // Called for its refusal: an amount in a currency with no minor unit has no scale to read it at.
   getCurrencyDigits(currency)

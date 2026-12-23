@@ -1,8 +1,7 @@
 # Money
 
-The rules every amount in Remit shares: which currencies exist and how many decimals each has, how
-an amount is computed without losing a minor unit, and how it is written on a page, a document or an
-export.
+The rules every amount in Remit shares: how many decimals a currency has, how an amount is computed
+without losing a minor unit, and how it is written on a page, a document or an export.
 
 ## Status
 
@@ -10,11 +9,11 @@ draft
 
 ## Requirements
 
-### Requirement: Currencies come from the ISO 4217 table
+### Requirement: The decimals of a currency come from the ISO 4217 table
 
-The system SHALL take the code, the name and the number of decimals of a currency from one ISO 4217
-table that keeps withdrawn currencies, and SHALL refuse to show an amount, or to parse one in a
-currency, when its code is unknown or ISO gives it no minor unit.
+The system SHALL take the number of decimals of a currency from one ISO 4217 table that keeps
+withdrawn currencies, and SHALL refuse to show an amount, or to parse one in a currency, when its
+code is unknown or ISO gives it no minor unit.
 
 #### Scenario: A currency whose decimals are not two
 
@@ -72,7 +71,9 @@ Enforced by: `packages/core/__tests__/decimal.test.ts` `packages/core/__tests__/
 
 The formatters of `packages/core` SHALL show an amount with exactly the decimals the table gives its
 currency, a unit price with at least those and at most ten, and a quantity or a percentage with at
-most six and no trailing zeros. They SHALL NOT use the decimals `Intl` has for a currency.
+most six and no trailing zeros. They SHALL NOT use the decimals `Intl` has for a currency. The
+exception is the compact format, which SHALL show an amount of 10,000 major units or more, of either
+sign, in the compact notation of the locale with at most one decimal.
 
 #### Scenario: Currencies for which Intl shows other decimals
 
@@ -83,6 +84,11 @@ most six and no trailing zeros. They SHALL NOT use the decimals `Intl` has for a
 
 - WHEN 1.25 KWD and 500 JPY are shown
 - THEN they read 1.250 and 500
+
+#### Scenario: A large amount in the compact format
+
+- WHEN 9,999.99 HUF, 10,000 JPY and 1,234,567.89 USD are shown in the compact format in English
+- THEN they read 9,999.99, 10K and 1.2M
 
 #### Scenario: A price below one minor unit
 
@@ -114,11 +120,13 @@ stored scale cannot hold it: `parseAmountToCents` takes 1.250 in KWD and refuses
 `toMajorUnits` goes the other way, and gives `Intl` a decimal string.
 
 `parseAmountToCents`, `isValidAmount` and `formatCentsForInput` read and write two decimals when the
-caller names no currency, and no form or export names one.
+caller names no currency, and no form or export names one. Without a currency they also check no
+range, so the refusal of a result too large to hold does not cover them: `parseAmountToCents` reads
+90071992547409.93 as 9,007,199,254,740,992, and refuses it in EUR.
 
-`formatCurrency` and `formatCompactCurrency` also show a number that is not an amount, such as an
-axis tick between two minor units or a form's live total beyond the safe range, instead of failing
-the page that renders it. The operations and `toMajorUnits` refuse such a number.
+`formatCurrency` and `formatCompactCurrency` also show a number that is not an amount, such as a
+form's live total beyond the safe range, instead of failing the page that renders it. The operations
+and `toMajorUnits` refuse such a number.
 
 The tax-rate list shows percentages through `formatPercentage`. Documents print the quantity and the
 percentages of a line as the database returns them, and print unit prices as amounts.

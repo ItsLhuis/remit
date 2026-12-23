@@ -204,11 +204,12 @@ describe("compareAmounts", () => {
     expect(compareAmounts(fiveHundredYen, fiveHundredEuros)).toBe(0)
   })
 
-  test("tells apart the two largest amounts", () => {
-    const largest = { amount: 9007199254740991, currency: "EUR" }
-    const next = { amount: 9007199254740990, currency: "KWD" }
+  // Not the two largest amounts: a comparison in floats still tells those apart, and loses this pair.
+  test("tells apart two amounts one minor unit apart near the end of the safe range", () => {
+    const larger = { amount: 9007199254740990, currency: "EUR" }
+    const smaller = { amount: 9007199254740989, currency: "KWD" }
 
-    expect(compareAmounts(largest, next)).toBeGreaterThan(0)
+    expect(compareAmounts(larger, smaller)).toBeGreaterThan(0)
   })
 
   test("throws when an amount is not a safe integer", () => {

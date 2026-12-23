@@ -156,8 +156,7 @@ describe("formatCompactCurrency", () => {
     expect(formatCompactCurrency(-1250000, "KWD", "en-US")).toBe("-KWD\u00a012.5K")
   })
 
-  // A chart places its axis ticks between two minor units when the values are small.
-  test("rounds a tick between two minor units instead of throwing", () => {
+  test("rounds a number between two minor units instead of throwing", () => {
     expect(formatCompactCurrency(12.5, "EUR", "en-US")).toBe("€0.13")
     expect(formatCompactCurrency(0.25, "EUR", "en-US")).toBe("€0.00")
   })

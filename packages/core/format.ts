@@ -108,7 +108,8 @@ export function formatMonthYear(monthKey: string, locale: string): string {
 }
 
 // `Intl` has its own digits for a currency, and they are not always those of ISO 4217: it shows no
-// decimals for HUF, IDR or COP. Every currency formatter therefore states them from the table.
+// decimals for HUF, IDR or COP. Every currency formatter therefore states them from the table, except
+// `formatCompactCurrency` for an amount large enough to abbreviate, which shows at most one.
 export function formatCurrency(cents: number, currency: string, locale?: string): string {
   const digits = getCurrencyDigits(currency)
 
@@ -217,11 +218,10 @@ export function formatBytes(bytes: number, locale: string): string {
   return `${formattedValue} ${FILE_SIZE_UNITS[unitIndex]}`
 }
 
-// An amount reaches `Intl` as a decimal string, which it formats without a float. Two numbers that
-// are not amounts go through a float instead of throwing, because a throw here takes the page down:
-// a chart's axis tick can fall between two minor units, and a form's live preview can price what is
-// being typed beyond the safe range. Zero goes with them because BigInt would drop the sign of a
-// negated zero.
+// An amount reaches `Intl` as a decimal string, which it formats without a float. A number that is
+// not an amount goes through a float instead of throwing, because a throw here takes the page down
+// and a form's live preview can price what is being typed beyond the safe range. Zero goes with it
+// because BigInt would drop the sign of a negated zero.
 function formatAmount(formatter: Intl.NumberFormat, cents: number, currency: string): string {
   if (cents === 0 || !Number.isSafeInteger(cents)) {
     return formatter.format(cents / 10 ** getAmountDigits(currency))
