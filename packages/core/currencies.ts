@@ -3,9 +3,9 @@
 // A code the historical list repeats keeps the name and the date of its last withdrawal.
 //
 // The historical list gives no minor units, so a withdrawn code has no exponent here. ANG, BGN, EEK,
-// HRK, LTL, LVL, SLL and VEF are the exception: `CurrencySelect` has offered them, so a record can
-// hold one, and each had two decimals. A currency withdrawn after these lists keeps the exponent of
-// its row, because the amounts already stored in it cannot be read without one.
+// HRK, LTL, LVL, SLL and VEF are the exception: each had two decimals, which this table fills in. A
+// currency withdrawn after these lists keeps the exponent of its row, because the amounts already
+// stored in it cannot be read without one.
 
 export type Currency = {
   code: string
