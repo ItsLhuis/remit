@@ -96,12 +96,12 @@ function toPublicPaymentBlock(row: PublicPaymentBlockRow | null): PublicPaymentB
     paymentInstructions,
     hasBankTransferDetails: Boolean(bankName || paymentIbanDisplay || paymentInstructions),
     // Both secrets, matching `getStripeConfiguration` in `features/payments/stripeWebhook.ts` and
-    // `stripeCheckout.ts` exactly. This boolean is what decides whether an anonymous client is shown
-    // a pay button, and a secret key without a webhook secret is the one configuration that would
-    // take a client's money and record nothing: the session completes, the event arrives, and the
-    // signature has nothing to verify against. The publishable key is not consulted because a
-    // server-side hosted Checkout Session does not need one. Neither value travels past this
-    // boolean.
+    // `stripeCheckout.ts` exactly. `decideInvoiceCheckout` (`features/payments/services`) decides
+    // whether an anonymous client is shown a pay button, and refuses when this boolean is false: a
+    // secret key without a webhook secret is the one configuration that would take a client's money
+    // and record nothing, because the session completes, the event arrives, and the signature has
+    // nothing to verify against. The publishable key is not consulted because a server-side hosted
+    // Checkout Session does not need one. Neither value travels past this boolean.
     stripeConfigured: Boolean(row?.stripeSecretKey && row.stripeWebhookSecret)
   }
 }

@@ -70,7 +70,8 @@ Enforced by: `apps/web/features/payments/services/__tests__/stripeAmount.test.ts
 
 `apps/web/features/payments/services/stripeAmount.ts` holds Stripe's rules and converts in both
 directions. It reads the scale of a stored amount from `getAmountDigits`, like every helper of the
-`money` capability, and returns null for an amount it cannot convert exactly.
+`money` capability that reads or writes a stored amount in a currency, and returns null for an
+amount it cannot convert exactly.
 
 `decideInvoiceCheckout` (`services/invoiceCheckout.ts`) decides whether an invoice can be paid by
 card and for how much. `stripeCheckout.ts` opens the session from that decision, and
@@ -90,7 +91,10 @@ session fails to open: the client is told the payment could not start, and nothi
 
 The lists in `stripeAmount.ts` are copied from Stripe's
 [Supported currencies](https://docs.stripe.com/currencies) page. A currency the page gives no rule
-for, as every one with three decimals, takes no card payment. Rejected: deriving the scale from ISO
+for, as every one with three decimals, takes no card payment. The page states its two-decimal
+default for the currencies Stripe supports, so the default is applied only to current currencies: a
+withdrawn code such as BGN, or a fund code such as COU, is not assumed to be supported, although
+both have two decimals, and takes no card payment either. Rejected: deriving the scale from ISO
 4217, which is wrong for MGA, ISK and UGX; guessing it for the rest, which charges a multiple or a
 fraction of what is due and settles the invoice all the same.
 

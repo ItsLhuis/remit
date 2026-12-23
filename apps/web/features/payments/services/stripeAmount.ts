@@ -7,7 +7,10 @@ import {
 
 // The one place an amount crosses between Remit and Stripe. The rules are those of Stripe's
 // Supported currencies page (https://docs.stripe.com/currencies), as read on 2026-12-23. By default
-// Stripe takes minor units; the two lists below are the exceptions the page names.
+// Stripe takes minor units; the two lists below are the exceptions the page names. The page states
+// that default for the currencies Stripe supports, so `getStripeAmountRule` applies it only to
+// current currencies: a withdrawn code (BGN) or a fund code (COU) is not assumed to be supported,
+// although both have two decimals.
 //
 // The lists are literals because they are Stripe's and not ISO 4217's: the ariary has two decimals
 // in ISO and is sent without them, and the króna and the Uganda shilling have none and are sent with
