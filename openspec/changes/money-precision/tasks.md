@@ -39,7 +39,7 @@ step or an upgrade note (`AGENTS.md`, owner decision 2).
     duplicate code or numeric code among current entries.
   - Verify: `pnpm exec vitest run packages/core/__tests__/currencies.test.ts tests/docs`
 
-- [ ] 2. Add exact decimal arithmetic to `packages/core`
+- [x] 2. Add exact decimal arithmetic to `packages/core`
   - Do:
     - `packages/core/decimal.ts` on BigInt: `parseDecimal`, `multiplyDecimals`, `roundQuotient` with
       `halfAwayFromZero` (default) and `halfEven`, and a normalizer that drops trailing zeros.

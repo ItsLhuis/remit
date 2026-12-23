@@ -1,6 +1,7 @@
 export * from "./csv"
 export * from "./currencies"
 export * from "./datetime"
+export * from "./decimal"
 export * from "./format"
 export * from "./html"
 export * from "./locale"
