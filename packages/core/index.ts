@@ -1,4 +1,5 @@
 export * from "./csv"
+export * from "./currencies"
 export * from "./datetime"
 export * from "./format"
 export * from "./html"

@@ -24,7 +24,7 @@ step or an upgrade note (`AGENTS.md`, owner decision 2).
 
 ## Core
 
-- [ ] 1. Add the ISO 4217 table to `packages/core`
+- [x] 1. Add the ISO 4217 table to `packages/core`
   - Do:
     - `packages/core/currencies.ts`: code, numeric code, ISO name, exponent (null when ISO gives
       none), fund flag and withdrawal month, from the SIX lists the proposal dates. The header names

@@ -76,15 +76,15 @@ rewrites them, never as a bulk move.
 
 ## `packages/core`
 
-`@remit/core` holds the pure helpers every layer shares: money parsing (`money.ts`), date-time
-conversion (`datetime.ts`), locale-aware formatting (`format.ts`), formatting locales (`locale.ts`),
-CSV serialization (`csv.ts`), HTML escaping (`html.ts`), URL checks (`url.ts`) and string helpers
-(`string.ts`). Callers import it only through its `index.ts` door
-(`import { formatCurrency } from "@remit/core"`); files inside the package import each other by
-relative path, and their tests sit in `packages/core/__tests__/`. `apps/web/lib/utils/` keeps the
-helpers that need the browser, the request or a web-only library (`cn`, `dataTable`,
-`exportTableToCsv`, `downloadCsv`, `request`, `response`, `searchParams`) and does not re-export
-core.
+`@remit/core` holds the pure helpers every layer shares: money parsing (`money.ts`), the ISO 4217
+currency table (`currencies.ts`), date-time conversion (`datetime.ts`), locale-aware formatting
+(`format.ts`), formatting locales (`locale.ts`), CSV serialization (`csv.ts`), HTML escaping
+(`html.ts`), URL checks (`url.ts`) and string helpers (`string.ts`). Callers import it only through
+its `index.ts` door (`import { formatCurrency } from "@remit/core"`); files inside the package
+import each other by relative path, and their tests sit in `packages/core/__tests__/`.
+`apps/web/lib/utils/` keeps the helpers that need the browser, the request or a web-only library
+(`cn`, `dataTable`, `exportTableToCsv`, `downloadCsv`, `request`, `response`, `searchParams`) and
+does not re-export core.
 
 The package runs in the browser, the Next.js server, the worker bundle and a unit test, so it is
 pure throughout: no `next`, `react`, `drizzle-orm` or `postgres` import, no Node IO module (`fs`,
