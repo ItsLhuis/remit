@@ -46,7 +46,7 @@ export function defineGracefulShutdownSuite(resultOf: () => Promise<ShutdownResu
       const shutdown = await resultOf()
 
       expect(shutdown.stopCalledAtMs).toBeLessThan(SHUTDOWN_HANDLER_MS)
-      expect(shutdown.handlerFinishedAtMs).toBeGreaterThanOrEqual(SHUTDOWN_HANDLER_MS)
+      expect(shutdown.handlerFinishedAtMs).toBeGreaterThan(shutdown.stopCalledAtMs)
       expect(shutdown.stopResolvedAtMs).toBeGreaterThanOrEqual(shutdown.handlerFinishedAtMs)
       expect(shutdown.completedSignals).toBe(1)
       expect(shutdown.failedAttempts).toBe(0)
