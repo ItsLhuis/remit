@@ -69,6 +69,16 @@ function workerEntrypoint(): string {
   return command.join(" ")
 }
 
+// Where the image keeps the `remit:*` scripts: the runner stage's final `WORKDIR`. The `worker` stage
+// moves on to its own package, so a command run in that container has to name this directory.
+function operatorCommandDirectory(): string {
+  const runner = read("Dockerfile")
+    .split(/^(?=FROM )/m)
+    .find((stage) => /^FROM \S+ AS runner$/m.test(stage))
+
+  return [...(runner ?? "").matchAll(/^WORKDIR (\S+)$/gm)].at(-1)?.[1] ?? ""
+}
+
 // The text under each top-level key of docker-compose.yml, and under each of its services.
 function composeTopLevel(): Record<string, string> {
   return Object.fromEntries(
@@ -140,6 +150,17 @@ describe("worker packaging", () => {
   })
 })
 
+const OPERATOR_COMMAND_FILES = [
+  "scripts/host/upgrade.sh",
+  ".github/workflows/install.yml",
+  "docs/operations/BACKUP.md",
+  "docs/operations/INSTALL.md",
+  "docs/operations/RESTORE.md",
+  "docs/operations/UPGRADE.md",
+  "apps/web/scripts/README.md",
+  ...readdirSync(join(repoRoot, "docs", "deploy")).map((name) => `docs/deploy/${name}`)
+]
+
 describe("audit signing key deployment", () => {
   // The web server must never hold the key that signs the audit log's checkpoints.
   test("only the worker holds the signing key secret and the variable that names it", () => {
@@ -196,30 +217,41 @@ describe("audit signing key deployment", () => {
   // Only the worker holds the signing key, and backup, restore and the audit commands refuse
   // without it. Every line that runs one in a container must name the worker.
   test("host scripts and runbooks run the keyed commands in the worker", () => {
-    const paths = [
-      "scripts/host/upgrade.sh",
-      ".github/workflows/install.yml",
-      "docs/operations/BACKUP.md",
-      "docs/operations/INSTALL.md",
-      "docs/operations/RESTORE.md",
-      "docs/operations/UPGRADE.md",
-      "apps/web/scripts/README.md",
-      ...readdirSync(join(repoRoot, "docs", "deploy")).map((name) => `docs/deploy/${name}`)
-    ]
-    const inApp = paths.flatMap((path) =>
+    const inApp = OPERATOR_COMMAND_FILES.flatMap((path) =>
       read(path)
         .split("\n")
         .filter(
           (line) =>
             /\bexec\b.*pnpm remit:(?:backup|restore|audit)\b/.test(line) &&
-            !/\bexec(?: -T)? -w \/app worker pnpm remit:/.test(line)
+            !/\bexec(?: -T)? -w \S+ worker pnpm remit:/.test(line)
         )
         .map((line) => `${path}: ${line.trim()}`)
     )
 
     expect(inApp).toEqual([])
     expect(read("scripts/host/upgrade.sh")).toContain(
-      "docker compose exec -T -w /app worker pnpm remit:backup --yes"
+      `docker compose exec -T -w ${operatorCommandDirectory()} worker pnpm remit:backup --yes`
     )
+  })
+
+  // From any other directory pnpm answers `Command "remit:backup" not found`. The directory is read
+  // on its own, not beside `pnpm remit:`, so the rotation recipe, which spans lines, is covered too.
+  test("every worker command runs in the directory the image keeps the remit:* scripts in", () => {
+    const paths = [
+      ...OPERATOR_COMMAND_FILES,
+      ".agents/rules/security.md",
+      "apps/web/lib/auditChain/signingKey.ts",
+      "apps/web/scripts/core/backup/executeBackup.ts"
+    ]
+    const directory = operatorCommandDirectory()
+    const elsewhere = paths.flatMap((path) =>
+      [...read(path).matchAll(/\b(?:exec|run)\b.*? -w (\S+)|\bcd (\/\S+) && pnpm remit:/g)]
+        .filter((match) => (match[1] ?? match[2]) !== directory)
+        .map((match) => `${path}: ${match[0]}`)
+    )
+
+    expect(directory).not.toBe("")
+    expect(elsewhere).toEqual([])
+    expect(read("docs/operations/UPGRADE.md")).toContain(`-w ${directory} --entrypoint pnpm`)
   })
 })

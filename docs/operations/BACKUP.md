@@ -163,7 +163,7 @@ nothing ([`METRICS.md`](METRICS.md)).
 ## Backing up by hand
 
 ```bash
-docker compose exec -T -w /app worker pnpm remit:backup
+docker compose exec -T -w /app/apps/web worker pnpm remit:backup
 ```
 
 The command uses the configured destination, takes the lock, and records the same status and audit
@@ -187,7 +187,7 @@ It writes no snapshot, no audit entry, no database change and no file to the sto
 (`apps/web/scripts/core/restore/runRestore.ts`, `apps/web/scripts/core/restore/dryRunSummary.ts`).
 
 ```bash
-docker compose exec -T -w /app worker pnpm remit:restore --dry-run /app/data/backups/<archive>.remitbak
+docker compose exec -T -w /app/apps/web worker pnpm remit:restore --dry-run /app/data/backups/<archive>.remitbak
 ```
 
 The output names the archive's creation time, app version, schema migration, database dump size, and
@@ -247,7 +247,7 @@ Do not run a restore against your live instance to test it.
 4. Restore it. The scratch database holds only the empty schema, so nothing of value is replaced:
 
    ```bash
-   docker compose -p remit-scratch --env-file .env.scratch exec -T -w /app worker pnpm remit:restore /tmp/test.remitbak
+   docker compose -p remit-scratch --env-file .env.scratch exec -T -w /app/apps/web worker pnpm remit:restore /tmp/test.remitbak
    ```
 
    The command asks you to type the database name and the pre-restore snapshot path. It prints the

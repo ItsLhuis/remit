@@ -59,8 +59,8 @@ section, and refuse to run while it has no entries.
   of [the panel guide](docs/deploy/coolify-and-dokploy.md) shows. Nothing runs `upgrade.sh` there,
   and without the key file the deploy fails.
 - `remit:backup`, `remit:restore` and `remit:audit` sign with that key, so they now run in the
-  worker: `docker compose exec -w /app worker pnpm remit:<command>`. Run in `app`, they stop and
-  print that command.
+  worker: `docker compose exec -w /app/apps/web worker pnpm remit:<command>`. Run in `app`, they
+  stop and print that command.
 - **Edit `.env` before upgrading, or the containers refuse to start.** Replace `BETTER_AUTH_URL` and
   `NEXT_PUBLIC_APP_URL` with a single `REMIT_PUBLIC_URL` holding the same origin, with no path or
   trailing slash, and delete `NEXT_PUBLIC_STORAGE_BASE_URL` and `MINIO_PUBLIC_URL`.

@@ -48,10 +48,10 @@ copied but is not a `remit:*` command: `docker-entrypoint.sh` runs it before the
 
 Every operational command runs in exactly one place.
 
-| Context      | Invocation                                                                                                                           | Reaches                                                                |
-| ------------ | ------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------- |
-| In-container | `docker compose exec app pnpm remit:<op>` (`backup`, `restore` and `audit`: `docker compose exec -T -w /app worker pnpm remit:<op>`) | Database, encryption key, data volume and object store of the app      |
-| Host-side    | `bash scripts/host/<op>.sh`                                                                                                          | Image pulls, compose restarts, host volumes, everything outside Docker |
+| Context      | Invocation                                                                                                                                    | Reaches                                                                |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| In-container | `docker compose exec app pnpm remit:<op>` (`backup`, `restore` and `audit`: `docker compose exec -T -w /app/apps/web worker pnpm remit:<op>`) | Database, encryption key, data volume and object store of the app      |
+| Host-side    | `bash scripts/host/<op>.sh`                                                                                                                   | Image pulls, compose restarts, host volumes, everything outside Docker |
 
 The in-container commands are the `remit:*` scripts in `apps/web/package.json`, which the root
 `package.json` forwards with `pnpm --filter @remit/web`. The host-side scripts are
@@ -66,8 +66,8 @@ an operator entry point.
   reach the Docker daemon.
 - Anything that pulls images or restarts the compose project runs on the host.
 - Upgrade is `scripts/host/upgrade.sh`, run by an operator on the host. It calls the in-container
-  backup (`docker compose exec -T -w /app worker pnpm remit:backup --yes`), pulls images and
-  restarts the stack. Pending database migrations run when the app container starts
+  backup (`docker compose exec -T -w /app/apps/web worker pnpm remit:backup --yes`), pulls images
+  and restarts the stack. Pending database migrations run when the app container starts
   (`docker-entrypoint.sh`).
 - There is no `remit:upgrade` script, and none may be added unless this model changes.
 

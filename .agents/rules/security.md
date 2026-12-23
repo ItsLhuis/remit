@@ -115,8 +115,8 @@ writable into `worker` and read-only into `app` at `/app/audit` (`docker-compose
 which `app` mounts; `scripts/host/_create-audit-signing-key.sh` refuses a layout that breaks either
 rule (`scripts/host/__tests__/createAuditSigningKey.test.ts`). The signing commands, `remit:backup`,
 `remit:restore` and `remit:audit`, run in the worker as
-`docker compose exec -w /app worker pnpm remit:<command>`. One that needs the key and finds none
-refuses, naming that worker command; `remit:audit verify` still verifies and only takes no
+`docker compose exec -w /app/apps/web worker pnpm remit:<command>`. One that needs the key and finds
+none refuses, naming that worker command; `remit:audit verify` still verifies and only takes no
 checkpoint. Only `remit:audit rotate-key` replaces the key file.
 
 ## Rate limiting

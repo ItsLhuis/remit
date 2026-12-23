@@ -17,7 +17,7 @@ export const GENERATE_AUDIT_SIGNING_KEY_COMMAND = "pnpm remit:generate-audit-sig
 
 // Under Docker Compose only the `worker` service holds the key, so a signing command run in `app`
 // finds the variable unset and is pointed here.
-const WORKER_COMMAND = "docker compose exec -w /app worker pnpm remit:<command>"
+const WORKER_COMMAND = "docker compose exec -w /app/apps/web worker pnpm remit:<command>"
 
 const SEED_BYTES = 32
 

@@ -162,7 +162,7 @@ Unchanged from the [Linux host](linux-host.md) guide. Configure a destination at
 test it, and run one before the instance holds anything real:
 
 ```bash
-docker compose exec -w /app worker pnpm remit:backup
+docker compose exec -w /app/apps/web worker pnpm remit:backup
 ```
 
 ## Upgrading

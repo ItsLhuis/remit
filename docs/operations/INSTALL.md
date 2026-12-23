@@ -101,7 +101,7 @@ S3-compatible bucket such as Amazon S3, Cloudflare R2 or Backblaze B2. The worke
 recently. To take one immediately:
 
 ```bash
-docker compose exec -T -w /app worker pnpm remit:backup
+docker compose exec -T -w /app/apps/web worker pnpm remit:backup
 ```
 
 A backup you have never restored is a hope rather than a backup;
@@ -296,7 +296,8 @@ What automation runs:
 
 - `.github/workflows/install.yml` builds the images from the commit and runs
   `bash scripts/host/install.sh --yes --no-pull --image-tag ci --url http://localhost:3000 --accept-key-custody`
-  against real Docker on every pull request to `main`, nightly and on demand. It checks that
+  against real Docker on every pull request to `main`, on a push to `main` that touches the image,
+  the host scripts, the worker or a package manifest, nightly and on demand. It checks that
   `/api/health` answers, that `/` redirects to `/register`, that the worker stays running for 30
   seconds, that `.env` has mode `600`, that a second run leaves the encryption key unchanged, and
   that `pnpm remit:backup --yes` writes a backup.

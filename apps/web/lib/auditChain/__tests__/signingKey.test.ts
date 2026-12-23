@@ -64,10 +64,10 @@ describe("audit signing key", () => {
   // Under Compose only the worker holds the key, so a signing command run in `app` lands here.
   test("it should name the worker command when the variable is not set", async () => {
     await expect(loadAuditSigningKey({})).rejects.toThrow(
-      "docker compose exec -w /app worker pnpm remit:<command>"
+      "docker compose exec -w /app/apps/web worker pnpm remit:<command>"
     )
     await expect(assertAuditSigningKeyLost({})).rejects.toThrow(
-      "docker compose exec -w /app worker pnpm remit:<command>"
+      "docker compose exec -w /app/apps/web worker pnpm remit:<command>"
     )
   })
 

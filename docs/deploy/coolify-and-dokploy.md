@@ -161,7 +161,7 @@ Then run one by hand. Both panels have a terminal or exec for a running containe
 `worker` container, the only one that holds the audit signing key a backup is signed with:
 
 ```bash
-cd /app && pnpm remit:backup
+cd /app/apps/web && pnpm remit:backup
 ```
 
 ## Upgrading
