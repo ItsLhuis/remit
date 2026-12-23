@@ -4,15 +4,19 @@ Each task is one commit whose body contains `Change: money-precision, task <n>`.
 same commit. A ticked box is a claim; `next-step` checks it against `git log`.
 
 Integration tests need `pnpm database:test:up` and `pnpm database:test:migrate`. `IT` below stands
-for `pnpm --filter @remit/web exec vitest run --config vitest.integration.config.ts`. Paths are
-under `apps/web/` unless they start at the root. Each task also passes `pnpm lint` and
-`pnpm typecheck`.
+for `pnpm --filter @remit/web exec vitest run --config vitest.integration.config.ts`. `RESET` stands
+for `pnpm database:test:down`, `pnpm database:test:up` and `pnpm database:test:migrate`, which
+recreate the test database empty. No task touches the development database. Paths are under
+`apps/web/` unless they start at the root. Each task also passes `pnpm lint` and `pnpm typecheck`.
 
-**The one ordering rule.** Until task 21 the database holds hundredths and `getAmountDigits` returns
-2 for every currency. Task 21 changes both in one commit. No other task may read an amount's scale
-from anywhere but `getAmountDigits`, and none may write an amount at the ISO exponent before
-task 21. Until then every rescale between two currencies is exact, so the refusals that tasks 16 to
-18 build are proven in task 21.
+**The one ordering rule.** Until task 21 every amount is written in hundredths and `getAmountDigits`
+returns 2 for every currency. Task 21 changes the scale in one commit. No other task may read an
+amount's scale from anywhere but `getAmountDigits`, and none may write an amount at the ISO exponent
+before task 21. Until then every rescale between two currencies is exact, so the refusals that tasks
+16 to 18 build are proven in task 21.
+
+**No existing data.** No task converts a stored row, supports an earlier shape, or adds an upgrade
+step or an upgrade note (`AGENTS.md`, owner decision 2).
 
 "Spec:" names the requirement a task adds or extends, with `write-spec`. Task 3 creates
 `openspec/specs/money/spec.md`, task 4 `card-payments` and task 9 `currency-inheritance`, each as
@@ -83,7 +87,7 @@ task 21. Until then every rescale between two currencies is exact, so the refusa
       webhook storing what the invoice asked for in each.
     - 7.50 MGA, KWD and IQD offer no card payment on the public page and open no session.
     - A webhook amount that does not convert, or has no rule, is rejected and audited with Stripe's
-      integer and currency. A replay of a recorded KWD payment is a duplicate.
+      integer and currency.
     - A test pins every code that is offered card payment.
   - Verify: `pnpm exec vitest run apps/web/features/payments/services tests/docs` and
     `IT features/payments features/invoices/__tests__/publicInvoice.integration.test.ts`
@@ -166,13 +170,13 @@ task 21. Until then every rescale between two currencies is exact, so the refusa
     - Spec: `money`, input that cannot be stored exactly is refused.
   - Done when: a line of 1.234567 hours at 9.975 % round-trips through the form, the PDF data and
     the API; seven decimals are refused in each form; "2.000000" and "23.000000%" appear nowhere.
-  - Verify: `pnpm database:test:migrate`,
+  - Verify: `RESET`,
     `pnpm exec vitest run apps/web/features/invoices apps/web/features/proposals apps/web/features/creditNotes apps/web/features/expenses apps/web/features/settings apps/web/database`
     and `IT features/invoices features/proposals features/creditNotes features/settings`
 
 - [ ] 11. Store a line's unit price as a major-unit decimal
   - Do:
-    - The three migrations of design "Numeric columns" step 2. Never hand-edit generated output.
+    - The two generated migrations of design "Numeric columns". Never hand-edit generated output.
     - Move every reader and writer of `line_items` to `unitPrice`, a decimal string: the documents,
       billing, the invoice a recurring schedule generates, `exportSubgraphTables.ts`,
       `database/dataClasses/lineItems.ts`, `seedDemo`, and the factories and fixtures.
@@ -181,40 +185,33 @@ task 21. Until then every rescale between two currencies is exact, so the refusa
     - API v1 returns `unitPrice` and `quantity` as decimal strings, with the OpenAPI text and the
       MCP instructions to match.
     - Spec: `money`, the API requirement, and unit prices in the input one.
-  - Done when: an integration test replays the three files over old rows and every price survives;
-    0.0042 × 12,345 is billed as 51.85; the API returns `"0.0042"`; outside the migrations and that
-    test, `git grep -niE "unit_?price_?cents" -- apps packages tests` finds only the recurring
+  - Done when: 0.0042 × 12,345 is billed as 51.85; the API returns `"0.0042"`; outside the
+    migrations, `git grep -niE "unit_?price_?cents" -- apps packages tests` finds only the recurring
     blueprint.
-  - Verify: `pnpm database:test:migrate`,
-    `pnpm exec vitest run apps/web/features apps/web/scripts apps/web/database` and
+  - Verify: `RESET`, `pnpm exec vitest run apps/web/features apps/web/scripts apps/web/database` and
     `IT database features/invoices features/proposals features/creditNotes features/recurringInvoices features/api features/mcp features/dataExport scripts/core/seedDemo`
 
 - [ ] 12. Store recurring lines as decimals
-  - Do: the custom migration of design "Numeric columns" step 3, the blueprint schema, the recurring
-    form, `buildBlueprint.ts`, `jobs.ts` and the fixtures. A blueprint holds `unitPrice`, `quantity`
-    and percentages as decimal strings; its fixed discount stays an amount.
-  - Done when: a test replays the migration over an old blueprint, an empty one and a trashed
-    schedule, and line order and every other key survive; the invoice generated from a converted
-    blueprint has the total it had before;
-    `git grep -niE "unit_?price_?cents" -- apps packages tests` finds only migrations and the tests
-    that replay them.
-  - Verify: `pnpm database:test:migrate`, `pnpm exec vitest run apps/web/features/recurringInvoices`
-    and `IT database features/recurringInvoices`
+  - Do: the blueprint schema, the recurring form, `buildBlueprint.ts`, `jobs.ts`, the demo seed and
+    the fixtures. A blueprint holds `unitPrice`, `quantity` and percentages as decimal strings; its
+    fixed discount stays an amount. The column is jsonb, so there is no migration.
+  - Done when: a schedule priced at 0.0042 for 12,345 units generates an invoice of 51.85;
+    `git grep -niE "unit_?price_?cents" -- apps packages tests` finds only migrations.
+  - Verify: `pnpm exec vitest run apps/web/features/recurringInvoices apps/web/scripts` and
+    `IT features/recurringInvoices scripts/core/seedDemo`
 
 - [ ] 13. Store a currency on every project
   - Do:
-    - A custom migration fills null project currencies from the client, then the instance default,
-      `EUR` when there is no settings row. A generated one makes the column NOT NULL.
+    - `projects.currency` becomes NOT NULL, with `pnpm database:generate`.
     - Billing, tasks, time tracking, projects, the dashboard and reports read `projects.currency`
       alone.
     - `clients/queries.ts` resolves a client with no currency to the instance default in all three
       places that say `"EUR"`, so a new project takes the right one.
     - `updateProject` leaves the currency alone unless the client changes.
     - Spec: `currency-inheritance`, a project keeps its own currency.
-  - Done when: a test replays the migration over a project with a null currency, with and without a
-    client currency and in the trash; with a USD default, a new project of a client with no currency
-    stores USD; saving a project after its client's currency changed keeps the project's.
-  - Verify: `pnpm database:test:migrate`,
+  - Done when: with a USD default, a new project of a client with no currency stores USD; saving a
+    project after its client's currency changed keeps the project's.
+  - Verify: `RESET`,
     `IT database features/projects features/clients features/tasks features/timeTracking features/dashboard features/reports features/invoices`
 
 - [ ] 14. Parse amounts in the currency the payload names
@@ -310,98 +307,43 @@ task 21. Until then every rescale between two currencies is exact, so the refusa
 
 - [ ] 21. Store every amount at its currency's exponent (closes GAP-8)
   - Do, in one commit:
-    - Two custom migrations, `check_amount_scale` and `rescale_amounts`, as design "The check and
-      the rescale" and "The audit entry" state. Each header says why it is hand-written and that the
-      squash drops it.
-    - `getAmountDigits` returns the ISO exponent.
-    - `getInvoiceLateFee` reads entries before the rescale entry as hundredths.
-      `instance.amounts.rescaled` joins `AuditEventMap`.
-    - `migrate.ts` prints the listed rows, and not the failing SQL, when the check refuses.
-    - Fixtures and tests that name a stored integer of another exponent move to the new scale.
-    - Spec: `money`, the stored scale, the conversion whole or not at all, and older audit amounts.
-      Remove the GAP-8 row.
+    - `getAmountDigits` returns the ISO exponent. No call site changes.
+    - Fixtures, factories and tests that name a stored integer of another exponent move to the new
+      scale.
+    - `scripts/core/seedDemo` states its amounts in major units, parses them in the row's currency,
+      derives lines and totals with the core operations, and prints money with the core formatter.
+      No rounding or division by 100 of its own remains.
+    - Spec: `money`, the stored scale. Remove the GAP-8 row.
   - Done when:
     - The scale agreement test passes unchanged.
-    - In a scratch database migrated to the previous task, with JPY, KWD, CLF and EUR rows in every
-      table that holds an amount and in a blueprint's fixed discount, trash included, the migration
-      converts each amount exactly and leaves EUR and `updated_at` alone.
-    - One inexact row, one inexact blueprint discount or one unknown code aborts everything pending,
-      and the error lists every row at fault.
-    - The check's tables match the snapshot, and its exponents match the core table.
-    - A database with no history gets no rescale entry. With history, the entry the migration's own
-      `INSERT` writes is sealed and `verify` reports nothing.
-    - The invoice page shows a fixed fee charged before and after the rescale correctly.
+    - An integration test stores a typed 500 JPY as `500`, 1.250 KWD as `1250` and 12.34 EUR as
+      `1234`, through a document, a payment, an expense and a project budget.
+    - The invoice page shows a fixed late fee charged in JPY as the policy states it.
     - The moves of tasks 17 and 18 rescale: 50.00 in EUR is stored as `50` once in JPY and as
       `50000` once in KWD, for a project's budget and rate, a task's rate, a following client's rate
       and the three settings amounts, trash included.
     - The refusals of tasks 16 to 18 hold: a rate typed as 49.50 in EUR refuses time on a JPY
       project with no rate of its own, and a client or an instance default moved to JPY with a 49.50
       budget, task rate or late fee is refused, names the record and changes nothing.
-  - Verify: `pnpm database:test:migrate`,
-    `IT database/__tests__/rescaleAmounts.integration.test.ts`, then `pnpm test` and
-    `pnpm test:integration`, since every feature changes scale here
+    - Seeding the test database succeeds, and every seeded document's totals are the sums of its
+      lines. Today they are not: an invoice's total taxes its zero-rated line.
+  - Verify: `RESET`, then `pnpm test` and `pnpm test:integration`, since every feature changes scale
+    here
 
 ## After the switch
 
-- [ ] 22. Run the check before `upgrade.sh` replaces a container
-  - Do:
-    - `scripts/check-amounts.ts`, bundled and copied into the image as `check-amounts.js` beside
-      `migrate.js`, and listed with it in `tests/docs/packaging.test.ts`. It runs the check file in
-      a transaction it always rolls back, only while `check_amount_scale` is not applied. It exits 0
-      when there is nothing to check or every row converts, and 1 with the rows otherwise.
-    - `scripts/host/upgrade.sh` follows design "Upgrade sequence" and "The check and the rescale":
-      the one-off container, the worker stop, and the failure messages before and after it.
-    - `docs/operations/UPGRADE.md`: the new steps, what a refusal prints, and what to do when a run
-      fails with the worker stopped. `docs/deploy/coolify-and-dokploy.md`: the two commands to run
-      before redeploying. `scripts/README.md`: the new bundle.
-    - Spec: the upgrade in the conversion requirement of `money`.
-  - Done when: a refused check exits non-zero before `stop` and `up`, prints the rows and not the
-    rollback steps; a failure after the stop says how to start the worker; the one-off command, run
-    by a real shell in a directory without the bundle, prints that the check was skipped and exits
-    0; the check works on a database at migration 0010 and at the last one before the switch, passes
-    on a converted one holding 505 JPY, and changes nothing.
-  - Verify: `pnpm exec vitest run scripts/host/__tests__/upgrade.test.ts tests/docs` and
-    `IT scripts/core/amountScale/__tests__/checkAmounts.integration.test.ts`
-
-- [ ] 23. Document the hand correction and prove it
-  - Do: the two SQL blocks of design "Hand correction" in `docs/operations/UPGRADE.md`, with which
-    kind of row each corrects and which the application corrects itself, and the test that extracts
-    and runs them.
-  - Done when: starting from the old schema, the blocks correct an invoice with a line tax of 105.5
-    yen, one with document and line discounts, a paid one with a card payment, a proposal, a credit
-    note, a trashed document, billed time, a billed expense, a blueprint discount of a completed and
-    of a trashed schedule, and an unknown code. After each, the lines add up, settlement matches the
-    amounts, the check passes and the migration succeeds. An invoice settled by a credit note and a
-    payment stays settled, a sent invoice its corrected credit note now covers becomes paid, and a
-    paid invoice whose payment no longer matches, or whose payment would round to zero, stops with
-    the difference.
-  - Verify: `IT scripts/core/amountScale/__tests__/handCorrection.integration.test.ts` and
-    `pnpm exec vitest run tests/docs`
-
-- [ ] 24. Run the check before a restore replaces the database
-  - Do: the restore route of design "The check and the rescale", in the real run and in the dry run,
-    only for archives older than `check_amount_scale`. Update `docs/operations/RESTORE.md`: the
-    refusal, the way out through the version that wrote the archive, and what a dry run now stages
-    and needs. Spec: the restore in the conversion requirement of `money`.
-  - Done when: an older archive with an inexact row is refused with its rows, live or dry, with the
-    database, the files, the backups folder and the audit log untouched and no staged dump left; one
-    that converts restores, holds the rescale entry sealed in the new epoch, and `verify` passes; an
-    archive older than a money table does not read the live one; an archive taken after the
-    conversion with 505 JPY restores.
-  - Verify: `IT scripts/core/restore` and
-    `pnpm exec vitest run apps/web/scripts/core/restore tests/docs`
-
-- [ ] 25. State the rules and the upgrade notes
+- [ ] 22. State the rules and the changes a user sees
   - Do:
     - `.agents/rules/money-and-dates.md`, `database.md`, `queries.md` and `architecture.md`, and
       `.agents/agents/reviewer.md` (with `write-skill`), as proposal section 9 lists.
-    - `CHANGELOG.md` Unreleased: the migrations, the check and what a refusal means, the API change,
-      the Stripe consequences with the query that lists past card payments to refund or collect, and
-      the currency-change, client-balance and late-fee behaviour.
+      `docs/architecture/ARCHITECTURE.md` where it states how money is stored.
+    - `CHANGELOG.md` Unreleased, under Added, Changed and Fixed: correct amounts and card charges in
+      every currency, prices below a cent, the API change, and the currency-change, client-balance
+      and late-fee behaviour. No entry under Upgrade notes.
     - Read the three specs against the code.
   - Done when: `git grep -nE "Math\.round|/ 100\b" -- apps/web packages` shows no money left outside
     `packages/core`; no rule tells a reader to use `Math.round`, `Number(...)` or `Intl` for money.
   - Verify:
     `git grep -nE "Math\.round|Number\(" -- .agents/rules/money-and-dates.md .agents/rules/queries.md`
-    prints nothing, `pnpm exec prettier --check .agents CHANGELOG.md openspec` and
+    prints nothing, `pnpm exec prettier --check .agents CHANGELOG.md docs openspec` and
     `pnpm exec vitest run tests/docs`

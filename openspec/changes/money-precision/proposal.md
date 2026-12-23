@@ -21,12 +21,13 @@ payments (GAP-145).
 Who gains: anyone who bills in yen, won, dinar or króna gets correct amounts and correct card
 charges, and everyone gets totals that match a calculator. It comes now because it changes the
 meaning of stored integers. `issuance-series` freezes documents, `ledger-books` posts them and
-`migration-squash` fixes the baseline, so each of those makes this change harder.
+`migration-squash` fixes the baseline, so each of those makes this change harder. Remit has no
+installation yet, so no stored amount has to be converted.
 
 ## Decisions
 
-The owner settled these before this proposal was written. The answers given at Gate 1 are under
-"Gate 1 decisions".
+The owner settled these. The answers given at Gate 1 and the correction given at Gate 2 are under
+"Gate decisions".
 
 1. **FR2 is accepted** with the storage scales of R8 2.4 (section 1 below). Unit-of-measure factors
    and fixed per-unit taxes have no column today, so only their scale is recorded in the rules.
@@ -39,10 +40,9 @@ The owner settled these before this proposal was written. The answers given at G
    from the table. `CurrencySelect` and every currency schema validate against the table.
 4. **`line_items.unit_price_cents` becomes `unit_price numeric(28,10)` in major units.** API v1
    returns `unitPrice` and `quantity` as decimal strings.
-5. **The migration rescales existing amounts** of currencies whose exponent is not 2. A row without
-   its own currency resolves it through its parent, then the instance default. The migration aborts
-   and names the rows when a value does not convert exactly. It never recomputes a stored total and
-   never touches a sealed audit entry.
+5. **Nothing stored is converted.** Remit was never released (`AGENTS.md`, owner decision 2), so
+   every schema change is a plain generated migration, and development databases are recreated and
+   reseeded.
 6. **Stripe amounts go through one adapter in both directions**, with ISK and UGX sent as
    two-decimal values. Card payment is offered only in currencies whose rule Stripe's documentation
    states (section 5). The defect is GAP-145, owned by this change.
@@ -59,7 +59,7 @@ The owner settled these before this proposal was written. The answers given at G
 | Value                  | Columns                                                                                                                                                                                       | From             | To                              |
 | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------- | ------------------------------- |
 | Amounts                | Every `*_cents` column except the unit price                                                                                                                                                  | `bigint`         | Unchanged type; ISO minor units |
-| Unit price             | `line_items.unit_price_cents`, renamed `unit_price`                                                                                                                                           | `bigint`         | `numeric(28,10)`, major units   |
+| Unit price             | `line_items.unit_price_cents`, replaced by `unit_price`                                                                                                                                       | `bigint`         | `numeric(28,10)`, major units   |
 | Quantity               | `line_items.quantity`                                                                                                                                                                         | `numeric(10,2)`  | `numeric(20,6)`                 |
 | Percentages            | `tax_rates.percentage`, `line_items.tax_percentage_snapshot`, `discount_percentage` on `line_items`, `invoices` and `proposals`, `expenses.markup_percentage`, `settings.late_fee_percentage` | `numeric(5,2)`   | `numeric(9,6)`                  |
 | Exchange rate          | `invoices.exchange_rate` (no writer today)                                                                                                                                                    | `numeric(20,10)` | `numeric(28,12)`                |
@@ -97,8 +97,8 @@ shared.
 #### 3. Currency choice
 
 A new record accepts a code on the current ISO list that has an exponent and is not a fund code. An
-edit also accepts the code the row already holds, so a client billed in a withdrawn currency such as
-BGN can still be edited. A row holding a withdrawn code displays and exports with that code's
+edit also accepts the code the row already holds, so a client whose currency is later withdrawn, as
+BGN was, can still be edited. A row holding a withdrawn code displays and exports with that code's
 exponent. `CurrencySelect` takes its list from the table instead of `country-data-list`, which
 changes what it offers:
 
@@ -109,52 +109,26 @@ changes what it offers:
 
 `CountrySelect` keeps `country-data-list`. The control's look does not change.
 
-#### 4. Migration
+#### 4. Schema, and the currency of each amount
 
-- **`unit_price` is `unit_price_cents / 100` for every currency.** The old column always held
-  hundredths of a major unit, so this is exact and cannot abort. The blueprint's unit price converts
-  the same way.
-- **Amounts** in a currency with exponent `e` are multiplied by `10^(e-2)`. Exponents 3 and 4 always
-  convert exactly. Exponent 0 aborts when the stored value is not a multiple of 100.
-- **Currency resolution** for a row that has none:
+- **Plain generated migrations.** They widen the scales of section 1, replace `unit_price_cents`
+  with `unit_price`, and make `projects.currency` NOT NULL. None fills or converts a row, so they
+  need an empty database. A development database from before this change, and any backup archive of
+  one, is discarded: it is recreated and reseeded.
+- **`line_items_blueprint`** is jsonb, so its new shape needs no migration.
+- **Every amount is read in one currency:**
 
-  | Rows                                                        | Currency                                      |
-  | ----------------------------------------------------------- | --------------------------------------------- |
-  | `line_items` amounts                                        | The proposal, invoice or credit note          |
-  | `clients.default_hourly_rate_cents`                         | The client, then the instance default         |
-  | `projects.budget_cents`, `projects.hourly_rate_cents`       | The project, the client, the instance default |
-  | `tasks.hourly_rate_cents`, both `time_entries` rate columns | The project, the client, the instance default |
-  | `settings` hourly rate, late-fee amount and late-fee cap    | The instance default                          |
+  | Amounts                                                  | Currency                              |
+  | -------------------------------------------------------- | ------------------------------------- |
+  | Documents, payments, expenses                            | Their own, or their document's        |
+  | `line_items` amounts                                     | The proposal, invoice or credit note  |
+  | `clients.default_hourly_rate_cents`                      | The client, then the instance default |
+  | `projects.budget_cents`, `projects.hourly_rate_cents`    | The project                           |
+  | `tasks.hourly_rate_cents`, both `time_entries` rates     | The project                           |
+  | `settings` hourly rate, late-fee amount and late-fee cap | The instance default                  |
 
-  Billing, tasks and time tracking skip the client step today; reports use it. The migration writes
-  the resolved currency into every project that has none and makes `projects.currency` NOT NULL, so
-  from then on every reader takes it from the project.
-
-- **Soft-deleted rows convert too**, since they can be restored from the trash.
-- **A currency code with no exponent in the table** aborts the migration like an inexact value does,
-  whether or not its row holds an amount.
-- **All or nothing.** An abort changes nothing and lists table, id, currency and value of every row
-  at fault, not only the first.
-- **No override.** Nothing rounds a row for the operator. `docs/operations/UPGRADE.md` shows how to
-  list the rows and how to correct each by hand, including the rows the application refuses to edit,
-  and its correction for a document keeps the lines adding up to the document.
-- **The same check runs before anything is replaced.** `scripts/host/upgrade.sh` runs it from the
-  new image before it replaces any container, and `remit:restore` runs it over the archive's rows
-  before it replaces the database. A failure in either leaves the running version and its data as
-  they were.
-- **The worker stops first.** `upgrade.sh` stops the old worker before the new version migrates, so
-  no process on the old scale writes an amount after the conversion.
-
-The migration is hand-written because Drizzle cannot express the conversion. `migration-squash`
-drops it as a data correction.
-
-**Audit entries keep their old scale.** The invoice page reads the fixed late-fee amount back from
-the `invoice.late_fee.applied` entry (`apps/web/features/invoices/queries.ts`, `getInvoiceLateFee`),
-so after the migration it would misread older entries. The migration therefore appends one audit
-entry recording the rescale, and readers treat amounts in entries before it as hundredths. It writes
-the entry only when `audit_logs` already holds history. The one `audit.log.reshaped` entry that
-`0015_reshape_audit_logs.sql` writes on every database, a new one included, does not count. A test
-proves that the entry is sealed and verifies. `audit_logs` itself is not rewritten.
+  Today billing, tasks and time tracking fall back from the project to the instance default, and
+  reports go through the client. With the column NOT NULL, every reader takes it from the project.
 
 #### 5. Stripe adapter
 
@@ -174,18 +148,8 @@ on 2026-12-23:
 - An amount that does not convert exactly is refused in both directions, never rounded.
 - A currency or an amount that cannot be charged is not offered for card payment on the public page.
 - HUF and TWD are special only for payouts, which Remit does not make.
-- ISK and UGX are charged correctly today, because the old scale happens to match Stripe's.
-  Rescaling without the adapter would break them, so the adapter lands first.
-
-**Upgrade consequences**, for the CHANGELOG:
-
-- A card payment already taken in a currency Stripe treats as zero-decimal (UGX aside) collected 100
-  times the invoice. The migration converts the row like any other amount, so the invoice stays
-  settled. The notes give a query that lists these payments, to be refunded in Stripe, and the
-  underpaid three-decimal ones.
-- A Checkout Session opened before the upgrade and paid after it still carries the old amount. For
-  JPY the webhook refuses it as an overpayment, and for a three-decimal currency as one with no
-  rule. Both record `payment.stripe.rejected`.
+- ISK and UGX are charged correctly today, because the old scale happens to match Stripe's. The new
+  scale without the adapter would break them, so the adapter lands first.
 
 #### 6. Every place that computes money outside `packages/core`
 
@@ -299,8 +263,9 @@ them with.
 - `.agents/rules/database.md`: the scale table, including the two values with no column yet, and the
   removal of the advice to call `Intl.NumberFormat` directly.
 - `.agents/rules/queries.md` and `.agents/agents/reviewer.md`, where they describe money conversion.
-- CHANGELOG: the API change, the migration, how an abort reads, the Stripe consequences above, and
-  the new currency-change and late-fee behaviour.
+- `docs/architecture/ARCHITECTURE.md`, where it states how money is stored.
+- CHANGELOG: correct amounts and card charges in every currency, the API change, and the new
+  currency-change, client-balance and late-fee behaviour. No upgrade note (owner decision 2).
 
 ### Out
 
@@ -315,13 +280,10 @@ them with.
 
 ## Capabilities touched
 
-- `money` (new): currencies, exact arithmetic, rounding, storage, conversion, input and display.
+- `money` (new): currencies, exact arithmetic, rounding, storage, input and display.
 - `currency-inheritance` (new): which currency an amount without its own takes, and what happens
   when that currency changes. Late fees belong here.
 - `card-payments` (new): only the amount conversion at the Stripe boundary.
-
-`audit-trail` is at the 300-line limit `tests/docs/openspec.test.ts` enforces, so the rule for
-reading older audit amounts goes in `money`.
 
 ## Spec impact
 
@@ -333,9 +295,6 @@ reading older audit amounts goes in `money`.
   - Input that cannot be stored exactly is refused.
   - Amounts outside the safe integer range are refused.
   - Amounts in different currencies are compared in major units and never added together.
-  - An instance's amounts are converted whole or not at all, and the check runs before an upgrade or
-    a restore replaces anything.
-  - Amounts recorded in the audit log before the rescale entry are read at the old scale.
   - API v1 returns unit prices and quantities as decimal strings.
 - Added, in `currency-inheritance`:
   - A project keeps its own currency.
@@ -349,7 +308,7 @@ reading older audit amounts goes in `money`.
 - Modified: none.
 - Removed: none.
 - Unchanged behaviour that must survive:
-  - Stored totals of existing documents. In a two-decimal currency no stored amount changes.
+  - An amount typed in a two-decimal currency is stored as the same integer as today.
   - The order of discounts and tax, per-line tax rounding, and the largest-remainder split with ties
     to the earlier line.
   - A converted proposal has the same totals as its invoice.
@@ -359,24 +318,26 @@ reading older audit amounts goes in `money`.
   - The Checkout idempotency key and the `remit_invoice_id` metadata contract.
   - Audit entries, seals and checkpoints verify as before.
 
-### Gate 1 decisions
+### Gate decisions
 
-- **Q1 No override.** An abort lists every row and a person corrects each figure. The same check
-  also runs before `upgrade.sh` replaces any container and before a restore replaces the database,
-  so a failure leaves the old version running. The documented hand correction keeps the lines adding
-  up to their document (section 4).
-- **Q2 Card payment only where the rule is confirmed.** The live page settles the zero-decimal list,
+Gate 1:
+
+- **Card payment only where the rule is confirmed.** The live page settles the zero-decimal list,
   ISK, UGX and MGA. It gives no rule for BHD, JOD, KWD, OMR and TND, so they get no card payment
   (section 5).
-- **Q3 Input limits.** Accepted as recommended (section 2).
-- **Q4 Currency changes, amended.** Every project stores its own currency, and any logged time fixes
-  it (sections 4 and 7).
-- **Q5 Late fees, amended.** A fixed fee, or a percentage fee with a cap, applies only in the
-  default currency. A capped fee is skipped with a named reason, never charged uncapped (section 8).
-- **Rescale entry.** The migration writes it only when `audit_logs` already holds rows, and a test
-  proves that it seals and verifies (section 4).
+- **Input limits.** A form accepts what the column stores and refuses more (section 2).
+- **Currency changes.** Every project stores its own currency, and any logged time fixes it
+  (sections 4 and 7).
+- **Late fees.** A fixed fee, or a percentage fee with a cap, applies only in the default currency.
+  A capped fee is skipped with a named reason, never charged uncapped (section 8).
 - **One scale per commit.** No commit may leave the stored scale, the helpers and the Stripe
   conversion disagreeing. `design.md` orders the tasks around that switch.
+
+Gate 2:
+
+- **No existing data.** The change carries no conversion, no compatibility with earlier rows or
+  archives, no upgrade step and no upgrade note (section 4). It overrides any earlier answer that
+  assumed stored amounts to protect.
 
 ## Open questions
 
