@@ -145,6 +145,27 @@ describe("public API reads", () => {
     })
   })
 
+  test("returns time and expenses worth the largest amount there is", async () => {
+    const { token } = await makeCaller("owner", ["time_entries:read", "expenses:read"])
+    const { GET: getTimeEntries } = await import("@/app/api/v1/time-entries/route")
+    const { GET: getExpenses } = await import("@/app/api/v1/expenses/route")
+
+    await makeTimeEntry({ hourlyRateSnapshotCents: 9_007_199_254_740_991 })
+    await makeExpense({
+      amountCents: 8_188_362_958_855_446,
+      rebillable: true,
+      markupPercentage: "10.00"
+    })
+
+    const time = await getTimeEntries(apiRequest("/api/v1/time-entries", token.token))
+    const spending = await getExpenses(apiRequest("/api/v1/expenses", token.token))
+
+    expect(await time.json()).toMatchObject({ data: [{ amountCents: 9_007_199_254_740_991 }] })
+    expect(await spending.json()).toMatchObject({
+      data: [{ rebillableCents: 9_007_199_254_740_991 }]
+    })
+  })
+
   test("answers a malformed id and an unknown id with the same not-found", async () => {
     const { token } = await makeCaller("owner", ["clients:read"])
     const { GET } = await import("@/app/api/v1/clients/[id]/route")

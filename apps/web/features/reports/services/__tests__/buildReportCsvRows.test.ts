@@ -42,6 +42,23 @@ describe("buildReportCsvRows", () => {
     expect(rows[1]).toEqual(["Client A", "", "EUR", "1", "1234.50"])
   })
 
+  test("writes a total beyond the largest amount there is instead of failing", () => {
+    const largest = [
+      { kind: "count" as const, value: 1 },
+      { kind: "money" as const, cents: 9_007_199_254_740_991 }
+    ]
+
+    const rows = buildReportCsvRows(
+      toReportResult(COLUMNS, [
+        makeBucket({ cells: largest }),
+        makeBucket({ key: "client-b", label: "Client B", cells: largest })
+      ]),
+      HEADERS
+    )
+
+    expect(rows[3]).toEqual(["Total", "", "EUR", "2", "180143985094819.82"])
+  })
+
   test("writes a duration as decimal hours", () => {
     const rows = buildReportCsvRows(
       toReportResult(

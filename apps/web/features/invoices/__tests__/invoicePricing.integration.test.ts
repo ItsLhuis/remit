@@ -336,14 +336,37 @@ describe("the amounts of an invoice", () => {
     expect(line).toMatchObject({ quantity: "0.82", unitPriceCents: 9500, totalCents: 7790 })
   })
 
-  test("refuses work whose amount is too large to hold without billing anything", async () => {
+  test("refuses entries that are too large to hold on one line and bills neither", async () => {
+    const { convertBillableWork } = await import("../billing")
+
+    const project = await makeProject({ currency: "EUR" })
+    const largest = { projectId: project.id, hourlyRateSnapshotCents: 9_007_199_254_740_991 }
+    const entries = [await makeTimeEntry(largest), await makeTimeEntry(largest)]
+
+    const result = await convertBillableWork({
+      timeEntryIds: entries.map((entry) => entry.id),
+      expenseIds: [],
+      grouping: "project",
+      targetInvoiceId: null
+    })
+    const stored = await database.select().from(timeEntries)
+
+    expect(result).toEqual({ error: TOO_LARGE })
+    expect(await database.select().from(invoices)).toEqual([])
+    expect(stored.map((entry) => entry.invoicedInId)).toEqual([null, null])
+    expect(mocks.loggerError).not.toHaveBeenCalled()
+  })
+
+  // 3,618 seconds are 1.005 hours, which are billed as 1.01. The entry is worth
+  // 90,071,992,547,409.91 to the second.
+  test("refuses an entry that only its rounded hours make too large to hold", async () => {
     const { convertBillableWork } = await import("../billing")
 
     const project = await makeProject({ currency: "EUR" })
     const entry = await makeTimeEntry({
       projectId: project.id,
-      durationSeconds: 7200,
-      hourlyRateSnapshotCents: 9_007_199_254_740_991
+      durationSeconds: 3618,
+      hourlyRateSnapshotCents: 8_962_387_318_150_240
     })
 
     const result = await convertBillableWork({
@@ -357,31 +380,31 @@ describe("the amounts of an invoice", () => {
     expect(result).toEqual({ error: TOO_LARGE })
     expect(await database.select().from(invoices)).toEqual([])
     expect(stored?.invoicedInId).toBeNull()
-    expect(mocks.loggerError).not.toHaveBeenCalled()
   })
 
-  test("refuses an expense whose marked-up amount is too large to hold", async () => {
+  test("refuses expenses that are too large to hold on one invoice and bills neither", async () => {
     const { convertBillableWork } = await import("../billing")
 
     const project = await makeProject({ currency: "EUR" })
-    const expense = await makeExpense({
+    const largest = {
       projectId: project.id,
-      amountCents: 9_007_199_254_740_991,
+      amountCents: 8_188_362_958_855_446,
       rebillable: true,
       markupPercentage: "10.00"
-    })
+    }
+    const pair = [await makeExpense(largest), await makeExpense(largest)]
 
     const result = await convertBillableWork({
       timeEntryIds: [],
-      expenseIds: [expense.id],
+      expenseIds: pair.map((expense) => expense.id),
       grouping: "entry",
       targetInvoiceId: null
     })
-    const [stored] = await database.select().from(expenses)
+    const stored = await database.select().from(expenses)
 
     expect(result).toEqual({ error: TOO_LARGE })
     expect(await database.select().from(invoices)).toEqual([])
-    expect(stored?.invoicedInId).toBeNull()
+    expect(stored.map((expense) => expense.invoicedInId)).toEqual([null, null])
   })
 
   // The three lines weigh 1:1:10, so a discount of 25.00 leaves 2.08⅓, 2.08⅓ and 20.83⅓. The cent

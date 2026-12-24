@@ -162,28 +162,21 @@ describe("time entry filters", () => {
     expect(result.rows[0]?.amountCents).toBe(7743)
   })
 
-  test("still lists every entry when the value of one is too large to hold", async () => {
+  test("shows entries worth the largest amount there is, and a total beyond it", async () => {
     const { getTimeTrackingPageData } = await import("../queries")
 
     const project = await makeProject({ currency: "EUR" })
+    const largest = { projectId: project.id, hourlyRateSnapshotCents: 9_007_199_254_740_991 }
 
-    await makeTimeEntry({
-      projectId: project.id,
-      durationSeconds: 7200,
-      hourlyRateSnapshotCents: 9_007_199_254_740_991
-    })
-    await makeTimeEntry({ projectId: project.id, hourlyRateSnapshotCents: 9500 })
+    await makeTimeEntry(largest)
+    await makeTimeEntry(largest)
 
     const data = await getTimeTrackingPageData({})
 
-    expect(data.entries).toHaveLength(2)
-    expect(data.entries).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ durationSeconds: 7200, amountCents: 0 }),
-        expect.objectContaining({ durationSeconds: 3600, amountCents: 9500 })
-      ])
-    )
-    expect(data.summary.unbilledAmountCents).toBe(9500)
+    expect(data.entries.map((entry) => entry.amountCents)).toEqual([
+      9_007_199_254_740_991, 9_007_199_254_740_991
+    ])
+    expect(data.summary.unbilledAmountCents).toBe(18_014_398_509_481_982)
   })
 
   test("combines filters rather than widening the result set", async () => {

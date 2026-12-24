@@ -14,10 +14,8 @@ draft
 
 The value of a time entry and the marked-up amount of an expense SHALL be computed by the core
 operations of the `money` capability, from whole seconds and from the decimal text of the markup,
-and SHALL be the same in every list, total, report, export and API answer that shows them.
-
-- A total SHALL add up values that are already rounded.
-- A value outside the safe integer range SHALL be shown as zero.
+and SHALL be the same in every list, total, report, export and API answer that shows them. A total
+SHALL add up values that are already rounded.
 
 #### Scenario: An entry whose value ends in half a cent
 
@@ -35,13 +33,49 @@ and SHALL be the same in every list, total, report, export and API answer that s
 - WHEN a project has two entries worth 77.425 each before rounding
 - THEN the time report gives the project 154.86, the sum of what the time list shows
 
-#### Scenario: A value too large to hold
-
-- WHEN an entry or a marked-up expense is worth more than 9,007,199,254,740,991 minor units
-- THEN every page, report and export that shows it still opens, with zero in its place
-
 <!-- prettier-ignore -->
 Enforced by: `apps/web/features/timeTracking/services/__tests__/timeEntryDuration.test.ts` `apps/web/features/timeTracking/__tests__/queries.integration.test.ts` `apps/web/features/expenses/services/__tests__/expenseRebilling.test.ts` `apps/web/features/expenses/services/__tests__/summarizeExpenses.test.ts` `apps/web/features/expenses/services/__tests__/buildExpenseCsvRows.test.ts` `apps/web/features/expenses/__tests__/queries.integration.test.ts` `apps/web/features/dashboard/services/__tests__/summarizeUnbilledWork.test.ts` `apps/web/features/dashboard/__tests__/queries.integration.test.ts` `apps/web/features/reports/__tests__/queries.integration.test.ts` `apps/web/features/api/__tests__/routes.integration.test.ts`
+
+### Requirement: Work too large to value is refused when it is saved
+
+Saving a time entry, billable or not, or a rebillable expense SHALL be refused with a message when
+its value would be outside the safe integer range, and SHALL then change nothing.
+
+- Starting a timer SHALL be refused when a year of work at its rate would be outside that range.
+- A timer that is refused when it is stopped SHALL keep running.
+
+#### Scenario: An entry too large to value
+
+- WHEN an hour and a second are logged at 90,071,992,547,409.91 an hour
+- THEN it is refused and no entry is stored
+
+#### Scenario: An expense too large to rebill
+
+- WHEN an expense of 81,883,629,588,554.47 is saved with a markup of 10 %
+- THEN it is refused and no expense is stored
+
+#### Scenario: An edit that makes work too large to value
+
+- WHEN an entry or an expense is edited and its value would be too large
+- THEN the edit is refused and the entry or expense stays as it was
+
+#### Scenario: The largest value there is
+
+- WHEN an entry or a rebilled expense is worth exactly 9,007,199,254,740,991 minor units
+- THEN it is saved, and every page, report, export and API answer that shows it has that amount
+
+#### Scenario: A mistyped rate on a timer
+
+- WHEN a timer is started at 10,282,190,930.07 an hour
+- THEN it is refused and no timer runs
+
+#### Scenario: A timer that ran for longer than a year
+
+- WHEN a timer started at 10,282,190,930.06 an hour is stopped after 365 days and an hour
+- THEN it is refused and keeps running, until an owner deletes it to log the time by hand
+
+<!-- prettier-ignore -->
+Enforced by: `apps/web/features/timeTracking/__tests__/mutations.integration.test.ts` `apps/web/features/timeTracking/__tests__/queries.integration.test.ts` `apps/web/features/timeTracking/services/__tests__/timeEntryDuration.test.ts` `apps/web/features/expenses/__tests__/mutations.integration.test.ts` `apps/web/features/expenses/__tests__/queries.integration.test.ts` `apps/web/features/expenses/services/__tests__/expenseRebilling.test.ts` `apps/web/features/expenses/services/__tests__/buildExpenseCsvRows.test.ts` `apps/web/features/dashboard/__tests__/queries.integration.test.ts` `apps/web/features/reports/__tests__/queries.integration.test.ts` `apps/web/features/api/__tests__/routes.integration.test.ts`
 
 ### Requirement: A billed line multiplies to its total
 
@@ -78,17 +112,24 @@ shows and the one it is priced from.
 
 #### Scenario: Work too large to bill
 
-- WHEN a user bills an entry or an expense whose amount is above 9,007,199,254,740,991 minor units
+- WHEN a user bills entries or expenses that each fit, and their line or their invoice would be
+  above 9,007,199,254,740,991 minor units
 - THEN it is refused with a message, no invoice is created and the work stays unbilled
+- AND the sheet that previews the lines shows a line that large as zero
 
 <!-- prettier-ignore -->
-Enforced by: `apps/web/features/invoices/services/__tests__/billableConversion.test.ts` `apps/web/features/invoices/__tests__/billing.integration.test.ts` `apps/web/features/invoices/__tests__/invoicePricing.integration.test.ts` `apps/web/features/recurringInvoices/services/__tests__/retainerPool.test.ts` `apps/web/features/recurringInvoices/__tests__/generation.integration.test.ts` `packages/core/__tests__/datetime.test.ts`
+Enforced by: `apps/web/features/invoices/services/__tests__/billableConversion.test.ts` `apps/web/features/invoices/__tests__/billing.integration.test.ts` `apps/web/features/invoices/__tests__/invoicePricing.integration.test.ts` `apps/web/features/invoices/components/BillableWorkSheet/__tests__/BillableWorkSheet.test.tsx` `apps/web/features/recurringInvoices/services/__tests__/retainerPool.test.ts` `apps/web/features/recurringInvoices/__tests__/generation.integration.test.ts` `packages/core/__tests__/datetime.test.ts`
 
 ## How it works
 
 `apps/web/features/timeTracking/services/timeEntryDuration.ts` values a time entry at the rate
 frozen on it, and `apps/web/features/expenses/services/expenseRebilling.ts` an expense at its
-markup. Every reader goes through these two, the dashboard and the reports included.
+markup. Every reader goes through these two, the dashboard and the reports included. The
+`mutations.ts` of each feature calls them too, before it stores anything, so no reader meets a value
+it cannot show.
+
+A total of values that each fit can still pass the safe integer range. It is not refused: the page,
+report or export shows it, and its last digits can be wrong.
 
 A user bills work through `apps/web/features/invoices/billing.ts`. It plans the lines with
 `services/billableConversion.ts`, which the sheet that previews them also calls.
@@ -108,10 +149,17 @@ little from the value shown before. Rejected: pricing a billed line from its sec
 does not match the quantity it shows; raising short work to a hundredth of an hour, which charges
 for time that was not worked.
 
-### D2: Show zero for a value too large to hold
+### D2: Refuse at save a value too large to show
 
-One entry with a mistyped rate would otherwise close the page on which it can be corrected.
-Rejected: refusing it as billing does; showing the nearest number, which reads as an exact amount.
+Every reader values the work again, so one stored entry with a mistyped rate would fail each page it
+is on, the one where it can be corrected included. Rejected: showing it as zero, or as the nearest
+number, which are wrong amounts that look right.
+
+### D3: Check the rate of a timer against a year of work
+
+A timer has no duration when it starts, and a refusal when it stops comes after the work is done.
+Rejected: checking only when it stops; checking the 68 years an entry can hold, which would refuse a
+real rate in a currency of low value.
 
 ## Known limits
 

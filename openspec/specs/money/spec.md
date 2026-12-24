@@ -135,8 +135,8 @@ core operations from the decimal text of its quantities, prices and percentages.
 
 #### Scenario: A document too large to hold
 
-- WHEN an invoice, a proposal or a credit note is saved, or unbilled work is billed, and an amount
-  on the document would be above 9,007,199,254,740,991 minor units
+- WHEN an invoice, a proposal or a credit note is saved and an amount on the document would be above
+  9,007,199,254,740,991 minor units
 - THEN it is refused with a message, nothing is stored and no document number is used
 
 #### Scenario: Live totals while a value is being typed
@@ -150,7 +150,7 @@ core operations from the decimal text of its quantities, prices and percentages.
 - THEN every live total reads zero, and the form stays usable
 
 <!-- prettier-ignore -->
-Enforced by: `apps/web/features/invoices/services/__tests__/calculateInvoiceTotal.test.ts` `apps/web/features/invoices/__tests__/schemas.test.ts` `apps/web/features/invoices/__tests__/invoicePricing.integration.test.ts` `apps/web/features/invoices/components/InvoiceForm/__tests__/InvoicePricingSection.test.tsx` `apps/web/features/invoices/components/BillableWorkSheet/__tests__/BillableWorkSheet.test.tsx` `apps/web/features/recurringInvoices/__tests__/generation.integration.test.ts` `apps/web/features/proposals/services/__tests__/calculateProposalTotal.test.ts` `apps/web/features/proposals/__tests__/schemas.test.ts` `apps/web/features/proposals/__tests__/proposalPricing.integration.test.ts` `apps/web/features/proposals/components/ProposalForm/__tests__/ProposalPricingSection.test.tsx` `apps/web/features/creditNotes/services/__tests__/calculateCreditNoteTotal.test.ts` `apps/web/features/creditNotes/__tests__/schemas.test.ts` `apps/web/features/creditNotes/__tests__/creditNotePricing.integration.test.ts` `apps/web/features/creditNotes/components/CreditNoteForm/__tests__/CreditNotePricingSection.test.tsx`
+Enforced by: `apps/web/features/invoices/services/__tests__/calculateInvoiceTotal.test.ts` `apps/web/features/invoices/__tests__/schemas.test.ts` `apps/web/features/invoices/__tests__/invoicePricing.integration.test.ts` `apps/web/features/invoices/components/InvoiceForm/__tests__/InvoicePricingSection.test.tsx` `apps/web/features/recurringInvoices/__tests__/generation.integration.test.ts` `apps/web/features/proposals/services/__tests__/calculateProposalTotal.test.ts` `apps/web/features/proposals/__tests__/schemas.test.ts` `apps/web/features/proposals/__tests__/proposalPricing.integration.test.ts` `apps/web/features/proposals/components/ProposalForm/__tests__/ProposalPricingSection.test.tsx` `apps/web/features/creditNotes/services/__tests__/calculateCreditNoteTotal.test.ts` `apps/web/features/creditNotes/__tests__/schemas.test.ts` `apps/web/features/creditNotes/__tests__/creditNotePricing.integration.test.ts` `apps/web/features/creditNotes/components/CreditNoteForm/__tests__/CreditNotePricingSection.test.tsx`
 
 ### Requirement: Displayed digits follow the table
 
@@ -224,8 +224,8 @@ range, so the refusal of a result too large to hold does not cover them: `parseA
 90071992547409.93 as 9,007,199,254,740,992, and refuses it in EUR.
 
 `formatCurrency` and `formatCompactCurrency` also show a number that is not an amount, such as the
-sum of many credit notes beyond the safe range, instead of failing the page that shows it. The
-operations and `toMajorUnits` refuse such a number.
+sum of many credit notes or of much unbilled work beyond the safe range, instead of failing the page
+that shows it. The operations and `toMajorUnits` refuse such a number.
 
 Each kind of document has its own calculator, because their rules may come to differ:
 `calculateInvoiceTotal.ts`, `calculateProposalTotal.ts` and `calculateCreditNoteTotal.ts`. Each

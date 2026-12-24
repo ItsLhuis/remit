@@ -284,6 +284,7 @@ them with.
 - `currency-inheritance` (new): which currency an amount without its own takes, and what happens
   when that currency changes. Late fees belong here.
 - `card-payments` (new): only the amount conversion at the Stripe boundary.
+- `unbilled-work` (new): how recorded time and rebillable expenses are valued and billed.
 
 ## Spec impact
 
@@ -305,6 +306,10 @@ them with.
 - Added, in `card-payments`:
   - A card charge equals the amount the invoice shows, in every supported currency.
   - A currency or amount Stripe cannot represent exactly is not offered for card payment.
+- Added, in `unbilled-work`:
+  - Work has one value, wherever it is shown.
+  - Work too large to value is refused when it is saved.
+  - A billed line multiplies to its total.
 - Modified: none.
 - Removed: none.
 - Unchanged behaviour that must survive:

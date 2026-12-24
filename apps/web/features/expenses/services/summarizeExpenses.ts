@@ -1,4 +1,4 @@
-import { calculateDisplayedRebillableCents } from "./expenseRebilling"
+import { calculateRebillableCents } from "./expenseRebilling"
 
 export type ExpenseAggregateRow = {
   amountCents: number
@@ -26,7 +26,7 @@ export function summarizeExpenses(rows: ExpenseAggregateRow[]): ExpensesAggregat
   }
 
   for (const row of rows) {
-    const rebillableCents = calculateDisplayedRebillableCents(row)
+    const rebillableCents = calculateRebillableCents(row)
 
     aggregate.totalCentsByCurrency[row.currency] =
       (aggregate.totalCentsByCurrency[row.currency] ?? 0) + row.amountCents

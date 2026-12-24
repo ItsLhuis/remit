@@ -36,14 +36,12 @@ describe("summarizeExpenses", () => {
     expect(result.rebillableCentsByCurrency.EUR).toBe(12_000)
   })
 
-  test("counts a marked-up amount too large to hold as zero", () => {
-    const result = summarizeExpenses([
-      row({ amountCents: 9_007_199_254_740_991, markupPercentage: "10" }),
-      row({ markupPercentage: "20" })
-    ])
+  test("adds up amounts beyond the largest one there is instead of failing", () => {
+    const largest = row({ amountCents: 9_007_199_254_740_991 })
 
-    expect(result.rebillableCentsByCurrency.EUR).toBe(12_000)
-    expect(result.unbilledRebillableCentsByCurrency.EUR).toBe(12_000)
+    const result = summarizeExpenses([largest, largest])
+
+    expect(result.unbilledRebillableCentsByCurrency.EUR).toBe(18_014_398_509_481_982)
   })
 
   test("excludes an already invoiced expense from the unbilled total", () => {

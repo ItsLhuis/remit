@@ -1691,6 +1691,8 @@ export const english: Language = {
         timerNotRunning: "That timer is not running",
         timerRunning: "Stop the timer before editing this entry",
         endBeforeStart: "The end time must be after the start time",
+        amountTooLarge:
+          "The amount for this time is too large. Lower the hourly rate or the duration",
         alreadyInvoiced: "This entry has already been invoiced and can no longer be changed",
         updateFailed: "Failed to save the time entry",
         deleteFailed: "Failed to delete the time entry"
@@ -1854,6 +1856,7 @@ export const english: Language = {
         projectNotFound: "Project not found",
         clientNotFound: "Client not found",
         clientProjectMismatch: "That client does not own the selected project",
+        amountTooLarge: "The amount to rebill is too large. Lower the amount or the markup",
         alreadyInvoiced: "This expense has already been invoiced and can no longer be changed",
         updateFailed: "Failed to save the expense",
         deleteFailed: "Failed to delete the expense",

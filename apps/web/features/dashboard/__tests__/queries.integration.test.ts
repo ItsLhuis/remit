@@ -347,6 +347,25 @@ describe("getDashboardPageData", () => {
     expect(data.unbilled).toMatchObject({ timeCents: 7743, expenseCents: 2789 })
   })
 
+  test("shows work worth the largest amounts there are, and a total beyond them", async () => {
+    const project = await makeProject({ currency: "EUR" })
+
+    await makeTimeEntry({ projectId: project.id, hourlyRateSnapshotCents: 9_007_199_254_740_991 })
+    await makeExpense({
+      amountCents: 8_188_362_958_855_446,
+      rebillable: true,
+      markupPercentage: "10.00"
+    })
+
+    const data = await getDashboardPageData({})
+
+    expect(data.unbilled).toMatchObject({
+      timeCents: 9_007_199_254_740_991,
+      expenseCents: 9_007_199_254_740_991,
+      totalCents: 18_014_398_509_481_982
+    })
+  })
+
   test("leaves already invoiced work out of what is ready to bill", async () => {
     const project = await makeProject({ currency: "EUR" })
     const invoice = await makeInvoice({ status: "sent", totalCents: 10_000 })

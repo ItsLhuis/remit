@@ -2,7 +2,7 @@ import { expect, test } from "vitest"
 
 import { UnsafeAmountError } from "@remit/core"
 
-import { calculateDisplayedRebillableCents, calculateRebillableCents } from "../expenseRebilling"
+import { calculateRebillableCents } from "../expenseRebilling"
 
 test("returns nothing for an expense the freelancer absorbs", () => {
   const result = calculateRebillableCents({
@@ -93,13 +93,11 @@ test("reads a markup padded as its column returns it", () => {
   expect(result).toBe(11_250)
 })
 
-test("refuses a marked-up amount too large to hold, which is shown as zero", () => {
-  const expense = {
-    amountCents: 9_007_199_254_740_991,
-    rebillable: true,
-    markupPercentage: "10"
-  }
-
-  expect(() => calculateRebillableCents(expense)).toThrow(UnsafeAmountError)
-  expect(calculateDisplayedRebillableCents(expense)).toBe(0)
+test.each([
+  { amountCents: 8_188_362_958_855_447, markupPercentage: "10" },
+  { amountCents: 9_007_199_254_740_992, markupPercentage: null }
+])("refuses an amount too large to hold at a markup of $markupPercentage", (expense) => {
+  expect(() => calculateRebillableCents({ ...expense, rebillable: true })).toThrow(
+    UnsafeAmountError
+  )
 })

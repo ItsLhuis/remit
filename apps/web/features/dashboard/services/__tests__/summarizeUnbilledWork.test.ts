@@ -69,16 +69,6 @@ describe("summarizeUnbilledWork", () => {
     expect(work).toMatchObject({ timeCents: 7743, expenseCents: 2789, totalCents: 10_532 })
   })
 
-  test("counts work whose value is too large to hold as zero", () => {
-    const work = summarizeUnbilledWork(
-      [makeTime({ durationSeconds: 7200, hourlyRateSnapshotCents: 9_007_199_254_740_991 })],
-      [makeExpense({ amountCents: 9_007_199_254_740_991, markupPercentage: "10" })],
-      "EUR"
-    )
-
-    expect(work).toMatchObject({ timeEntryCount: 1, expenseCount: 1, totalCents: 0 })
-  })
-
   test("bills an expense with no markup at cost", () => {
     expect(summarizeUnbilledWork([], [makeExpense()], "EUR").expenseCents).toBe(5000)
   })

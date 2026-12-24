@@ -20,9 +20,10 @@ const SECONDS_PER_HOUR = 3600
 // add nothing to the invoice; hours beyond it bill at `overage_rate_cents`.
 //
 // The pool is counted in seconds, which is what a time entry stores, so nothing is rounded before
-// the overage is known. The overage is then rounded once, to hundredths of an hour, and that figure
-// is the quantity of the invoice line and the one priced here. Pricing the seconds instead would
-// give a line whose quantity times its price is not its total.
+// the overage is known. The overage is then rounded once, to hundredths of an hour. That figure is
+// the quantity of the invoice line, which the invoice calculator prices. `overageCents` comes from
+// the same figure, so it is the amount of that line. Pricing the seconds instead would give another
+// amount than the quantity of the line times its price.
 //
 // `exhausted` is deliberately `>=` rather than `>`: a pool consumed to exactly zero has none left,
 // and the freelancer wants to hear that before the next hour is worked rather than after.

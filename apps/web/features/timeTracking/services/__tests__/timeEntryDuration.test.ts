@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
 
+import { UnsafeAmountError } from "@remit/core"
+
 import {
   calculateEntryAmountCents,
   computeDurationSeconds,
@@ -103,8 +105,9 @@ describe("calculateEntryAmountCents", () => {
     expect(calculateEntryAmountCents(null, 9500)).toBe(0)
   })
 
-  test("shows zero for an amount too large to hold", () => {
-    expect(calculateEntryAmountCents(7200, 9_007_199_254_740_991)).toBe(0)
+  test("refuses an amount too large to hold", () => {
+    expect(calculateEntryAmountCents(3600, 9_007_199_254_740_991)).toBe(9_007_199_254_740_991)
+    expect(() => calculateEntryAmountCents(3601, 9_007_199_254_740_991)).toThrow(UnsafeAmountError)
   })
 })
 

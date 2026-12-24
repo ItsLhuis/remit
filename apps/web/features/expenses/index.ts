@@ -31,7 +31,7 @@ export { EXPENSE_CATEGORY_SUGGESTIONS, type ExpenseCategorySuggestion } from "./
 
 export {
   buildExpenseCsvRows,
-  calculateDisplayedRebillableCents,
+  calculateRebillableCents,
   summarizeExpenses,
   type ExpenseAggregateRow,
   type ExpenseCsvHeaders,

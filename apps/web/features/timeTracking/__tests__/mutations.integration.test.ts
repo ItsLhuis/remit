@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm"
 
-import { beforeEach, describe, expect, test, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
 
 import { auditLogs, timeEntries } from "@/database/schema"
 
@@ -64,6 +64,16 @@ const ownerEmail = "owner-time@example.com"
 const STARTED_AT = "2026-08-05T09:00:00.000Z"
 const ENDED_AT = "2026-08-05T10:30:00.000Z"
 
+const TOO_LARGE = "The amount for this time is too large. Lower the hourly rate or the duration"
+
+// One hour at this rate is the largest amount that can be stored, and one second more is over it.
+const LARGEST_RATE = "90071992547409.91"
+const ONE_HOUR_LATER = "2026-08-05T10:00:00.000Z"
+const ONE_HOUR_AND_A_SECOND_LATER = "2026-08-05T10:00:01.000Z"
+
+// The largest rate whose value over 365 days, which are 8,760 hours, can be stored.
+const LARGEST_TIMER_RATE = "10282190930.06"
+
 function manualInput(projectId: string, overrides?: Record<string, unknown>) {
   return {
     projectId,
@@ -71,6 +81,17 @@ function manualInput(projectId: string, overrides?: Record<string, unknown>) {
     description: "Design review",
     startedAt: STARTED_AT,
     endedAt: ENDED_AT,
+    billable: true,
+    hourlyRate: "",
+    ...overrides
+  }
+}
+
+function timerInput(projectId: string, overrides?: Record<string, unknown>) {
+  return {
+    projectId,
+    taskId: "",
+    description: "Kickoff",
     billable: true,
     hourlyRate: "",
     ...overrides
@@ -94,6 +115,10 @@ describe("time entry mutations", () => {
       user: { id: ownerId, email: ownerEmail }
     })
     mocks.getCurrentRole.mockResolvedValue("owner")
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
   })
 
   test("snapshots the entry override when one is given", async () => {
@@ -222,6 +247,55 @@ describe("time entry mutations", () => {
     expect(rows).toHaveLength(0)
   })
 
+  test("stores a manual entry worth the largest amount there is", async () => {
+    const { createManualTimeEntry } = await import("../mutations")
+
+    const project = await makeProject()
+
+    const result = await createManualTimeEntry(
+      manualInput(project.id, { endedAt: ONE_HOUR_LATER, hourlyRate: LARGEST_RATE })
+    )
+    const [row] = await database.select().from(timeEntries)
+
+    expect("data" in result).toBe(true)
+    expect(row).toMatchObject({
+      durationSeconds: 3600,
+      hourlyRateSnapshotCents: 9_007_199_254_740_991
+    })
+  })
+
+  test.each([
+    {
+      part: "the rate typed on it",
+      projectRateCents: null,
+      input: { hourlyRate: LARGEST_RATE, billable: true }
+    },
+    {
+      part: "the rate of its project",
+      projectRateCents: 9_007_199_254_740_991,
+      input: { hourlyRate: "", billable: true }
+    },
+    {
+      part: "a rate it is not billed at",
+      projectRateCents: null,
+      input: { hourlyRate: LARGEST_RATE, billable: false }
+    }
+  ])("refuses a manual entry too large to value at $part", async ({ projectRateCents, input }) => {
+    const { createManualTimeEntry } = await import("../mutations")
+
+    const project = await makeProject({ hourlyRateCents: projectRateCents })
+
+    const result = await createManualTimeEntry(
+      manualInput(project.id, { endedAt: ONE_HOUR_AND_A_SECOND_LATER, ...input })
+    )
+
+    expect(result).toEqual({ error: TOO_LARGE })
+    expect(await database.select().from(timeEntries)).toEqual([])
+    expect(await database.select().from(auditLogs)).toEqual([])
+    expect(mocks.emit).not.toHaveBeenCalled()
+    expect(mocks.loggerError).not.toHaveBeenCalled()
+  })
+
   test("refuses a task that belongs to a different project", async () => {
     const { createManualTimeEntry } = await import("../mutations")
 
@@ -282,6 +356,31 @@ describe("time entry mutations", () => {
       actorRoles: ["owner"]
     })
     expect(mocks.emit).not.toHaveBeenCalled()
+  })
+
+  test("starts a timer at the largest rate that can be valued for a year", async () => {
+    const { startTimer } = await import("../mutations")
+
+    const project = await makeProject()
+
+    const result = await startTimer(timerInput(project.id, { hourlyRate: LARGEST_TIMER_RATE }))
+    const [row] = await database.select().from(timeEntries)
+
+    expect("data" in result).toBe(true)
+    expect(row?.hourlyRateSnapshotCents).toBe(1_028_219_093_006)
+  })
+
+  test("refuses to start a timer at a rate that cannot be valued for a year", async () => {
+    const { startTimer } = await import("../mutations")
+
+    const project = await makeProject()
+
+    const result = await startTimer(timerInput(project.id, { hourlyRate: "10282190930.07" }))
+
+    expect(result).toEqual({ error: TOO_LARGE })
+    expect(await database.select().from(timeEntries)).toEqual([])
+    expect(await database.select().from(auditLogs)).toEqual([])
+    expect(mocks.loggerError).not.toHaveBeenCalled()
   })
 
   test("refuses a second running timer for the same user", async () => {
@@ -363,6 +462,50 @@ describe("time entry mutations", () => {
     )
   })
 
+  test("keeps a timer running when it has run too long for its rate", async () => {
+    const { startTimer, stopTimer } = await import("../mutations")
+
+    vi.useFakeTimers({ toFake: ["Date"] })
+    vi.setSystemTime(new Date("2026-08-05T09:00:00.000Z"))
+
+    const project = await makeProject()
+    const started = await startTimer(timerInput(project.id, { hourlyRate: LARGEST_TIMER_RATE }))
+
+    if ("error" in started) throw new Error(started.error)
+
+    // 365 days and an hour later.
+    vi.setSystemTime(new Date("2027-08-05T10:00:00.000Z"))
+
+    const result = await stopTimer({ id: started.data.id })
+    const [row] = await database.select().from(timeEntries)
+    const auditRows = await database.select().from(auditLogs)
+
+    expect(result).toEqual({ error: TOO_LARGE })
+    expect(row).toMatchObject({ endedAt: null, durationSeconds: null, deletedAt: null })
+    expect(auditRows.map((entry) => entry.event)).toEqual(["time_entry.timer_started"])
+    expect(mocks.emit).not.toHaveBeenCalled()
+    expect(mocks.loggerError).not.toHaveBeenCalled()
+  })
+
+  // A running entry cannot be edited, so this is the way out for one that cannot be stopped.
+  test("starts a new timer once the running one has been deleted", async () => {
+    const { softDeleteTimeEntry, startTimer } = await import("../mutations")
+
+    const project = await makeProject()
+    const running = await makeTimeEntry({
+      projectId: project.id,
+      userId: ownerId,
+      endedAt: null,
+      durationSeconds: null
+    })
+
+    const deleted = await softDeleteTimeEntry({ id: running.id })
+    const result = await startTimer(timerInput(project.id))
+
+    expect("data" in deleted).toBe(true)
+    expect("data" in result).toBe(true)
+  })
+
   test("refuses to stop a timer that is not running", async () => {
     const { stopTimer } = await import("../mutations")
 
@@ -392,6 +535,26 @@ describe("time entry mutations", () => {
     expect(before?.hourlyRateSnapshotCents).toBe(3000)
     expect(after?.hourlyRateSnapshotCents).toBe(1200)
     expect(after?.hourlyRateOverrideCents).toBe(1200)
+  })
+
+  test("refuses an edit that makes an entry too large to value and keeps the entry", async () => {
+    const { updateTimeEntry } = await import("../mutations")
+
+    const project = await makeProject()
+    const entry = await makeTimeEntry({ projectId: project.id })
+
+    const result = await updateTimeEntry({
+      ...manualInput(project.id, {
+        endedAt: ONE_HOUR_AND_A_SECOND_LATER,
+        hourlyRate: LARGEST_RATE
+      }),
+      id: entry.id
+    })
+
+    expect(result).toEqual({ error: TOO_LARGE })
+    expect(await database.select().from(timeEntries)).toEqual([entry])
+    expect(await database.select().from(auditLogs)).toEqual([])
+    expect(mocks.loggerError).not.toHaveBeenCalled()
   })
 
   test("refuses to edit an entry that has already been invoiced", async () => {

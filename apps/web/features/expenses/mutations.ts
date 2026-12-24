@@ -6,7 +6,7 @@ import { headers } from "next/headers"
 
 import { and, eq, isNotNull, isNull } from "drizzle-orm"
 
-import { isSelectableCurrency, serializeCsv } from "@remit/core"
+import { isSelectableCurrency, serializeCsv, UnsafeAmountError } from "@remit/core"
 
 import { t } from "@/lib/i18n/server"
 
@@ -41,7 +41,7 @@ import {
   type ExpenseReceiptValues,
   type UpdateExpenseValues
 } from "./schemas"
-import { buildExpenseCsvRows } from "./services"
+import { buildExpenseCsvRows, calculateRebillableCents, type RebillableExpense } from "./services"
 import { type ExpenseFormData } from "./types"
 
 export type ExpenseMutationResult = { data: { expense: ExpenseFormData } } | { error: string }
@@ -85,14 +85,15 @@ export async function createExpense(input: unknown): Promise<ExpenseMutationResu
 
   try {
     const scope = await resolveExpenseScope(parsed.data)
+    const columns = toExpenseColumns(parsed.data, scope)
+
+    refuseUnsafeAmount(columns)
+
     const receiptUploadId = await insertReceiptUpload(parsed.data.receipt)
 
     const [created] = await database
       .insert(expenses)
-      .values({
-        ...toExpenseColumns(parsed.data, scope),
-        receiptUploadId
-      })
+      .values({ ...columns, receiptUploadId })
       .returning({ id: expenses.id })
 
     if (!created) throw new Error("Expense insert returned no row")
@@ -167,12 +168,16 @@ export async function updateExpense(input: unknown): Promise<ExpenseMutationResu
     }
 
     const scope = await resolveExpenseScope(parsed.data)
+    const columns = toExpenseColumns(parsed.data, scope)
+
+    refuseUnsafeAmount(columns)
+
     const receipt = await resolveReceiptChange(parsed.data.receipt, existing.receiptPath)
 
     const [updated] = await database
       .update(expenses)
       .set({
-        ...toExpenseColumns(parsed.data, scope),
+        ...columns,
         receiptUploadId: receipt.keepExisting ? existing.receiptUploadId : receipt.uploadId
       })
       .where(and(eq(expenses.id, parsed.data.id), isNull(expenses.deletedAt)))
@@ -518,6 +523,13 @@ function toExpenseColumns(values: ExpenseFormValues | UpdateExpenseValues, scope
   }
 }
 
+// Throws the `UnsafeAmountError` that `handleExpenseError` answers. Every list, total, report and
+// export prices an expense again when it reads it, so one too large to hold would fail each page it
+// is on. Called before the receipt is recorded, because a refusal must leave no upload behind.
+function refuseUnsafeAmount(expense: RebillableExpense): void {
+  calculateRebillableCents(expense)
+}
+
 async function insertReceiptUpload(receipt: ExpenseReceiptValues | null): Promise<string | null> {
   if (!receipt) return null
 
@@ -622,6 +634,9 @@ function handleExpenseError(
   }: { action: string; userId: string | null; expenseId?: string; fallbackMessage: string }
 ): { error: string } {
   if (error instanceof ExpectedExpenseError) return { error: error.message }
+
+  // The schema does not bound the amount, and the markup can take one that fits beyond the range.
+  if (error instanceof UnsafeAmountError) return { error: t("expenses.errors.amountTooLarge") }
 
   logger.error({ action, userId, expenseId, err: error }, "Expense action failed")
 

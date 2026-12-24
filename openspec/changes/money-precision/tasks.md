@@ -19,8 +19,8 @@ before task 21. Until then every rescale between two currencies is exact, so the
 step or an upgrade note (`AGENTS.md`, owner decision 2).
 
 "Spec:" names the requirement a task adds or extends, with `write-spec`. Task 3 creates
-`openspec/specs/money/spec.md`, task 4 `card-payments` and task 9 `currency-inheritance`, each as
-`draft`.
+`openspec/specs/money/spec.md`, task 4 `card-payments`, task 8 `unbilled-work`, because `money`
+would pass the 300-line limit, and task 9 `currency-inheritance`, each as `draft`.
 
 ## Core
 
@@ -350,7 +350,7 @@ step or an upgrade note (`AGENTS.md`, owner decision 2).
     - `CHANGELOG.md` Unreleased, under Added, Changed and Fixed: correct amounts and card charges in
       every currency, prices below a cent, the API change, and the currency-change, client-balance
       and late-fee behaviour. No entry under Upgrade notes.
-    - Read the three specs against the code.
+    - Read the four specs against the code.
   - Done when: `git grep -nE "Math\.round|/ 100\b" -- apps/web packages` shows no money left outside
     `packages/core`; no rule tells a reader to use `Math.round`, `Number(...)` or `Intl` for money.
   - Verify:

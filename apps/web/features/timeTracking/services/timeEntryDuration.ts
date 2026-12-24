@@ -1,4 +1,4 @@
-import { prorateAmount, zeroIfTooLarge } from "@remit/core"
+import { prorateAmount } from "@remit/core"
 
 export const SECONDS_PER_HOUR = 3600
 
@@ -26,18 +26,19 @@ export function computeDurationSeconds(startedAt: Date, endedAt: Date): number |
   return Math.floor(elapsedMilliseconds / MILLISECONDS_PER_SECOND)
 }
 
-// The value of an entry, to the second. Every caller — the per-row amount a table cell shows, the
-// unbilled totals in `aggregateBillableHours`, the time report, the dashboard — goes through here,
-// so the row a freelancer reads and the total above it can never disagree about where the half-cent
-// went. All of them only show it: billing prices the hours of a line instead
+// The value of an entry, to the second. Everything that shows it — the per-row amount in a table
+// cell, the unbilled totals in `aggregateBillableHours`, the time report, the dashboard — goes
+// through here, so the row a freelancer reads and the total above it can never disagree about where
+// the half-cent went. Billing does not: it prices the hours of a line
 // (features/invoices/services/billableConversion.ts).
+//
+// Throws `UnsafeAmountError` for a value too large to hold. The writes in `mutations.ts` call this
+// before they store an entry, so no stored one makes a reader throw.
 export function calculateEntryAmountCents(
   durationSeconds: number | null,
   hourlyRateCents: number
 ): number {
-  return zeroIfTooLarge(() =>
-    prorateAmount(hourlyRateCents, durationSeconds ?? 0, SECONDS_PER_HOUR)
-  )
+  return prorateAmount(hourlyRateCents, durationSeconds ?? 0, SECONDS_PER_HOUR)
 }
 
 export function toDurationParts(totalSeconds: number): DurationParts {

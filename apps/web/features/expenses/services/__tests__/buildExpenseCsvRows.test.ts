@@ -75,14 +75,14 @@ describe("buildExpenseCsvRows", () => {
     expect(row?.[9]).toBe("0.00")
   })
 
-  test("writes a zero rebillable amount when the marked-up one is too large to hold", () => {
+  test("writes the largest rebillable amount there is without losing a cent", () => {
     const [, row] = buildExpenseCsvRows({
-      expenses: [expense({ amountCents: 9_007_199_254_740_991, markupPercentage: "10" })],
+      expenses: [expense({ amountCents: 8_188_362_958_855_446, markupPercentage: "10" })],
       headers,
       booleans
     })
 
-    expect(row?.[9]).toBe("0.00")
+    expect(row?.[9]).toBe("90071992547409.91")
   })
 
   test("writes empty cells for a missing project, client and receipt", () => {

@@ -1,4 +1,4 @@
-import { calculateDisplayedRebillableCents } from "@/features/expenses/services"
+import { calculateRebillableCents } from "@/features/expenses/services"
 
 import { calculateEntryAmountCents } from "@/features/timeTracking/services"
 
@@ -54,7 +54,7 @@ export function summarizeUnbilledWork(
   for (const row of expenseRows) {
     if (row.currency !== currency) continue
 
-    expenseCents += calculateDisplayedRebillableCents({
+    expenseCents += calculateRebillableCents({
       amountCents: row.amountCents,
       rebillable: true,
       markupPercentage: row.markupPercentage

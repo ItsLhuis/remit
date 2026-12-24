@@ -70,6 +70,11 @@ const ownerId = "00000000-0000-4000-8000-000000000c01"
 const ownerSessionId = "session-expenses-owner"
 const ownerEmail = "owner-expenses@example.com"
 
+const TOO_LARGE = "The amount to rebill is too large. Lower the amount or the markup"
+
+// With 10 % on top this is the largest amount that can be stored. One cent more goes over it.
+const LARGEST_AMOUNT_AT_TEN_PERCENT = "81883629588554.46"
+
 const receipt = {
   objectKey: "expenses/00000000-0000-4000-8000-000000000c02.pdf",
   filename: "ticket.pdf",
@@ -183,6 +188,65 @@ describe("expense mutations", () => {
 
     expect("error" in result).toBe(true)
     expect(rows).toHaveLength(0)
+  })
+
+  test("stores an expense whose marked-up amount is the largest there is", async () => {
+    const { createExpense } = await import("../mutations")
+
+    const result = await createExpense(
+      expenseInput({
+        amount: LARGEST_AMOUNT_AT_TEN_PERCENT,
+        rebillable: true,
+        markupPercentage: "10"
+      })
+    )
+    const [row] = await database.select().from(expenses)
+
+    expect("data" in result).toBe(true)
+    expect(row?.amountCents).toBe(8_188_362_958_855_446)
+  })
+
+  test.each([
+    { part: "with its markup", amount: "81883629588554.47", markupPercentage: "10" },
+    { part: "without a markup", amount: "90071992547409.92", markupPercentage: "" }
+  ])(
+    "refuses an expense too large to rebill $part and stores no receipt",
+    async ({ amount, markupPercentage }) => {
+      const { createExpense } = await import("../mutations")
+
+      const result = await createExpense(
+        expenseInput({ amount, rebillable: true, markupPercentage, receipt })
+      )
+
+      expect(result).toEqual({ error: TOO_LARGE })
+      expect(await database.select().from(expenses)).toEqual([])
+      expect(await database.select().from(uploads)).toEqual([])
+      expect(await database.select().from(auditLogs)).toEqual([])
+      expect(mocks.emit).not.toHaveBeenCalled()
+      expect(mocks.loggerError).not.toHaveBeenCalled()
+    }
+  )
+
+  test("refuses an edit that makes an expense too large to rebill and keeps the expense", async () => {
+    const { updateExpense } = await import("../mutations")
+
+    const expense = await makeExpense()
+
+    const result = await updateExpense({
+      ...expenseInput({
+        amount: "81883629588554.47",
+        rebillable: true,
+        markupPercentage: "10",
+        receipt
+      }),
+      id: expense.id
+    })
+
+    expect(result).toEqual({ error: TOO_LARGE })
+    expect(await database.select().from(expenses)).toEqual([expense])
+    expect(await database.select().from(uploads)).toEqual([])
+    expect(await database.select().from(auditLogs)).toEqual([])
+    expect(mocks.loggerError).not.toHaveBeenCalled()
   })
 
   test("refuses a client that does not own the selected project", async () => {

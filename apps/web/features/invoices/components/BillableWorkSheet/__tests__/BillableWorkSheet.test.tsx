@@ -108,14 +108,18 @@ test("prices a line at the amount the invoice will have", () => {
   expect(screen.getByRole("row", { name: /Layout pass/ })).toHaveTextContent("€0.15")
 })
 
-test("shows zero for a line too large to hold instead of failing the page", () => {
+test("shows zero for entries too large to hold on one line instead of failing the page", async () => {
+  const user = userEvent.setup()
+  const largest = { hourlyRateSnapshotCents: 9_007_199_254_740_991 }
+
   renderSheet({
-    timeEntries: [
-      makeTimeEntry({ durationSeconds: 7200, hourlyRateSnapshotCents: 9_007_199_254_740_991 })
-    ]
+    timeEntries: [makeTimeEntry(largest), makeTimeEntry({ ...largest, id: "entry-2" })]
   })
 
-  expect(screen.getByRole("row", { name: /Layout pass/ })).toHaveTextContent("€0.00")
+  await user.click(screen.getByRole("combobox", { name: "invoices.billable.groupingLabel" }))
+  await user.click(screen.getByRole("option", { name: "invoices.billable.groupingProject" }))
+
+  expect(screen.getByRole("row", { name: /Website rebuild/ })).toHaveTextContent("€0.00")
 })
 
 test("refuses to submit a selection spanning two currencies", async () => {

@@ -257,27 +257,25 @@ describe("getReportsPageData: time and expenses", () => {
     expect(getTotal(findGroup(data.result.groups, "EUR"), 2)).toBe(15_486)
   })
 
-  test("still reports work whose value is too large to hold", async () => {
+  test("reports work worth the largest amounts there are, and totals beyond them", async () => {
     const project = await makeProject({ currency: "EUR" })
-
-    await makeTimeEntry({
-      projectId: project.id,
-      durationSeconds: 7200,
-      hourlyRateSnapshotCents: 9_007_199_254_740_991
-    })
-    await makeExpense({
-      amountCents: 9_007_199_254_740_991,
+    const largestEntry = { projectId: project.id, hourlyRateSnapshotCents: 9_007_199_254_740_991 }
+    const largestExpense = {
+      amountCents: 8_188_362_958_855_446,
       rebillable: true,
       markupPercentage: "10"
-    })
+    }
+
+    await makeTimeEntry(largestEntry)
+    await makeTimeEntry(largestEntry)
+    await makeExpense(largestExpense)
+    await makeExpense(largestExpense)
 
     const time = await getReportsPageData({ report: "timeByProject" })
     const spending = await getReportsPageData({ report: "expensesByCategory" })
 
-    expect(getTotal(findGroup(time.result.groups, "EUR"), 1)).toBe(7200)
-    expect(getTotal(findGroup(time.result.groups, "EUR"), 2)).toBe(0)
-    expect(getTotal(findGroup(spending.result.groups, "EUR"), 1)).toBe(9_007_199_254_740_991)
-    expect(getTotal(findGroup(spending.result.groups, "EUR"), 2)).toBe(0)
+    expect(getTotal(findGroup(time.result.groups, "EUR"), 2)).toBe(18_014_398_509_481_982)
+    expect(getTotal(findGroup(spending.result.groups, "EUR"), 2)).toBe(18_014_398_509_481_982)
   })
 
   test("prices a project with no currency of its own in the instance default", async () => {

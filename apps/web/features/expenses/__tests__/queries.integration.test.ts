@@ -185,18 +185,16 @@ describe("expense filters", () => {
     expect(result.rows[0]).toMatchObject({ markupPercentage: "15", rebillableCents: 11_500 })
   })
 
-  test("still lists an expense whose marked-up amount is too large to hold", async () => {
+  test("shows an expense rebilled at the largest amount there is", async () => {
     await makeExpense({
-      amountCents: 9_007_199_254_740_991,
+      amountCents: 8_188_362_958_855_446,
       rebillable: true,
       markupPercentage: "10.00"
     })
 
     const result = await listWith({})
 
-    expect(result.rows).toEqual([
-      expect.objectContaining({ amountCents: 9_007_199_254_740_991, rebillableCents: 0 })
-    ])
+    expect(result.rows[0]?.rebillableCents).toBe(9_007_199_254_740_991)
   })
 })
 

@@ -20,7 +20,7 @@ import {
 
 import { isExportArtifactExpired } from "@/features/dataExport/services"
 
-import { calculateDisplayedRebillableCents } from "@/features/expenses"
+import { calculateRebillableCents } from "@/features/expenses"
 
 import { calculateEntryAmountCents } from "@/features/timeTracking"
 
@@ -481,7 +481,7 @@ async function listExpenseRows(query: ReportQuery) {
       category: row.category,
       currency: row.currency,
       amountCents,
-      rebillableCents: calculateDisplayedRebillableCents({
+      rebillableCents: calculateRebillableCents({
         amountCents,
         rebillable: row.rebillable,
         markupPercentage: row.markupPercentage

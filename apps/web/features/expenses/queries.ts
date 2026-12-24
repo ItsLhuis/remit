@@ -31,11 +31,7 @@ import {
   type ExpenseListQuery,
   type ExpenseSortField
 } from "./schemas"
-import {
-  calculateDisplayedRebillableCents,
-  calculateRebillableCents,
-  summarizeExpenses
-} from "./services"
+import { calculateRebillableCents, summarizeExpenses } from "./services"
 import {
   type ExpenseClientOption,
   type ExpenseFormData,
@@ -451,7 +447,7 @@ function toExpenseListItem(row: ExpenseRow, defaultCurrency: string): ExpenseLis
     currency,
     rebillable: row.rebillable,
     markupPercentage,
-    rebillableCents: calculateDisplayedRebillableCents({
+    rebillableCents: calculateRebillableCents({
       amountCents,
       rebillable: row.rebillable,
       markupPercentage

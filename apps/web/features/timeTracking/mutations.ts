@@ -6,6 +6,8 @@ import { headers } from "next/headers"
 
 import { and, eq, isNotNull, isNull } from "drizzle-orm"
 
+import { UnsafeAmountError } from "@remit/core"
+
 import { t } from "@/lib/i18n/server"
 
 import { auth } from "@/lib/auth"
@@ -34,7 +36,13 @@ import {
   type StartTimerValues,
   type UpdateTimeEntryValues
 } from "./schemas"
-import { computeDurationSeconds, resolveHourlyRate, type ResolvedHourlyRate } from "./services"
+import {
+  calculateEntryAmountCents,
+  computeDurationSeconds,
+  resolveHourlyRate,
+  SECONDS_PER_HOUR,
+  type ResolvedHourlyRate
+} from "./services"
 import { type TimeEntryFormData } from "./types"
 
 export type TimeEntryMutationResult = { data: { entry: TimeEntryFormData } } | { error: string }
@@ -60,6 +68,12 @@ type RateContext = {
 }
 
 const timeTrackingPath = "/time"
+
+// A timer has no duration when it starts, so its rate is checked against a year of work, which is
+// longer than anyone lets one run: a mistyped rate is refused before any time is tracked. The most
+// the column holds is 68 years, but no rate above 151 million an hour could be valued for that long,
+// and a real rate in a currency such as the Iranian rial can be higher.
+const TIMER_CHECK_SECONDS = 365 * 24 * SECONDS_PER_HOUR
 
 export async function startTimer(input: unknown): Promise<TimerMutationResult> {
   const gate = await requireTimeEntryWrite()
@@ -88,6 +102,8 @@ export async function startTimer(input: unknown): Promise<TimerMutationResult> {
     if (running) return { error: t("timeTracking.errors.timerAlreadyRunning") }
 
     const rate = await resolveEntryRate(parsed.data)
+
+    refuseUnsafeAmount(TIMER_CHECK_SECONDS, rate.resolved.rateCents)
 
     const [created] = await database
       .insert(timeEntries)
@@ -159,6 +175,11 @@ export async function stopTimer(input: unknown): Promise<TimerMutationResult> {
       throw new ExpectedTimeEntryError(t("timeTracking.errors.endBeforeStart"))
     }
 
+    // Only a timer older than the year `startTimer` checks can be refused here. It keeps running,
+    // and `updateTimeEntry` does not take a running entry, so the way out is to delete it and log
+    // the time by hand.
+    refuseUnsafeAmount(durationSeconds, running.hourlyRateSnapshotCents)
+
     const [stopped] = await database
       .update(timeEntries)
       .set({ endedAt, durationSeconds })
@@ -210,6 +231,8 @@ export async function createManualTimeEntry(input: unknown): Promise<TimeEntryMu
   try {
     const durationSeconds = requireDurationSeconds(parsed.data.startedAt, parsed.data.endedAt)
     const rate = await resolveEntryRate(parsed.data)
+
+    refuseUnsafeAmount(durationSeconds, rate.resolved.rateCents)
 
     const [created] = await database
       .insert(timeEntries)
@@ -289,6 +312,8 @@ export async function updateTimeEntry(input: unknown): Promise<TimeEntryMutation
 
     const durationSeconds = requireDurationSeconds(parsed.data.startedAt, parsed.data.endedAt)
     const rate = await resolveEntryRate(parsed.data)
+
+    refuseUnsafeAmount(durationSeconds, rate.resolved.rateCents)
 
     const [updated] = await database
       .update(timeEntries)
@@ -554,6 +579,13 @@ function requireDurationSeconds(startedAt: Date, endedAt: Date): number {
   return durationSeconds
 }
 
+// Throws the `UnsafeAmountError` that `handleTimeEntryError` answers. Every list, total and report
+// values an entry again when it reads it, billable or not, so one too large to hold would fail each
+// page it is on.
+function refuseUnsafeAmount(durationSeconds: number, hourlyRateCents: number): void {
+  calculateEntryAmountCents(durationSeconds, hourlyRateCents)
+}
+
 async function loadTimeEntryResult(timeEntryId: string): Promise<TimeEntryMutationResult> {
   const entry = await getTimeEntryForEdit({ id: timeEntryId })
 
@@ -579,6 +611,10 @@ function handleTimeEntryError(
   }: { action: string; userId: string | null; timeEntryId?: string; fallbackMessage: string }
 ): { error: string } {
   if (error instanceof ExpectedTimeEntryError) return { error: error.message }
+
+  // The schema bounds neither the rate nor the duration, and their product is only known to be too
+  // large once it is priced.
+  if (error instanceof UnsafeAmountError) return { error: t("timeTracking.errors.amountTooLarge") }
 
   logger.error({ action, userId, timeEntryId, err: error }, "Time entry action failed")
 
