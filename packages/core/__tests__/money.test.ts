@@ -7,10 +7,15 @@ import {
   compareAmounts,
   formatCentsForInput,
   getAmountDigits,
+  isPercentage,
+  isQuantity,
   isValidAmount,
   parseAmountToCents,
   priceLine,
   prorateAmount,
+  readTypedPercentage,
+  readTypedQuantity,
+  readTypedUnitPrice,
   rescaleAmount,
   toMajorUnits,
   toSafeAmount,
@@ -130,6 +135,76 @@ describe("isValidAmount", () => {
     expect(isValidAmount("1.250", "KWD")).toBe(true)
     expect(isValidAmount("1.255", "KWD")).toBe(false)
     expect(isValidAmount("90071992547409.92", "EUR")).toBe(false)
+  })
+})
+
+describe("isQuantity", () => {
+  test.each(["1", "0.01", "2.50", "99999999.99"])("accepts %j", (value) => {
+    expect(isQuantity(value, 2)).toBe(true)
+  })
+
+  test.each(["", "0", "0.00", "-1", "1.", "1.234", "1,5", "1e3", " 1"])("refuses %j", (value) => {
+    expect(isQuantity(value, 2)).toBe(false)
+  })
+
+  test("takes as many decimals as the caller stores", () => {
+    expect(isQuantity("1.234567", 6)).toBe(true)
+    expect(isQuantity("1.2345678", 6)).toBe(false)
+  })
+})
+
+describe("isPercentage", () => {
+  test.each(["0", "7.5", "99.99", "100", "100.00"])("accepts %j", (value) => {
+    expect(isPercentage(value, 2)).toBe(true)
+  })
+
+  test.each(["", "-5", "100.01", "7.", "9.975", "abc"])("refuses %j", (value) => {
+    expect(isPercentage(value, 2)).toBe(false)
+  })
+
+  test("takes as many decimals as the caller stores", () => {
+    expect(isPercentage("9.975", 6)).toBe(true)
+    expect(isPercentage("100.000001", 6)).toBe(false)
+  })
+})
+
+describe("values read while they are typed", () => {
+  test.each([
+    { typed: "1", read: "1" },
+    { typed: "1.", read: "1" },
+    { typed: " 1.5 ", read: "1.5" },
+    { typed: "0.29", read: "0.29" },
+    { typed: undefined, read: "0" },
+    { typed: "", read: "0" },
+    { typed: ".", read: "0" },
+    { typed: "-2", read: "0" },
+    { typed: "1,5", read: "0" },
+    { typed: "1e3", read: "0" },
+    { typed: "1.2345678", read: "0" }
+  ])("reads the quantity $typed as $read", ({ typed, read }) => {
+    expect(readTypedQuantity(typed)).toBe(read)
+  })
+
+  test.each([
+    { typed: "7.", read: "7" },
+    { typed: "100", read: "100" },
+    { typed: "100.01", read: "100" },
+    { typed: undefined, read: "0" },
+    { typed: "-5", read: "0" },
+    { typed: "abc", read: "0" }
+  ])("reads the percentage $typed as $read", ({ typed, read }) => {
+    expect(readTypedPercentage(typed)).toBe(read)
+  })
+
+  test.each([
+    { typed: " 12.3 ", read: "12.3" },
+    { typed: "0.50", read: "0.50" },
+    { typed: undefined, read: "0" },
+    { typed: "", read: "0" },
+    { typed: "-5", read: "0" },
+    { typed: "12.345", read: "0" }
+  ])("reads the unit price $typed as $read", ({ typed, read }) => {
+    expect(readTypedUnitPrice(typed)).toBe(read)
   })
 })
 

@@ -2,11 +2,12 @@ import { z } from "zod"
 
 import {
   hasCurrencyDigits,
+  isPercentage,
+  isQuantity,
   isValidAmount,
   normalizeDecimal,
   parseAmountToCents,
-  parseDecimal,
-  powerOfTen
+  toPlainDecimal
 } from "@remit/core"
 
 import i18n from "@/lib/i18n/i18n"
@@ -70,13 +71,15 @@ const optionalAmountSchema = z
 const quantitySchema = z
   .string()
   .trim()
-  .refine(isQuantity, { message: i18n.t("invoices.validation.quantityInvalid") })
-  .transform((value) => normalizeDecimal(value) ?? value)
+  .refine((value) => isQuantity(value, QUANTITY_SCALE), {
+    message: i18n.t("invoices.validation.quantityInvalid")
+  })
+  .transform(toPlainDecimal)
 
 const optionalPercentageSchema = z
   .string()
   .trim()
-  .refine((value) => value === "" || isPercentage(value), {
+  .refine((value) => value === "" || isPercentage(value, PERCENTAGE_SCALE), {
     message: i18n.t("invoices.validation.percentageInvalid")
   })
   .transform(normalizeDecimal)
@@ -100,19 +103,6 @@ const optionalUuidSchema = z
   .transform((value) => (value === "" ? null : value))
 
 const discountKindSchema = z.enum(INVOICE_DISCOUNT_KINDS)
-
-function isQuantity(value: string): boolean {
-  const quantity = parseDecimal(value, { scale: QUANTITY_SCALE })
-
-  return quantity !== null && quantity.units > 0n
-}
-
-function isPercentage(value: string): boolean {
-  const percentage = parseDecimal(value, { scale: PERCENTAGE_SCALE })
-  const hundred = 100n * powerOfTen(PERCENTAGE_SCALE)
-
-  return percentage !== null && percentage.units >= 0n && percentage.units <= hundred
-}
 
 // `chk_line_items_discount_shape` and `chk_invoices_discount_shape` demand that exactly the columns
 // matching the discount kind are populated. This refinement is that constraint restated at the trust

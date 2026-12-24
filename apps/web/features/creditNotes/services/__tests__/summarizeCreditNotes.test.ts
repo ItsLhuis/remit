@@ -81,4 +81,24 @@ describe("summarizeCreditNotes", () => {
 
     expect(summary.averageCents).toBe(1001)
   })
+
+  // The mean is 30,000,000,000,000.00⅓. The nearest float is a half cent, which rounds up.
+  test("rounds the average of large amounts from their exact mean", () => {
+    const summary = summarizeCreditNotes([
+      makeCreditNote({ totalCents: 3_000_000_000_000_000 }),
+      makeCreditNote({ totalCents: 3_000_000_000_000_000 }),
+      makeCreditNote({ totalCents: 3_000_000_000_000_001 })
+    ])
+
+    expect(summary.averageCents).toBe(3_000_000_000_000_000)
+  })
+
+  test("averages credit notes that add up to more than an amount can hold", () => {
+    const summary = summarizeCreditNotes([
+      makeCreditNote({ totalCents: 9_007_199_254_740_991 }),
+      makeCreditNote({ totalCents: 9_007_199_254_740_991 })
+    ])
+
+    expect(summary.averageCents).toBe(9_007_199_254_740_991)
+  })
 })

@@ -55,6 +55,39 @@ export function parseAmountToCents(value: string, currency?: string): number | n
   return Number(whole) * 100 + fractionCents
 }
 
+// `maxDecimals` is what the column that stores the value keeps, which can be fewer than the
+// operations below take.
+export function isQuantity(value: string, maxDecimals: number): boolean {
+  const quantity = parseDecimal(value, { scale: maxDecimals })
+
+  return quantity !== null && quantity.units > 0n
+}
+
+export function isPercentage(value: string, maxDecimals: number): boolean {
+  const percentage = parseDecimal(value, { scale: maxDecimals })
+  const hundred = 100n * powerOfTen(maxDecimals)
+
+  return percentage !== null && percentage.units >= 0n && percentage.units <= hundred
+}
+
+// The `readTyped` functions read a value for a total shown while a form is filled in, long before
+// the value is valid. What they return is always text the operations below accept: a value that
+// cannot be read, a negative one included, reads as zero. Whether a value may be saved is for
+// `isQuantity`, `isPercentage` and `isValidAmount` to say.
+export function readTypedQuantity(value = ""): string {
+  return readTypedDecimal(value, QUANTITY_DECIMALS)
+}
+
+export function readTypedPercentage(value = ""): string {
+  const percentage = readTypedDecimal(value, PERCENTAGE_DECIMALS)
+
+  return isPercentage(percentage, PERCENTAGE_DECIMALS) ? percentage : "100"
+}
+
+export function readTypedUnitPrice(value = ""): string {
+  return parseAmountToCents(value) === null ? "0" : value.trim()
+}
+
 export function formatCentsForInput(cents: number | null, currency?: string): string {
   if (cents === null) return ""
   if (currency !== undefined) return toMajorUnits(cents, currency)
@@ -196,6 +229,14 @@ function parseAmountInCurrency(value: string, currency: string): number | null {
   const amount = Number(stored.units)
 
   return Number.isSafeInteger(amount) ? amount : null
+}
+
+// "1." is on the way to "1.5", so it reads as 1 and the total does not drop to zero in between.
+function readTypedDecimal(value: string, maxDecimals: number): string {
+  const typed = value.trim().replace(/\.$/, "")
+  const decimal = parseDecimal(typed, { scale: maxDecimals })
+
+  return decimal && decimal.units > 0n ? typed : "0"
 }
 
 function toDecimal(value: string, maxDecimals: number): Decimal {

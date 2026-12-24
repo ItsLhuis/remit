@@ -1,3 +1,5 @@
+import { roundQuotient } from "@remit/core"
+
 export type CreditNoteSummaryInput = {
   invoiceId: string
   currency: string
@@ -50,7 +52,9 @@ export function summarizeCreditNotes(
     total: creditNotes.length,
     invoicesCredited: invoiceIds.size,
     creditedByCurrency,
-    averageCents: topCount === 0 ? 0 : Math.round((top?.totalCents ?? 0) / topCount),
+    // Not `prorateAmount`, which refuses a sum too large to hold: the credit notes that add up to
+    // one are each valid, and refusing it here would take down the page that lists them.
+    averageCents: top ? Number(roundQuotient(BigInt(top.totalCents), BigInt(topCount))) : 0,
     hasSingleCurrency: creditedByCurrency.length <= 1
   }
 }

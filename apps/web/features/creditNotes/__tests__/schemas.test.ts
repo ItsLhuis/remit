@@ -51,11 +51,11 @@ test("parses an empty tax-rate select to null rather than rejecting it", () => {
   })
 })
 
-test("transforms a decimal amount into integer cents", () => {
+test("transforms a decimal amount into integer cents and keeps the quantity as text", () => {
   const result = creditNoteFormSchema.parse(formInput)
 
   expect(result.lineItems[0]).toEqual(
-    expect.objectContaining({ unitPrice: 10000, discountAmount: 500, quantity: 1.5 })
+    expect.objectContaining({ unitPrice: 10000, discountAmount: 500, quantity: "1.5" })
   )
 })
 
@@ -74,14 +74,51 @@ test("rejects a percentage discount with no percentage supplied", () => {
   expect(result.success).toBe(false)
 })
 
-test("rejects a zero quantity", () => {
+test("gives quantities and percentages back as decimal text without trailing zeros", () => {
+  const [lineItem] = formInput.lineItems
+
   const result = creditNoteFormSchema.safeParse({
     ...formInput,
-    lineItems: [{ ...formInput.lineItems[0], quantity: "0" }]
+    lineItems: [
+      { ...lineItem, quantity: " 2.00 " },
+      { ...lineItem, quantity: "0.29", discountKind: "percentage", discountPercentage: "10.50" }
+    ]
   })
 
-  expect(result.success).toBe(false)
+  expect(result.data?.lineItems.map(({ quantity }) => quantity)).toEqual(["2", "0.29"])
+  expect(result.data?.lineItems.map(({ discountPercentage }) => discountPercentage)).toEqual([
+    null,
+    "10.5"
+  ])
 })
+
+test.each(["", "0", "0.00", "-1", "1.", "1.234", "1,5", "1e3"])(
+  "refuses the quantity %j",
+  (quantity) => {
+    const result = creditNoteFormSchema.safeParse({
+      ...formInput,
+      lineItems: [{ ...formInput.lineItems[0], quantity }]
+    })
+
+    expect(result.error?.issues.map(({ message }) => message)).toEqual([
+      "Quantity must be a positive number"
+    ])
+  }
+)
+
+test.each(["-5", "100.01", "7.", "9.975", "abc"])(
+  "refuses the discount percentage %j",
+  (discountPercentage) => {
+    const result = creditNoteFormSchema.safeParse({
+      ...formInput,
+      lineItems: [{ ...formInput.lineItems[0], discountPercentage }]
+    })
+
+    expect(result.error?.issues.map(({ message }) => message)).toEqual([
+      "Enter a percentage between 0 and 100"
+    ])
+  }
+)
 
 test("rejects an invoice id that is not a uuid", () => {
   const result = createCreditNoteSchema.safeParse({ ...formInput, invoiceId: "not-a-uuid" })

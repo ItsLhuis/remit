@@ -19,7 +19,7 @@ export type CreditNoteDiscountColumns = {
 
 export type CreditNoteDiscountValues = {
   discountKind: CreditNoteDiscountKind
-  discountPercentage: number | null
+  discountPercentage: string | null
   discountAmount: number | null
 }
 
@@ -45,7 +45,7 @@ export function toCreditNoteDiscountColumns(
   if (discount.type === "percentage") {
     return {
       discountType: "percentage",
-      discountPercentage: String(discount.percentage),
+      discountPercentage: discount.percentage,
       discountAmountCents: null
     }
   }

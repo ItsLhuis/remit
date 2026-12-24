@@ -16,6 +16,8 @@ import {
 } from "drizzle-orm"
 import { alias } from "drizzle-orm/pg-core"
 
+import { normalizeDecimal, toPlainDecimal } from "@remit/core"
+
 import { database } from "@/database"
 import { clients, creditNotes, invoices, lineItems, projects, taxRates } from "@/database/schema"
 
@@ -408,7 +410,7 @@ async function listCreditNoteTaxRates(): Promise<CreditNoteTaxRateOption[]> {
   return rows.map((row) => ({
     id: row.id,
     name: row.name,
-    percentage: Number(row.percentage),
+    percentage: row.percentage,
     isDefault: row.isDefault
   }))
 }
@@ -419,11 +421,11 @@ function toCreditNoteDetailLineItem(row: LineItemRow): CreditNoteDetailLineItem 
     position: row.position,
     description: row.description,
     unit: row.unit ?? "",
-    quantity: Number(row.quantity),
-    unitPriceCents: Number(row.unitPriceCents),
-    discountPercentage: row.discountPercentage === null ? null : Number(row.discountPercentage),
+    quantity: toPlainDecimal(row.quantity),
+    unitPriceCents: row.unitPriceCents,
+    discountPercentage: normalizeDecimal(row.discountPercentage),
     discountAmountCents: row.discountAmountCents === null ? null : Number(row.discountAmountCents),
-    taxPercentage: Number(row.taxPercentageSnapshot),
+    taxPercentage: toPlainDecimal(row.taxPercentageSnapshot),
     subtotalCents: Number(row.subtotalCents),
     taxAmountCents: Number(row.taxAmountCents),
     totalCents: Number(row.totalCents)

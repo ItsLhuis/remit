@@ -1,6 +1,14 @@
 import { z } from "zod"
 
-import { hasCurrencyDigits, isValidAmount, parseAmountToCents } from "@remit/core"
+import {
+  hasCurrencyDigits,
+  isPercentage,
+  isQuantity,
+  isValidAmount,
+  normalizeDecimal,
+  parseAmountToCents,
+  toPlainDecimal
+} from "@remit/core"
 
 import i18n from "@/lib/i18n/i18n"
 
@@ -21,8 +29,11 @@ const PROPOSAL_NOTES_MAX_LENGTH = 5000
 const PROPOSAL_REJECTION_REASON_MAX_LENGTH = 1000
 const PROPOSAL_TOKEN_MAX_LENGTH = 128
 const PROPOSAL_EMAIL_MAX_LENGTH = 320
-const QUANTITY_PATTERN = /^\d+(\.\d{1,2})?$/
 const OTP_CODE_PATTERN = /^\d{6}$/
+
+// The decimals the `numeric` columns keep.
+const QUANTITY_SCALE = 2
+const PERCENTAGE_SCALE = 2
 
 export const PROPOSAL_STATUS_VALUES = ["draft", "sent", "accepted", "rejected"] as const
 export type ProposalStatus = (typeof PROPOSAL_STATUS_VALUES)[number]
@@ -52,18 +63,18 @@ const optionalAmountSchema = z
 const quantitySchema = z
   .string()
   .trim()
-  .refine((value) => QUANTITY_PATTERN.test(value) && Number(value) > 0, {
+  .refine((value) => isQuantity(value, QUANTITY_SCALE), {
     message: i18n.t("proposals.validation.quantityInvalid")
   })
-  .transform((value) => Number(value))
+  .transform(toPlainDecimal)
 
 const optionalPercentageSchema = z
   .string()
   .trim()
-  .refine((value) => value === "" || (/^\d+(\.\d{1,2})?$/.test(value) && Number(value) <= 100), {
+  .refine((value) => value === "" || isPercentage(value, PERCENTAGE_SCALE), {
     message: i18n.t("proposals.validation.percentageInvalid")
   })
-  .transform((value) => (value === "" ? null : Number(value)))
+  .transform(normalizeDecimal)
 
 const optionalDateSchema = z
   .string()
@@ -100,7 +111,7 @@ const discountKindSchema = z.enum(PROPOSAL_DISCOUNT_KINDS)
 function refineDiscountShape<
   TValues extends {
     discountKind: ProposalDiscountKind
-    discountPercentage: number | null
+    discountPercentage: string | null
     discountAmount: number | null
   }
 >(values: TValues, context: z.RefinementCtx): void {
@@ -172,7 +183,7 @@ function refineProposalParent(
 function refineProposalFields(
   values: {
     discountKind: ProposalDiscountKind
-    discountPercentage: number | null
+    discountPercentage: string | null
     discountAmount: number | null
     projectId: string | null
     clientId: string | null

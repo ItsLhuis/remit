@@ -176,7 +176,7 @@ async function getCreditNoteLineItems(creditNoteId: string): Promise<CreditNoteR
     description: row.description,
     unit: row.unit,
     quantity: row.quantity,
-    unitPriceCents: Number(row.unitPriceCents),
+    unitPriceCents: row.unitPriceCents,
     taxPercentageSnapshot: row.taxPercentageSnapshot,
     subtotalCents: Number(row.subtotalCents),
     taxAmountCents: Number(row.taxAmountCents),

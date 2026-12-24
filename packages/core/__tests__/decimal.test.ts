@@ -5,7 +5,8 @@ import {
   normalizeDecimal,
   parseDecimal,
   rescaleDecimal,
-  roundQuotient
+  roundQuotient,
+  toPlainDecimal
 } from "../decimal"
 
 describe("parseDecimal", () => {
@@ -156,5 +157,20 @@ describe("normalizeDecimal", () => {
   test("returns null when the value is not a plain decimal", () => {
     expect(normalizeDecimal("")).toBeNull()
     expect(normalizeDecimal("1e3")).toBeNull()
+  })
+
+  test("returns null for a column that holds none", () => {
+    expect(normalizeDecimal(null)).toBeNull()
+  })
+})
+
+describe("toPlainDecimal", () => {
+  test("drops the zeros a column pads a value with", () => {
+    expect(toPlainDecimal("1.50")).toBe("1.5")
+    expect(toPlainDecimal("2.00")).toBe("2")
+  })
+
+  test("returns text that is not a plain decimal as it is", () => {
+    expect(toPlainDecimal("1e3")).toBe("1e3")
   })
 })

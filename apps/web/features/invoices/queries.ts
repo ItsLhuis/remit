@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, isNull, sql, type SQL } from "drizzle-orm"
 
-import { formatCentsForInput, normalizeDecimal } from "@remit/core"
+import { formatCentsForInput, normalizeDecimal, toPlainDecimal } from "@remit/core"
 
 import { database } from "@/database"
 import {
@@ -183,7 +183,7 @@ export async function getInvoiceDetail(input: unknown): Promise<InvoiceDetail | 
     totalCents: Number(invoice.totalCents),
     amountPaidCents: Number(invoice.amountPaidCents),
     creditedCents,
-    discountPercentage: toOptionalPlainDecimal(invoice.discountPercentage),
+    discountPercentage: normalizeDecimal(invoice.discountPercentage),
     discountAmountCents:
       invoice.discountAmountCents === null ? null : Number(invoice.discountAmountCents),
     issueDate: invoice.issueDate,
@@ -284,7 +284,7 @@ export async function getInvoiceForEdit(input: unknown): Promise<InvoiceFormData
     dueDate: toDateInput(invoice.dueDate),
     notes: invoice.notes ?? "",
     discountKind: toDiscountKind(invoice.discountType),
-    discountPercentage: toOptionalPlainDecimal(invoice.discountPercentage) ?? "",
+    discountPercentage: normalizeDecimal(invoice.discountPercentage) ?? "",
     discountAmount: formatCentsForInput(invoice.discountAmountCents),
     lineItems: rows.map((row) => ({
       description: row.description,
@@ -292,7 +292,7 @@ export async function getInvoiceForEdit(input: unknown): Promise<InvoiceFormData
       quantity: toPlainDecimal(row.quantity),
       unitPrice: formatCentsForInput(row.unitPriceCents),
       discountKind: toDiscountKind(row.discountType),
-      discountPercentage: toOptionalPlainDecimal(row.discountPercentage) ?? "",
+      discountPercentage: normalizeDecimal(row.discountPercentage) ?? "",
       discountAmount: formatCentsForInput(row.discountAmountCents),
       taxRateId: row.taxRateId ?? ""
     }))
@@ -526,7 +526,7 @@ export function toInvoiceDetailLineItem(row: LineItemRow): InvoiceDetailLineItem
     unit: row.unit ?? "",
     quantity: toPlainDecimal(row.quantity),
     unitPriceCents: row.unitPriceCents,
-    discountPercentage: toOptionalPlainDecimal(row.discountPercentage),
+    discountPercentage: normalizeDecimal(row.discountPercentage),
     discountAmountCents: row.discountAmountCents === null ? null : Number(row.discountAmountCents),
     taxPercentage: toPlainDecimal(row.taxPercentageSnapshot),
     subtotalCents: Number(row.subtotalCents),
@@ -541,14 +541,4 @@ function toDiscountKind(value: "percentage" | "fixed" | null): InvoiceDiscountKi
 
 function toDateInput(value: Date | null): string {
   return value ? value.toISOString().slice(0, 10) : ""
-}
-
-// Drops the zeros PostgreSQL pads a `numeric` with, so a page and an input show "1.5" for the "1.50"
-// the column returns.
-function toPlainDecimal(value: string): string {
-  return normalizeDecimal(value) ?? value
-}
-
-function toOptionalPlainDecimal(value: string | null): string | null {
-  return value === null ? null : toPlainDecimal(value)
 }

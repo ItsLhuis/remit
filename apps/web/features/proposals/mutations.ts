@@ -2,7 +2,7 @@
 
 import { and, eq, inArray, isNull, sql } from "drizzle-orm"
 
-import { isSelectableCurrency } from "@remit/core"
+import { isSelectableCurrency, toMajorUnits } from "@remit/core"
 
 import { t } from "@/lib/i18n/server"
 
@@ -59,7 +59,7 @@ type ProposalDiscountColumns = {
 
 type DiscountValues = {
   discountKind: ProposalDiscountKind
-  discountPercentage: number | null
+  discountPercentage: string | null
   discountAmount: number | null
 }
 
@@ -96,6 +96,7 @@ export async function createProposal(input: unknown): Promise<ProposalMutationRe
     const taxPercentages = await getTaxPercentages(parsed.data)
     const totals = calculateProposalTotal(
       toLineItemInputs(parsed.data, taxPercentages),
+      parsed.data.currency,
       toDiscount(parsed.data)
     )
 
@@ -194,6 +195,7 @@ export async function updateProposal(input: unknown): Promise<ProposalMutationRe
     const taxPercentages = await getTaxPercentages(parsed.data)
     const totals = calculateProposalTotal(
       toLineItemInputs(parsed.data, taxPercentages),
+      parsed.data.currency,
       toDiscount(parsed.data)
     )
     const changedFields = getChangedProposalFields(existing, parsed.data, scope)
@@ -392,10 +394,11 @@ async function writeProposalLineItems(
   transaction: Transaction,
   proposalId: string,
   values: ProposalWriteValues,
-  taxPercentages: Map<string, number>
+  taxPercentages: Map<string, string>
 ): Promise<void> {
   const lineTotals = calculateProposalLineTotals(
     toLineItemInputs(values, taxPercentages),
+    values.currency,
     toDiscount(values)
   )
 
@@ -406,12 +409,12 @@ async function writeProposalLineItems(
       position: index,
       description: item.description,
       unit: emptyToNull(item.unit),
-      quantity: String(item.quantity),
+      quantity: item.quantity,
       unitPriceCents: item.unitPrice,
       ...toDiscountColumns(item),
       // The percentage is copied onto the line, never joined at read time: editing the `tax_rates`
       // row later must not move the totals of a proposal the client has already seen.
-      taxPercentageSnapshot: String(getTaxPercentage(item.taxRateId, taxPercentages)),
+      taxPercentageSnapshot: getTaxPercentage(item.taxRateId, taxPercentages),
       subtotalCents: lineTotals[index]?.subtotalCents ?? 0,
       taxAmountCents: lineTotals[index]?.taxAmountCents ?? 0,
       totalCents: lineTotals[index]?.totalCents ?? 0
@@ -456,7 +459,7 @@ async function resolveProposalScope(values: ProposalWriteValues): Promise<Propos
   }
 }
 
-async function getTaxPercentages(values: ProposalWriteValues): Promise<Map<string, number>> {
+async function getTaxPercentages(values: ProposalWriteValues): Promise<Map<string, string>> {
   const ids = [
     ...new Set(
       values.lineItems
@@ -476,7 +479,7 @@ async function getTaxPercentages(values: ProposalWriteValues): Promise<Map<strin
     throw new ExpectedProposalError(t("proposals.validation.taxRateInvalid"))
   }
 
-  return new Map(rows.map((row) => [row.id, Number(row.percentage)]))
+  return new Map(rows.map((row) => [row.id, row.percentage]))
 }
 
 async function getProposalValidityDays(): Promise<number | null> {
@@ -506,11 +509,11 @@ async function loadProposalResult(proposalId: string): Promise<ProposalMutationR
 
 function toLineItemInputs(
   values: ProposalWriteValues,
-  taxPercentages: Map<string, number>
+  taxPercentages: Map<string, string>
 ): ProposalLineItemInput[] {
   return values.lineItems.map((item) => ({
     quantity: item.quantity,
-    unitPriceCents: item.unitPrice,
+    unitPrice: toMajorUnits(item.unitPrice, values.currency),
     discount: toDiscount(item),
     taxPercentage: getTaxPercentage(item.taxRateId, taxPercentages)
   }))
@@ -536,7 +539,7 @@ function toDiscountColumns(values: DiscountValues): ProposalDiscountColumns {
   if (discount.type === "percentage") {
     return {
       discountType: "percentage",
-      discountPercentage: String(discount.percentage),
+      discountPercentage: discount.percentage,
       discountAmountCents: null
     }
   }
@@ -548,8 +551,8 @@ function toDiscountColumns(values: DiscountValues): ProposalDiscountColumns {
   }
 }
 
-function getTaxPercentage(taxRateId: string | null, taxPercentages: Map<string, number>): number {
-  return taxRateId === null ? 0 : (taxPercentages.get(taxRateId) ?? 0)
+function getTaxPercentage(taxRateId: string | null, taxPercentages: Map<string, string>): string {
+  return taxRateId === null ? "0" : (taxPercentages.get(taxRateId) ?? "0")
 }
 
 function getChangedProposalFields(

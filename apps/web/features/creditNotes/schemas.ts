@@ -1,6 +1,13 @@
 import { z } from "zod"
 
-import { isValidAmount, parseAmountToCents } from "@remit/core"
+import {
+  isPercentage,
+  isQuantity,
+  isValidAmount,
+  normalizeDecimal,
+  parseAmountToCents,
+  toPlainDecimal
+} from "@remit/core"
 
 import i18n from "@/lib/i18n/i18n"
 
@@ -18,7 +25,10 @@ import {
 const CREDIT_NOTE_DESCRIPTION_MAX_LENGTH = 500
 const CREDIT_NOTE_UNIT_MAX_LENGTH = 50
 const CREDIT_NOTE_REASON_MAX_LENGTH = 2000
-const QUANTITY_PATTERN = /^\d+(\.\d{1,2})?$/
+
+// The decimals the `numeric` columns keep.
+const QUANTITY_SCALE = 2
+const PERCENTAGE_SCALE = 2
 
 export const CREDIT_NOTE_DISCOUNT_KINDS = ["none", "percentage", "fixed"] as const
 export type CreditNoteDiscountKind = (typeof CREDIT_NOTE_DISCOUNT_KINDS)[number]
@@ -43,18 +53,18 @@ const optionalAmountSchema = z
 const quantitySchema = z
   .string()
   .trim()
-  .refine((value) => QUANTITY_PATTERN.test(value) && Number(value) > 0, {
+  .refine((value) => isQuantity(value, QUANTITY_SCALE), {
     message: i18n.t("creditNotes.validation.quantityInvalid")
   })
-  .transform((value) => Number(value))
+  .transform(toPlainDecimal)
 
 const optionalPercentageSchema = z
   .string()
   .trim()
-  .refine((value) => value === "" || (/^\d+(\.\d{1,2})?$/.test(value) && Number(value) <= 100), {
+  .refine((value) => value === "" || isPercentage(value, PERCENTAGE_SCALE), {
     message: i18n.t("creditNotes.validation.percentageInvalid")
   })
-  .transform((value) => (value === "" ? null : Number(value)))
+  .transform(normalizeDecimal)
 
 const optionalUuidSchema = z
   .string()
@@ -72,7 +82,7 @@ const discountKindSchema = z.enum(CREDIT_NOTE_DISCOUNT_KINDS)
 function refineDiscountShape<
   TValues extends {
     discountKind: CreditNoteDiscountKind
-    discountPercentage: number | null
+    discountPercentage: string | null
     discountAmount: number | null
   }
 >(values: TValues, context: z.RefinementCtx): void {

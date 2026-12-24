@@ -9,7 +9,7 @@ export type CreditNoteDefaults = {
 export type CreditNoteTaxRateOption = {
   id: string
   name: string
-  percentage: number
+  percentage: string
   isDefault: boolean
 }
 
@@ -30,11 +30,11 @@ export type CreditNoteDetailLineItem = {
   position: number
   description: string
   unit: string
-  quantity: number
+  quantity: string
   unitPriceCents: number
-  discountPercentage: number | null
+  discountPercentage: string | null
   discountAmountCents: number | null
-  taxPercentage: number
+  taxPercentage: string
   subtotalCents: number
   taxAmountCents: number
   totalCents: number

@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, isNull } from "drizzle-orm"
 
-import { formatCentsForInput } from "@remit/core"
+import { formatCentsForInput, normalizeDecimal, toPlainDecimal } from "@remit/core"
 
 import { database } from "@/database"
 import {
@@ -158,8 +158,7 @@ export async function getProposalDetail(input: unknown): Promise<ProposalDetail 
     discountAmountTotalCents: Number(proposal.discountAmountTotalCents),
     taxAmountCents: Number(proposal.taxAmountCents),
     totalCents: Number(proposal.totalCents),
-    discountPercentage:
-      proposal.discountPercentage === null ? null : Number(proposal.discountPercentage),
+    discountPercentage: normalizeDecimal(proposal.discountPercentage),
     discountAmountCents:
       proposal.discountAmountCents === null ? null : Number(proposal.discountAmountCents),
     validUntil: proposal.validUntil,
@@ -219,17 +218,15 @@ export async function getProposalForEdit(input: unknown): Promise<ProposalFormDa
     validUntil: toDateInput(proposal.validUntil),
     notes: proposal.notes ?? "",
     discountKind: toDiscountKind(proposal.discountType),
-    discountPercentage:
-      proposal.discountPercentage === null ? "" : String(Number(proposal.discountPercentage)),
+    discountPercentage: normalizeDecimal(proposal.discountPercentage) ?? "",
     discountAmount: formatCentsForInput(proposal.discountAmountCents),
     lineItems: rows.map((row) => ({
       description: row.description,
       unit: row.unit ?? "",
-      quantity: String(Number(row.quantity)),
-      unitPrice: formatCentsForInput(Number(row.unitPriceCents)),
+      quantity: toPlainDecimal(row.quantity),
+      unitPrice: formatCentsForInput(row.unitPriceCents),
       discountKind: toDiscountKind(row.discountType),
-      discountPercentage:
-        row.discountPercentage === null ? "" : String(Number(row.discountPercentage)),
+      discountPercentage: normalizeDecimal(row.discountPercentage) ?? "",
       discountAmount: formatCentsForInput(row.discountAmountCents),
       taxRateId: row.taxRateId ?? ""
     }))
@@ -384,7 +381,7 @@ async function listProposalTaxRates(): Promise<ProposalTaxRateOption[]> {
   return rows.map((row) => ({
     id: row.id,
     name: row.name,
-    percentage: Number(row.percentage),
+    percentage: row.percentage,
     isDefault: row.isDefault
   }))
 }
@@ -427,11 +424,11 @@ export function toProposalDetailLineItem(row: LineItemRow): ProposalDetailLineIt
     position: row.position,
     description: row.description,
     unit: row.unit ?? "",
-    quantity: Number(row.quantity),
-    unitPriceCents: Number(row.unitPriceCents),
-    discountPercentage: row.discountPercentage === null ? null : Number(row.discountPercentage),
+    quantity: toPlainDecimal(row.quantity),
+    unitPriceCents: row.unitPriceCents,
+    discountPercentage: normalizeDecimal(row.discountPercentage),
     discountAmountCents: row.discountAmountCents === null ? null : Number(row.discountAmountCents),
-    taxPercentage: Number(row.taxPercentageSnapshot),
+    taxPercentage: toPlainDecimal(row.taxPercentageSnapshot),
     subtotalCents: Number(row.subtotalCents),
     taxAmountCents: Number(row.taxAmountCents),
     totalCents: Number(row.totalCents)

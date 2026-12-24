@@ -2174,6 +2174,7 @@ export const english: Language = {
         createFailed: "Failed to create proposal",
         updateFailed: "Failed to update proposal",
         deleteFailed: "Failed to delete proposal",
+        amountTooLarge: "The amounts on this proposal are too large. Lower a quantity or a price",
         sendFailed: "Failed to send proposal",
         publicLinkNotIssued: "Send the proposal before managing its client link",
         publicLinkAlreadyRevoked: "This proposal has no client link",
@@ -2972,6 +2973,8 @@ export const english: Language = {
         invoiceNotFound: "Invoice not found",
         invoiceNotIssued: "Only an issued invoice can be credited",
         totalNotPositive: "A credit note must be worth more than zero",
+        amountTooLarge:
+          "The amounts on this credit note are too large. Lower a quantity or a price",
         settingsMissing: "Invoicing settings are not configured",
         createFailed: "Failed to issue credit note",
         deleteFailed: "Failed to delete credit note"

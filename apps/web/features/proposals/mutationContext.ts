@@ -2,6 +2,8 @@ import { revalidatePath } from "next/cache"
 
 import { headers } from "next/headers"
 
+import { UnsafeAmountError } from "@remit/core"
+
 import { t } from "@/lib/i18n/server"
 
 import { auth } from "@/lib/auth"
@@ -88,6 +90,10 @@ export function handleProposalActionError(
   { action, userId, proposalId, fallbackMessage }: ProposalActionErrorContext
 ): { error: string } {
   if (error instanceof ExpectedProposalError) return { error: error.message }
+
+  // The schema bounds neither a quantity nor a price, and a product of the two is only known to be
+  // too large once it is priced.
+  if (error instanceof UnsafeAmountError) return { error: t("proposals.errors.amountTooLarge") }
 
   logger.error({ action, userId, proposalId, err: error }, "Proposal action failed")
 

@@ -214,17 +214,17 @@ describe("proposal mutations", () => {
 
     const serviceLines = [
       {
-        quantity: 3,
-        unitPriceCents: 33333,
-        discount: { type: "percentage" as const, percentage: 10 },
-        taxPercentage: 23
+        quantity: "3",
+        unitPrice: "333.33",
+        discount: { type: "percentage" as const, percentage: "10" },
+        taxPercentage: "23"
       },
-      { quantity: 1.5, unitPriceCents: 20000, discount: null, taxPercentage: 6 }
+      { quantity: "1.5", unitPrice: "200.00", discount: null, taxPercentage: "6" }
     ]
     const documentDiscount = { type: "fixed" as const, amountCents: 5000 }
 
-    const expectedTotals = calculateProposalTotal(serviceLines, documentDiscount)
-    const expectedLines = calculateProposalLineTotals(serviceLines, documentDiscount)
+    const expectedTotals = calculateProposalTotal(serviceLines, "EUR", documentDiscount)
+    const expectedLines = calculateProposalLineTotals(serviceLines, "EUR", documentDiscount)
 
     await createProposal({
       ...makeProposalInput({

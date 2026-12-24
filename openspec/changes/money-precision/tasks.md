@@ -122,7 +122,7 @@ step or an upgrade note (`AGENTS.md`, owner decision 2).
   - Verify: `pnpm exec vitest run apps/web/features/invoices apps/web/features/recurringInvoices`
     and `IT features/invoices features/recurringInvoices`
 
-- [ ] 7. Price proposals and credit notes with exact arithmetic
+- [x] 7. Price proposals and credit notes with exact arithmetic
   - Do: the same for `calculateProposalTotal.ts`, `calculateCreditNoteTotal.ts`, their callers,
     schemas and pricing sections, and the mean in `summarizeCreditNotes.ts`.
   - Done when: both calculators carry the cases of task 6, and a converted proposal has the totals

@@ -2091,6 +2091,7 @@ export type Translations = {
       createFailed: string
       updateFailed: string
       deleteFailed: string
+      amountTooLarge: string
       sendFailed: string
       publicLinkNotIssued: string
       publicLinkAlreadyRevoked: string
@@ -2863,6 +2864,7 @@ export type Translations = {
       invoiceNotFound: string
       invoiceNotIssued: string
       totalNotPositive: string
+      amountTooLarge: string
       settingsMissing: string
       createFailed: string
       deleteFailed: string

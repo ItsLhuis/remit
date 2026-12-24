@@ -101,42 +101,56 @@ rounding is an amount split over lines, whose shares SHALL be rounded so that th
 
 Enforced by: `packages/core/__tests__/decimal.test.ts` `packages/core/__tests__/money.test.ts`
 
-### Requirement: An invoice is priced exactly and its lines add up to its total
+### Requirement: A document is priced exactly and its lines add up to its total
 
-The lines, discounts and tax of an invoice SHALL be computed by the core operations from the decimal
-text of its quantities, prices and percentages. The totals of its lines SHALL add up to its total, a
-late fee charged on it aside. A write that prices the lines of an invoice SHALL be refused when an
-amount on the invoice would be outside the safe integer range. The exception is a late fee: charging
-or adjusting one adds it to the total without checking the range.
+The lines, discounts and tax of an invoice, a proposal and a credit note SHALL be computed by the
+core operations from the decimal text of its quantities, prices and percentages.
+
+- The totals of the lines SHALL add up to the total of the document, a late fee charged on an
+  invoice aside.
+- An invoice raised from a proposal SHALL start with the lines and totals of the proposal.
+- A write that prices the lines of a document SHALL be refused when an amount on the document would
+  be outside the safe integer range. The exception is a late fee: charging or adjusting one adds it
+  to the total of the invoice without checking the range.
 
 #### Scenario: A document discount that does not divide evenly
 
-- WHEN 25.00 is taken off an invoice with lines of 10.00, 10.00 and 100.00
+- WHEN 25.00 is taken off an invoice or a proposal with lines of 10.00, 10.00 and 100.00
 - THEN the lines give up 2.09, 2.08 and 20.83, and each is taxed on what is left of it
 
-#### Scenario: An invoice in a currency whose decimals are not two
+#### Scenario: A proposal that is invoiced
 
-- WHEN three units at 500 JPY are invoiced
-- THEN the invoice is 1,500 JPY
+- WHEN an accepted proposal in EUR, JPY or KWD is turned into an invoice
+- THEN each line, the discount, the tax and the total of the invoice are those of the proposal
 
-#### Scenario: An invoice too large to hold
+#### Scenario: A credit note for exactly what is left
 
-- WHEN an invoice is saved, or unbilled work is billed, and an amount on the invoice would be above
-  9,007,199,254,740,991 minor units
-- THEN it is refused with a message and nothing is stored
+- WHEN 0.29 units at 0.50 are credited on an invoice of 0.15
+- THEN the credit note is 0.15 and the invoice is settled
+
+#### Scenario: A document in a currency whose decimals are not two
+
+- WHEN three units at 500 JPY are invoiced, proposed or credited
+- THEN the document is 1,500 JPY
+
+#### Scenario: A document too large to hold
+
+- WHEN an invoice, a proposal or a credit note is saved, or unbilled work is billed, and an amount
+  on the document would be above 9,007,199,254,740,991 minor units
+- THEN it is refused with a message, nothing is stored and no document number is used
 
 #### Scenario: Live totals while a value is being typed
 
-- WHEN a quantity, price or discount typed in the invoice form cannot be read or is negative
+- WHEN a quantity, price or discount typed in the form of a document cannot be read or is negative
 - THEN it counts as zero in the live totals
 
-#### Scenario: Live totals of an invoice too large to hold
+#### Scenario: Live totals of a document too large to hold
 
-- WHEN what is typed in the invoice form makes the invoice too large to hold
+- WHEN what is typed in the form of a document makes the document too large to hold
 - THEN every live total reads zero, and the form stays usable
 
 <!-- prettier-ignore -->
-Enforced by: `apps/web/features/invoices/services/__tests__/calculateInvoiceTotal.test.ts` `apps/web/features/invoices/__tests__/schemas.test.ts` `apps/web/features/invoices/__tests__/invoicePricing.integration.test.ts` `apps/web/features/invoices/components/InvoiceForm/__tests__/InvoicePricingSection.test.tsx` `apps/web/features/invoices/components/BillableWorkSheet/__tests__/BillableWorkSheet.test.tsx` `apps/web/features/recurringInvoices/__tests__/generation.integration.test.ts`
+Enforced by: `apps/web/features/invoices/services/__tests__/calculateInvoiceTotal.test.ts` `apps/web/features/invoices/__tests__/schemas.test.ts` `apps/web/features/invoices/__tests__/invoicePricing.integration.test.ts` `apps/web/features/invoices/components/InvoiceForm/__tests__/InvoicePricingSection.test.tsx` `apps/web/features/invoices/components/BillableWorkSheet/__tests__/BillableWorkSheet.test.tsx` `apps/web/features/recurringInvoices/__tests__/generation.integration.test.ts` `apps/web/features/proposals/services/__tests__/calculateProposalTotal.test.ts` `apps/web/features/proposals/__tests__/schemas.test.ts` `apps/web/features/proposals/__tests__/proposalPricing.integration.test.ts` `apps/web/features/proposals/components/ProposalForm/__tests__/ProposalPricingSection.test.tsx` `apps/web/features/creditNotes/services/__tests__/calculateCreditNoteTotal.test.ts` `apps/web/features/creditNotes/__tests__/schemas.test.ts` `apps/web/features/creditNotes/__tests__/creditNotePricing.integration.test.ts` `apps/web/features/creditNotes/components/CreditNoteForm/__tests__/CreditNotePricingSection.test.tsx`
 
 ### Requirement: Displayed digits follow the table
 
@@ -210,14 +224,22 @@ range, so the refusal of a result too large to hold does not cover them: `parseA
 90071992547409.93 as 9,007,199,254,740,992, and refuses it in EUR.
 
 `formatCurrency` and `formatCompactCurrency` also show a number that is not an amount, such as the
-live total of a proposal form beyond the safe range, instead of failing the page that renders it.
-The operations and `toMajorUnits` refuse such a number.
+sum of many credit notes beyond the safe range, instead of failing the page that shows it. The
+operations and `toMajorUnits` refuse such a number.
 
-`calculateInvoiceTotal.ts` prices every invoice that is stored, whether typed, raised from a
-proposal, billed from unbilled work or generated from a recurring schedule, and the live totals of
-the form. A line's unit price is stored as an amount and reaches it through `toMajorUnits`. An
-invoice too large to hold is refused by the action that saves it; a recurring schedule has no action
-to answer, so its job fails and raises no invoice.
+Each kind of document has its own calculator, because their rules may come to differ:
+`calculateInvoiceTotal.ts`, `calculateProposalTotal.ts` and `calculateCreditNoteTotal.ts`. Each
+prices what is stored and the live totals of its form. The invoice one prices every invoice, whether
+typed, raised from a proposal, billed from unbilled work or generated from a recurring schedule. A
+credit note has no discount of its own, only those of its lines, and is priced in the currency of
+its invoice. A line's unit price is stored as an amount and reaches the calculator through
+`toMajorUnits`.
+
+A document too large to hold is refused by the action that saves it; a recurring schedule has no
+action to answer, so its job fails and raises no invoice.
+
+The average on the credit notes page is the mean of the notes in the currency with the largest sum,
+rounded once (`summarizeCreditNotes.ts`).
 
 The tax-rate list shows percentages through `formatPercentage`. Documents print the quantity and the
 percentages of a line as the database returns them, and print unit prices as amounts.
@@ -255,6 +277,5 @@ accepting it on a new record, which would start new business in a currency that 
 ## Known limits
 
 - GAP-8: Every amount is stored in hundredths, so a KWD amount whose third decimal is not zero
-  cannot be stored. Proposal and credit note totals, late fees, time, expenses and retainers do not
-  use the core operations and round from floats, so an invoice can differ by a cent or more from the
-  proposal it was raised from.
+  cannot be stored. Late fees, time, expenses and retainers do not use the core operations and round
+  from floats.

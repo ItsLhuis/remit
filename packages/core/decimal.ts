@@ -63,9 +63,9 @@ export function roundQuotient(
 }
 
 // PostgreSQL pads a `numeric` to its column's scale: a 2 in a `numeric(20,6)` column is read back
-// as "2.000000".
-export function normalizeDecimal(value: string): string | null {
-  const decimal = parseDecimal(value)
+// as "2.000000". Null stays null, for a column that may hold none.
+export function normalizeDecimal(value: string | null): string | null {
+  const decimal = value === null ? null : parseDecimal(value)
 
   if (!decimal) return null
 
@@ -77,6 +77,12 @@ export function normalizeDecimal(value: string): string | null {
   }
 
   return toDecimalText({ units, scale })
+}
+
+// For text already known to be a decimal, such as a validated field or a `numeric` column that
+// cannot be null. Anything else is returned as it is.
+export function toPlainDecimal(value: string): string {
+  return normalizeDecimal(value) ?? value
 }
 
 export function toDecimalText({ units, scale }: Decimal): string {

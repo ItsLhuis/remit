@@ -65,7 +65,7 @@ describe("formatCurrency", () => {
     expect(formatCurrency(9007199254740991, "EUR", "en-US")).toBe("€90,071,992,547,409.91")
   })
 
-  // A form's live preview multiplies what is being typed, so it can go beyond the safe range.
+  // A summary adds up amounts that are each valid, so it can go beyond the safe range.
   test("shows a number beyond the safe range instead of throwing", () => {
     expect(formatCurrency(1e21, "EUR", "en-US")).toBe("€10,000,000,000,000,000,000.00")
   })

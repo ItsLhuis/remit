@@ -14,7 +14,7 @@ export type ProposalDefaults = {
 export type ProposalTaxRateOption = {
   id: string
   name: string
-  percentage: number
+  percentage: string
   isDefault: boolean
 }
 
@@ -87,11 +87,11 @@ export type ProposalDetailLineItem = {
   position: number
   description: string
   unit: string
-  quantity: number
+  quantity: string
   unitPriceCents: number
-  discountPercentage: number | null
+  discountPercentage: string | null
   discountAmountCents: number | null
-  taxPercentage: number
+  taxPercentage: string
   subtotalCents: number
   taxAmountCents: number
   totalCents: number
@@ -119,7 +119,7 @@ export type ProposalDetail = {
   discountAmountTotalCents: number
   taxAmountCents: number
   totalCents: number
-  discountPercentage: number | null
+  discountPercentage: string | null
   discountAmountCents: number | null
   validUntil: Date | null
   notes: string

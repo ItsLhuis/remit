@@ -1,11 +1,13 @@
+import { calculatePercentage, getAmountDigits, priceLine, toSafeAmount } from "@remit/core"
+
 export type CreditNoteDiscount =
-  { type: "percentage"; percentage: number } | { type: "fixed"; amountCents: number }
+  { type: "percentage"; percentage: string } | { type: "fixed"; amountCents: number }
 
 export type CreditNoteLineItemInput = {
-  quantity: number
-  unitPriceCents: number
+  quantity: string
+  unitPrice: string
   discount: CreditNoteDiscount | null
-  taxPercentage: number
+  taxPercentage: string
 }
 
 export type CreditNoteLineTotals = {
@@ -20,9 +22,13 @@ export type CreditNoteTotals = {
   totalCents: number
 }
 
-type AllocatedLine = {
+type PricedLine = {
   netCents: number
   taxAmountCents: number
+}
+
+type PricedCreditNote = CreditNoteTotals & {
+  lines: PricedLine[]
 }
 
 // The credit-note arithmetic, deliberately one level simpler than
@@ -41,45 +47,60 @@ type AllocatedLine = {
 // There is no document-level discount for the same reason: the table has nowhere to record one, and
 // a credit note that needs to be smaller is simply written for a smaller amount.
 //
-//   1. gross = round(quantity × unitPriceCents)
+//   1. gross = round(quantity × unitPrice)
 //   2. line  = percentage → round(gross × pct/100)
 //              fixed      → min(amountCents, gross)   — a fixed discount never inverts a line
 //   3. net   = gross − line discount
 //   4. tax   = round(net × taxPercentage / 100)
-export function calculateCreditNoteTotal(lineItems: CreditNoteLineItemInput[]): CreditNoteTotals {
-  const lines = allocate(lineItems)
+export function calculateCreditNoteTotal(
+  lineItems: CreditNoteLineItemInput[],
+  currency: string
+): CreditNoteTotals {
+  const { subtotalCents, taxAmountCents, totalCents } = priceCreditNote(lineItems, currency)
 
-  const subtotalCents = lines.reduce((total, line) => total + line.netCents, 0)
-  const taxAmountCents = lines.reduce((total, line) => total + line.taxAmountCents, 0)
-
-  return { subtotalCents, taxAmountCents, totalCents: subtotalCents + taxAmountCents }
+  return { subtotalCents, taxAmountCents, totalCents }
 }
 
 // The persisted `line_items` columns. Every line's total is its own net plus its own tax, so the
 // lines sum exactly to the credit note's `total_cents`.
 export function calculateCreditNoteLineTotals(
-  lineItems: CreditNoteLineItemInput[]
+  lineItems: CreditNoteLineItemInput[],
+  currency: string
 ): CreditNoteLineTotals[] {
-  return allocate(lineItems).map((line) => ({
+  return priceCreditNote(lineItems, currency).lines.map((line) => ({
     subtotalCents: line.netCents,
     taxAmountCents: line.taxAmountCents,
     totalCents: line.netCents + line.taxAmountCents
   }))
 }
 
-function allocate(lineItems: CreditNoteLineItemInput[]): AllocatedLine[] {
-  return lineItems.map((item) => {
-    const grossCents = Math.round(item.quantity * item.unitPriceCents)
+function priceCreditNote(lineItems: CreditNoteLineItemInput[], currency: string): PricedCreditNote {
+  const digits = getAmountDigits(currency)
+
+  const lines = lineItems.map((item) => {
+    const grossCents = priceLine(item, digits)
     const netCents = grossCents - applyDiscount(grossCents, item.discount)
 
-    return { netCents, taxAmountCents: Math.round((netCents * item.taxPercentage) / 100) }
+    return { netCents, taxAmountCents: calculatePercentage(netCents, item.taxPercentage) }
   })
+
+  const subtotalCents = lines.reduce((total, line) => total + line.netCents, 0)
+  const taxAmountCents = lines.reduce((total, line) => total + line.taxAmountCents, 0)
+
+  return {
+    lines,
+    subtotalCents,
+    taxAmountCents,
+    // The core operations refuse an amount too large to hold, and a plain sum does not. Checking
+    // the total covers the other sums: none of them is negative, so each is at most the total.
+    totalCents: toSafeAmount(subtotalCents + taxAmountCents)
+  }
 }
 
 function applyDiscount(baseCents: number, discount: CreditNoteDiscount | null): number {
   if (!discount) return 0
 
-  if (discount.type === "percentage") return Math.round((baseCents * discount.percentage) / 100)
+  if (discount.type === "percentage") return calculatePercentage(baseCents, discount.percentage)
 
-  return Math.min(discount.amountCents, baseCents)
+  return Math.min(toSafeAmount(discount.amountCents), baseCents)
 }

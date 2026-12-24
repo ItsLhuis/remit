@@ -220,8 +220,8 @@ export function formatBytes(bytes: number, locale: string): string {
 
 // An amount reaches `Intl` as a decimal string, which it formats without a float. A number that is
 // not an amount goes through a float instead of throwing, because a throw here takes the page down
-// and a form's live preview can price what is being typed beyond the safe range. Zero goes with it
-// because BigInt would drop the sign of a negated zero.
+// and a summary can add up amounts beyond the safe range. Zero goes with it because BigInt would
+// drop the sign of a negated zero.
 function formatAmount(formatter: Intl.NumberFormat, cents: number, currency: string): string {
   if (cents === 0 || !Number.isSafeInteger(cents)) {
     return formatter.format(cents / 10 ** getAmountDigits(currency))

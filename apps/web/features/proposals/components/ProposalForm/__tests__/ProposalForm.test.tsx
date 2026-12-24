@@ -85,7 +85,12 @@ const editor: ProposalEditorData = {
     defaultNotesProposal: ""
   },
   taxRates: [
-    { id: "00000000-0000-4000-8000-000000000c02", name: "VAT 23", percentage: 23, isDefault: false }
+    {
+      id: "00000000-0000-4000-8000-000000000c02",
+      name: "VAT 23",
+      percentage: "23",
+      isDefault: false
+    }
   ],
   templates: [],
   parentOptions: {

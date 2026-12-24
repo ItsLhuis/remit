@@ -4,6 +4,8 @@ import { headers } from "next/headers"
 
 import { sql } from "drizzle-orm"
 
+import { UnsafeAmountError } from "@remit/core"
+
 import { t } from "@/lib/i18n/server"
 
 import { auth } from "@/lib/auth"
@@ -101,6 +103,10 @@ export function handleCreditNoteActionError(
   { action, userId, creditNoteId, fallbackMessage }: CreditNoteActionErrorContext
 ): { error: string } {
   if (error instanceof ExpectedCreditNoteError) return { error: error.message }
+
+  // The schema bounds neither a quantity nor a price, and a product of the two is only known to be
+  // too large once it is priced.
+  if (error instanceof UnsafeAmountError) return { error: t("creditNotes.errors.amountTooLarge") }
 
   logger.error({ action, userId, creditNoteId, err: error }, "Credit note action failed")
 

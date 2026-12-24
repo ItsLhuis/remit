@@ -1,11 +1,19 @@
+import {
+  allocateAmount,
+  calculatePercentage,
+  getAmountDigits,
+  priceLine,
+  toSafeAmount
+} from "@remit/core"
+
 export type ProposalDiscount =
-  { type: "percentage"; percentage: number } | { type: "fixed"; amountCents: number }
+  { type: "percentage"; percentage: string } | { type: "fixed"; amountCents: number }
 
 export type ProposalLineItemInput = {
-  quantity: number
-  unitPriceCents: number
+  quantity: string
+  unitPrice: string
   discount: ProposalDiscount | null
-  taxPercentage: number
+  taxPercentage: string
 }
 
 export type ProposalLineTotals = {
@@ -25,7 +33,7 @@ type AllocatedLine = {
   grossCents: number
   discountCents: number
   netCents: number
-  taxPercentage: number
+  taxPercentage: string
   documentDiscountShareCents: number
   taxableCents: number
   taxAmountCents: number
@@ -37,11 +45,12 @@ type Allocation = {
   lineDiscountTotalCents: number
   documentDiscountCents: number
   taxAmountCents: number
+  totalCents: number
 }
 
 // Discount precedence, in the order the money is reduced:
 //
-//   1. gross      = round(quantity × unitPriceCents)             — the line before any discount
+//   1. gross      = round(quantity × unitPrice)                  — the line before any discount
 //   2. line       = percentage → round(gross × pct/100)
 //                   fixed      → min(amountCents, gross)          — a fixed discount never inverts a line
 //   3. net        = gross − line discount
@@ -57,9 +66,10 @@ type Allocation = {
 // would both be taxed on their undiscounted amount and the total would over-collect tax.
 export function calculateProposalTotal(
   lineItems: ProposalLineItemInput[],
+  currency: string,
   proposalDiscount?: ProposalDiscount | null
 ): ProposalTotals {
-  const allocation = allocate(lineItems, proposalDiscount ?? null)
+  const allocation = allocate(lineItems, currency, proposalDiscount ?? null)
 
   const discountAmountTotalCents =
     allocation.lineDiscountTotalCents + allocation.documentDiscountCents
@@ -68,7 +78,7 @@ export function calculateProposalTotal(
     subtotalCents: allocation.subtotalCents,
     discountAmountTotalCents,
     taxAmountCents: allocation.taxAmountCents,
-    totalCents: allocation.subtotalCents - discountAmountTotalCents + allocation.taxAmountCents
+    totalCents: allocation.totalCents
   }
 }
 
@@ -76,9 +86,10 @@ export function calculateProposalTotal(
 // lines sum exactly to the proposal's `totalCents` even when a document discount is present.
 export function calculateProposalLineTotals(
   lineItems: ProposalLineItemInput[],
+  currency: string,
   proposalDiscount?: ProposalDiscount | null
 ): ProposalLineTotals[] {
-  return allocate(lineItems, proposalDiscount ?? null).lines.map((line) => ({
+  return allocate(lineItems, currency, proposalDiscount ?? null).lines.map((line) => ({
     subtotalCents: line.netCents,
     taxAmountCents: line.taxAmountCents,
     totalCents: line.taxableCents + line.taxAmountCents
@@ -87,10 +98,13 @@ export function calculateProposalLineTotals(
 
 function allocate(
   lineItems: ProposalLineItemInput[],
+  currency: string,
   discount: ProposalDiscount | null
 ): Allocation {
+  const digits = getAmountDigits(currency)
+
   const lines = lineItems.map((item) => {
-    const grossCents = Math.round(item.quantity * item.unitPriceCents)
+    const grossCents = priceLine(item, digits)
     const discountCents = applyDiscount(grossCents, item.discount)
 
     return {
@@ -101,14 +115,18 @@ function allocate(
     }
   })
 
-  const subtotalCents = lines.reduce((total, line) => total + line.grossCents, 0)
+  // The core operations refuse an amount too large to hold, and a plain sum does not. The subtotal
+  // and the total are checked because every other sum here is at most one of them.
+  const subtotalCents = toSafeAmount(lines.reduce((total, line) => total + line.grossCents, 0))
   const lineDiscountTotalCents = lines.reduce((total, line) => total + line.discountCents, 0)
   const netTotalCents = subtotalCents - lineDiscountTotalCents
 
+  // At most the net total, so it is zero whenever every line is free and there is no weight to
+  // share it over.
   const documentDiscountCents = applyDiscount(netTotalCents, discount)
-  const shares = allocateShares(
-    lines.map((line) => line.netCents),
-    documentDiscountCents
+  const shares = allocateAmount(
+    documentDiscountCents,
+    lines.map((line) => line.netCents)
   )
 
   const allocated = lines.map((line, index) => {
@@ -119,51 +137,26 @@ function allocate(
       ...line,
       documentDiscountShareCents,
       taxableCents,
-      taxAmountCents: Math.round((taxableCents * line.taxPercentage) / 100)
+      taxAmountCents: calculatePercentage(taxableCents, line.taxPercentage)
     }
   })
+
+  const taxAmountCents = allocated.reduce((total, line) => total + line.taxAmountCents, 0)
 
   return {
     lines: allocated,
     subtotalCents,
     lineDiscountTotalCents,
     documentDiscountCents,
-    taxAmountCents: allocated.reduce((total, line) => total + line.taxAmountCents, 0)
+    taxAmountCents,
+    totalCents: toSafeAmount(netTotalCents - documentDiscountCents + taxAmountCents)
   }
 }
 
 function applyDiscount(baseCents: number, discount: ProposalDiscount | null): number {
   if (!discount) return 0
 
-  if (discount.type === "percentage") return Math.round((baseCents * discount.percentage) / 100)
+  if (discount.type === "percentage") return calculatePercentage(baseCents, discount.percentage)
 
-  return Math.min(discount.amountCents, baseCents)
-}
-
-// Largest-remainder allocation. Flooring every share and stopping there would leave the document
-// discount short by up to one cent per line, so the shortfall is handed out one cent at a time to
-// the lines with the largest dropped fraction; ties fall to the earlier line, which keeps the split
-// deterministic for a given set of lines.
-function allocateShares(weights: number[], amountCents: number): number[] {
-  const totalWeight = weights.reduce((total, weight) => total + weight, 0)
-
-  if (amountCents === 0 || totalWeight === 0) return weights.map(() => 0)
-
-  const exact = weights.map((weight) => (weight * amountCents) / totalWeight)
-  const shares = exact.map((value) => Math.floor(value))
-
-  const remainderOrder = exact
-    .map((value, index) => ({ index, remainder: value - Math.floor(value) }))
-    .sort((a, b) => b.remainder - a.remainder || a.index - b.index)
-
-  let leftover = amountCents - shares.reduce((total, share) => total + share, 0)
-
-  for (const { index } of remainderOrder) {
-    if (leftover <= 0) break
-
-    shares[index] = (shares[index] ?? 0) + 1
-    leftover -= 1
-  }
-
-  return shares
+  return Math.min(toSafeAmount(discount.amountCents), baseCents)
 }

@@ -2,6 +2,8 @@
 
 import { and, eq, inArray, isNotNull, isNull } from "drizzle-orm"
 
+import { toMajorUnits } from "@remit/core"
+
 import { t } from "@/lib/i18n/server"
 
 import { writeAuditEntry } from "@/lib/audit"
@@ -63,7 +65,10 @@ export async function createCreditNote(input: unknown): Promise<CreditNoteMutati
     }
 
     const taxPercentages = await getTaxPercentages(parsed.data)
-    const totals = calculateCreditNoteTotal(toLineItemInputs(parsed.data, taxPercentages))
+    const totals = calculateCreditNoteTotal(
+      toLineItemInputs(parsed.data, taxPercentages, invoice.currency),
+      invoice.currency
+    )
 
     if (totals.totalCents <= 0) {
       throw new ExpectedCreditNoteError(t("creditNotes.errors.totalNotPositive"))
@@ -89,7 +94,12 @@ export async function createCreditNote(input: unknown): Promise<CreditNoteMutati
 
       if (!created) throw new Error("Credit note insert returned no row")
 
-      await writeCreditNoteLineItems(transaction, created.id, parsed.data, taxPercentages)
+      await writeCreditNoteLineItems(
+        transaction,
+        { id: created.id, currency: invoice.currency },
+        parsed.data,
+        taxPercentages
+      )
 
       // In the same transaction as the note, so an invoice this credit covers is never observed
       // issued-but-unsettled (features/payments/services/paymentSettlement.ts).
@@ -281,27 +291,30 @@ export async function softDeleteCreditNote(input: unknown): Promise<CreditNoteMu
 
 async function writeCreditNoteLineItems(
   transaction: CreditNoteTransaction,
-  creditNoteId: string,
+  creditNote: { id: string; currency: string },
   values: CreateCreditNoteValues,
-  taxPercentages: Map<string, number>
+  taxPercentages: Map<string, string>
 ): Promise<void> {
-  const lineTotals = calculateCreditNoteLineTotals(toLineItemInputs(values, taxPercentages))
+  const lineTotals = calculateCreditNoteLineTotals(
+    toLineItemInputs(values, taxPercentages, creditNote.currency),
+    creditNote.currency
+  )
 
   await transaction.insert(lineItems).values(
     values.lineItems.map((item, index) => ({
       // `credit_note_id` is the only parent set: `chk_line_items_parent` requires exactly one of
       // proposal / invoice / credit note, and the omitted columns default to null.
-      creditNoteId,
+      creditNoteId: creditNote.id,
       taxRateId: item.taxRateId,
       position: index,
       description: item.description,
       unit: emptyToNull(item.unit),
-      quantity: String(item.quantity),
+      quantity: item.quantity,
       unitPriceCents: item.unitPrice,
       ...toCreditNoteDiscountColumns(item),
       // The percentage is copied onto the line, never joined at read time: editing the `tax_rates`
       // row later must not move the totals of a credit note already issued.
-      taxPercentageSnapshot: String(getTaxPercentage(item.taxRateId, taxPercentages)),
+      taxPercentageSnapshot: getTaxPercentage(item.taxRateId, taxPercentages),
       subtotalCents: lineTotals[index]?.subtotalCents ?? 0,
       taxAmountCents: lineTotals[index]?.taxAmountCents ?? 0,
       totalCents: lineTotals[index]?.totalCents ?? 0
@@ -309,7 +322,7 @@ async function writeCreditNoteLineItems(
   )
 }
 
-async function getTaxPercentages(values: CreateCreditNoteValues): Promise<Map<string, number>> {
+async function getTaxPercentages(values: CreateCreditNoteValues): Promise<Map<string, string>> {
   const ids = [
     ...new Set(
       values.lineItems
@@ -329,21 +342,22 @@ async function getTaxPercentages(values: CreateCreditNoteValues): Promise<Map<st
     throw new ExpectedCreditNoteError(t("creditNotes.validation.taxRateInvalid"))
   }
 
-  return new Map(rows.map((row) => [row.id, Number(row.percentage)]))
+  return new Map(rows.map((row) => [row.id, row.percentage]))
 }
 
 function toLineItemInputs(
   values: CreateCreditNoteValues,
-  taxPercentages: Map<string, number>
+  taxPercentages: Map<string, string>,
+  currency: string
 ): CreditNoteLineItemInput[] {
   return values.lineItems.map((item) => ({
     quantity: item.quantity,
-    unitPriceCents: item.unitPrice,
+    unitPrice: toMajorUnits(item.unitPrice, currency),
     discount: toCreditNoteDiscount(item),
     taxPercentage: getTaxPercentage(item.taxRateId, taxPercentages)
   }))
 }
 
-function getTaxPercentage(taxRateId: string | null, taxPercentages: Map<string, number>): number {
-  return taxRateId === null ? 0 : (taxPercentages.get(taxRateId) ?? 0)
+function getTaxPercentage(taxRateId: string | null, taxPercentages: Map<string, string>): string {
+  return taxRateId === null ? "0" : (taxPercentages.get(taxRateId) ?? "0")
 }

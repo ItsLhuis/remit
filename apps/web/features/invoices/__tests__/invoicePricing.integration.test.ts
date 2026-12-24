@@ -1,12 +1,15 @@
+import { asc, eq, type SQL } from "drizzle-orm"
+
 import { beforeEach, describe, expect, test, vi } from "vitest"
 
-import { invoices, lineItems, settings, timeEntries } from "@/database/schema"
+import { invoices, lineItems, proposals, settings, timeEntries } from "@/database/schema"
 
 import {
   makeInvoice,
   makeLineItem,
   makeProject,
   makeSettings,
+  makeTaxRate,
   makeTimeEntry,
   makeUser
 } from "@/tests/factories"
@@ -89,6 +92,89 @@ function makeInvoiceInput(overrides?: Record<string, unknown>) {
     lineItems: [makeLineItemInput()],
     ...overrides
   }
+}
+
+type ProposalPricing = {
+  currency: string
+  discount: Record<string, unknown>
+  lineItems: ReturnType<typeof makeLineItemInput>[]
+}
+
+// Written through the proposal's own action, so its amounts come from the proposal calculator and
+// the invoice's from the invoice one.
+async function invoiceNewProposal({ currency, discount, lineItems: typed }: ProposalPricing) {
+  const { createProposal } = await import("@/features/proposals/server")
+  const { createInvoiceFromProposal } = await import("../conversion")
+
+  const project = await makeProject()
+
+  const created = await createProposal({
+    projectId: project.id,
+    clientId: "",
+    currency,
+    templateId: "",
+    validUntil: "",
+    notes: "",
+    discountKind: "none",
+    discountPercentage: "",
+    discountAmount: "",
+    lineItems: typed,
+    ...discount
+  })
+
+  if ("error" in created) throw new Error(created.error)
+
+  const [proposal] = await database
+    .update(proposals)
+    .set({
+      status: "accepted",
+      issuedAt: new Date("2026-07-01T00:00:00.000Z"),
+      respondedAt: new Date("2026-07-05T00:00:00.000Z"),
+      respondedIp: "203.0.113.10"
+    })
+    .returning()
+
+  if (!proposal) throw new Error("invoiceNewProposal: no proposal stored")
+
+  const converted = await createInvoiceFromProposal({ proposalId: proposal.id })
+
+  if ("error" in converted) throw new Error(converted.error)
+
+  const [invoice] = await database.select().from(invoices)
+
+  if (!invoice) throw new Error("invoiceNewProposal: no invoice stored")
+
+  return {
+    proposal: {
+      ...toTotals(proposal),
+      lines: await listLineTotals(eq(lineItems.proposalId, proposal.id))
+    },
+    invoice: {
+      ...toTotals(invoice),
+      lines: await listLineTotals(eq(lineItems.invoiceId, invoice.id))
+    }
+  }
+}
+
+function toTotals(document: typeof invoices.$inferSelect | typeof proposals.$inferSelect) {
+  return {
+    subtotalCents: document.subtotalCents,
+    discountAmountTotalCents: document.discountAmountTotalCents,
+    taxAmountCents: document.taxAmountCents,
+    totalCents: document.totalCents
+  }
+}
+
+async function listLineTotals(parent: SQL) {
+  return database
+    .select({
+      subtotalCents: lineItems.subtotalCents,
+      taxAmountCents: lineItems.taxAmountCents,
+      totalCents: lineItems.totalCents
+    })
+    .from(lineItems)
+    .where(parent)
+    .orderBy(asc(lineItems.position))
 }
 
 describe("the amounts of an invoice", () => {
@@ -333,4 +419,88 @@ describe("the amounts of an invoice", () => {
       totalCents: 23_500
     })
   })
+
+  // The lines weigh 1:1:10, so no share of 25 comes out even. The line totals are compared and not
+  // named, because which line takes the unit left over depends on the scale the amounts are stored
+  // at.
+  test.each(["EUR", "JPY", "KWD"])(
+    "has the lines and totals of the proposal when the discount does not divide evenly in %s",
+    async (currency) => {
+      const reducedRate = await makeTaxRate({ percentage: "6" })
+      const standardRate = await makeTaxRate({ percentage: "23" })
+
+      const { proposal, invoice } = await invoiceNewProposal({
+        currency,
+        discount: { discountKind: "fixed", discountAmount: "25" },
+        lineItems: [
+          makeLineItemInput({ unitPrice: "10", taxRateId: reducedRate.id }),
+          makeLineItemInput({ unitPrice: "10" }),
+          makeLineItemInput({ unitPrice: "100", taxRateId: standardRate.id })
+        ]
+      })
+
+      expect(invoice).toEqual(proposal)
+      expect(invoice.subtotalCents).toBe(toStoredAmount("120", currency))
+      expect(invoice.discountAmountTotalCents).toBe(toStoredAmount("25", currency))
+    }
+  )
+
+  // Every step lands on a whole yen and a whole fils, whatever scale they are stored at. The euro
+  // case is the one above: shares of 2.09, 2.08 and 20.83, so 6 % of 7.91 and 23 % of 79.17.
+  test.each([
+    {
+      currency: "EUR",
+      discount: { discountKind: "fixed", discountAmount: "25.00" },
+      lines: [
+        { quantity: "1", unitPrice: "10.00", percentage: "6" },
+        { quantity: "1", unitPrice: "10.00", percentage: "0" },
+        { quantity: "1", unitPrice: "100.00", percentage: "23" }
+      ],
+      lineTotals: ["8.38", "7.92", "97.38"],
+      total: "113.68"
+    },
+    {
+      currency: "JPY",
+      discount: { discountKind: "percentage", discountPercentage: "10" },
+      lines: [
+        { quantity: "3", unitPrice: "500", percentage: "10" },
+        { quantity: "2", unitPrice: "1000", percentage: "8" }
+      ],
+      lineTotals: ["1485", "1944"],
+      total: "3429"
+    },
+    {
+      currency: "KWD",
+      discount: { discountKind: "percentage", discountPercentage: "10" },
+      lines: [
+        { quantity: "4", unitPrice: "1.25", percentage: "10" },
+        { quantity: "2", unitPrice: "2", percentage: "0" }
+      ],
+      lineTotals: ["4.95", "3.6"],
+      total: "8.55"
+    }
+  ])(
+    "is $total $currency, as the proposal it is raised from",
+    async ({ currency, discount, lines, lineTotals, total }) => {
+      const typed = []
+
+      for (const { percentage, ...line } of lines) {
+        const taxRate = await makeTaxRate({ percentage })
+
+        typed.push(makeLineItemInput({ ...line, taxRateId: taxRate.id }))
+      }
+
+      const { proposal, invoice } = await invoiceNewProposal({
+        currency,
+        discount,
+        lineItems: typed
+      })
+
+      expect(invoice).toEqual(proposal)
+      expect(invoice.totalCents).toBe(toStoredAmount(total, currency))
+      expect(invoice.lines.map((line) => line.totalCents)).toEqual(
+        lineTotals.map((lineTotal) => toStoredAmount(lineTotal, currency))
+      )
+    }
+  )
 })

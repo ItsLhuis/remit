@@ -6,11 +6,11 @@ describe("toCreditNoteDiscount", () => {
   test("reads a percentage line discount from the form", () => {
     const discount = toCreditNoteDiscount({
       discountKind: "percentage",
-      discountPercentage: 25,
+      discountPercentage: "25",
       discountAmount: null
     })
 
-    expect(discount).toEqual({ type: "percentage", percentage: 25 })
+    expect(discount).toEqual({ type: "percentage", percentage: "25" })
   })
 
   test("reads a fixed line discount from the form in cents", () => {
@@ -26,7 +26,7 @@ describe("toCreditNoteDiscount", () => {
   test("reads no discount when the kind is none or the chosen kind has no value", () => {
     const none = toCreditNoteDiscount({
       discountKind: "none",
-      discountPercentage: 25,
+      discountPercentage: "25",
       discountAmount: 1000
     })
     const percentageWithoutValue = toCreditNoteDiscount({
@@ -36,7 +36,7 @@ describe("toCreditNoteDiscount", () => {
     })
     const fixedWithoutValue = toCreditNoteDiscount({
       discountKind: "fixed",
-      discountPercentage: 25,
+      discountPercentage: "25",
       discountAmount: null
     })
 
@@ -47,10 +47,10 @@ describe("toCreditNoteDiscount", () => {
 })
 
 describe("toCreditNoteDiscountColumns", () => {
-  test("stores a percentage as its numeric string with no amount", () => {
+  test("stores a percentage with no amount", () => {
     const columns = toCreditNoteDiscountColumns({
       discountKind: "percentage",
-      discountPercentage: 33.3,
+      discountPercentage: "33.3",
       discountAmount: 700
     })
 
@@ -64,7 +64,7 @@ describe("toCreditNoteDiscountColumns", () => {
   test("stores a fixed amount with no percentage", () => {
     const columns = toCreditNoteDiscountColumns({
       discountKind: "fixed",
-      discountPercentage: 10,
+      discountPercentage: "10",
       discountAmount: 700
     })
 
