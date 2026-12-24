@@ -175,7 +175,7 @@ describe("toMajorUnits", () => {
   })
 
   test("throws when the amount is not a safe integer", () => {
-    expect(() => toMajorUnits(12.5, "EUR")).toThrow("safe integer")
+    expect(() => toMajorUnits(12.5, "EUR")).toThrow("not an integer")
     expect(() => toMajorUnits(2 ** 53, "EUR")).toThrow("safe integer")
   })
 })
@@ -214,10 +214,10 @@ describe("compareAmounts", () => {
     expect(compareAmounts(larger, smaller)).toBeGreaterThan(0)
   })
 
-  test("throws when an amount is not a safe integer", () => {
+  test("throws when an amount is not an integer", () => {
     const euros = { amount: 500, currency: "EUR" }
 
-    expect(() => compareAmounts(euros, { amount: 0.5, currency: "EUR" })).toThrow("safe integer")
+    expect(() => compareAmounts(euros, { amount: 0.5, currency: "EUR" })).toThrow("not an integer")
   })
 })
 
@@ -238,20 +238,33 @@ describe("toSafeAmount", () => {
     expect(() => toSafeAmount(2 ** 53)).toThrow("safe integer")
   })
 
-  test("throws an error a caller can tell from the others", () => {
-    expect(() => toSafeAmount(2 ** 53)).toThrow(UnsafeAmountError)
+  // Past about 1.8e308 a `number` is Infinity, which is what `parseAmountToCents` gives for such a
+  // text when it is given no currency.
+  test.each<{ value: bigint | number | string }>([
+    { value: 2 ** 53 },
+    { value: 9007199254740992n },
+    { value: "-9007199254740992" },
+    { value: "9".repeat(400) },
+    { value: Number.POSITIVE_INFINITY },
+    { value: Number.NEGATIVE_INFINITY }
+  ])("throws an error a caller can tell from the others when $value is too large", ({ value }) => {
+    expect(() => toSafeAmount(value)).toThrow(UnsafeAmountError)
+  })
+
+  test("throws that error for a line whose amount is too large", () => {
     expect(() => priceLine({ quantity: "2", unitPrice: "90071992547409.91" }, 2)).toThrow(
       UnsafeAmountError
     )
     expect(() => priceLine({ quantity: "two", unitPrice: "1" }, 2)).not.toThrow(UnsafeAmountError)
   })
 
-  test("throws when the value is not an integer", () => {
-    expect(() => toSafeAmount("")).toThrow("safe integer")
-    expect(() => toSafeAmount("12.50")).toThrow("safe integer")
-    expect(() => toSafeAmount(12.5)).toThrow("safe integer")
-    expect(() => toSafeAmount(Number.NaN)).toThrow("safe integer")
-  })
+  test.each([{ value: "" }, { value: "12.50" }, { value: 12.5 }, { value: Number.NaN }])(
+    'throws an ordinary error when "$value" is not an integer',
+    ({ value }) => {
+      expect(() => toSafeAmount(value)).toThrow("not an integer")
+      expect(() => toSafeAmount(value)).not.toThrow(UnsafeAmountError)
+    }
+  )
 })
 
 describe("priceLine", () => {
@@ -405,8 +418,8 @@ describe("allocateAmount", () => {
     expect(() => allocateAmount(100, [2, -1])).toThrow("negative")
   })
 
-  test("throws when the amount or a weight is not a safe integer", () => {
-    expect(() => allocateAmount(1.5, [1])).toThrow("safe integer")
-    expect(() => allocateAmount(1, [0.5])).toThrow("safe integer")
+  test("throws when the amount or a weight is not an integer", () => {
+    expect(() => allocateAmount(1.5, [1])).toThrow("not an integer")
+    expect(() => allocateAmount(1, [0.5])).toThrow("not an integer")
   })
 })

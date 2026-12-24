@@ -114,9 +114,13 @@ export function toSafeAmount(value: bigint | number | string): number {
     typeof value === "string" ? parseDecimal(value, { scale: 0 })?.units : value
   )
 
-  if (!Number.isSafeInteger(amount)) {
+  // Infinity counts as too large, not as a fault: it is the `number` of an integer past about
+  // 1.8e308, which a user can type.
+  if (Math.abs(amount) > Number.MAX_SAFE_INTEGER) {
     throw new UnsafeAmountError(`Amount is not a safe integer: "${value}"`)
   }
+
+  if (!Number.isInteger(amount)) throw new Error(`Amount is not an integer: "${value}"`)
 
   return amount
 }

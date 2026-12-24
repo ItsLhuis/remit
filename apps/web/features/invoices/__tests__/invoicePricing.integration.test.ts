@@ -185,7 +185,8 @@ describe("the amounts of an invoice", () => {
 
   test.each([
     { part: "a line", lineItem: { quantity: "99999999.99", unitPrice: "90071992547409.91" } },
-    { part: "a unit price", lineItem: { unitPrice: "99999999999999999999" } }
+    { part: "a unit price", lineItem: { unitPrice: "99999999999999999999" } },
+    { part: "a unit price of 400 digits", lineItem: { unitPrice: "9".repeat(400) } }
   ])("refuses a new invoice when $part is too large to hold", async ({ lineItem }) => {
     const { createInvoice } = await import("../mutations")
 
@@ -284,5 +285,52 @@ describe("the amounts of an invoice", () => {
     expect(lines[0]?.totalCents).toBe(791)
     expect(totals.get(10_000)).toBe(7917)
     expect(stored?.totalCents).toBe(9500)
+  })
+
+  test("keeps the discount of each line already there when it appends", async () => {
+    const { convertBillableWork } = await import("../billing")
+    const { listInvoiceLineItems } = await import("../queries")
+
+    const project = await makeProject({ currency: "EUR" })
+    const invoice = await makeInvoice({
+      projectId: project.id,
+      clientId: project.clientId,
+      status: "draft",
+      currency: "EUR"
+    })
+
+    await makeLineItem({
+      invoiceId: invoice.id,
+      position: 0,
+      unitPriceCents: 10_000,
+      discountType: "percentage",
+      discountPercentage: "10"
+    })
+    await makeLineItem({
+      invoiceId: invoice.id,
+      position: 1,
+      unitPriceCents: 10_000,
+      discountType: "fixed",
+      discountAmountCents: 500
+    })
+
+    const entry = await makeTimeEntry({ projectId: project.id, hourlyRateSnapshotCents: 5000 })
+
+    const result = await convertBillableWork({
+      timeEntryIds: [entry.id],
+      expenseIds: [],
+      grouping: "entry",
+      targetInvoiceId: invoice.id
+    })
+    const [stored] = await database.select().from(invoices)
+    const lines = await listInvoiceLineItems(invoice.id)
+
+    expect("data" in result).toBe(true)
+    expect(lines.map((line) => line.totalCents)).toEqual([9000, 9500, 5000])
+    expect(stored).toMatchObject({
+      subtotalCents: 25_000,
+      discountAmountTotalCents: 1500,
+      totalCents: 23_500
+    })
   })
 })

@@ -161,6 +161,29 @@ describe("calculateInvoiceTotal", () => {
     expect(totals.totalCents).toBe(15)
   })
 
+  // 15.00 at 5.1 % is 0.765, which is 0.7649999999999999 as floats.
+  test("rounds a tax of an exact half cent up", () => {
+    const totals = calculateInvoiceTotal(
+      [makeLine({ unitPrice: "15.00", taxPercentage: "5.1" })],
+      "EUR"
+    )
+
+    expect(totals.taxAmountCents).toBe(77)
+  })
+
+  test.each<{ level: string; line: InvoiceDiscount | null; document: InvoiceDiscount | null }>([
+    { level: "line", line: { type: "percentage", percentage: "5.1" }, document: null },
+    { level: "document", line: null, document: { type: "percentage", percentage: "5.1" } }
+  ])("rounds a $level discount of an exact half cent up", ({ line, document }) => {
+    const totals = calculateInvoiceTotal(
+      [makeLine({ unitPrice: "15.00", discount: line })],
+      "EUR",
+      document
+    )
+
+    expect(totals.discountAmountTotalCents).toBe(77)
+  })
+
   test("reads the padded text of the numeric columns", () => {
     const totals = calculateInvoiceTotal(
       [
@@ -220,7 +243,7 @@ describe("calculateInvoiceTotal", () => {
     {
       part: "the subtotal alone, before a discount brings the total down",
       lineItems: [makeLine({ unitPrice: "90071992547409.91" }), makeLine({ unitPrice: "0.01" })],
-      discount: { type: "percentage", percentage: "50" }
+      discount: { type: "fixed", amountCents: 5000 }
     },
     {
       part: "the total alone, once the tax is added",

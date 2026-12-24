@@ -134,6 +134,8 @@ step or an upgrade note (`AGENTS.md`, owner decision 2).
   - Do:
     - `timeEntryDuration.ts`, `expenseRebilling.ts`, `billableConversion.ts` and `retainerPool.ts`
       use the core operations. The dashboard and reports read markup as a decimal string.
+    - `features/invoices/billing.ts` stops converting the hourly rate and the markup of the work it
+      bills with `Number(`.
     - `summarizeUnbilledWork.ts` imports time value and markup through the services doors and drops
       its copies.
     - Retainer overage follows design "Arithmetic": seconds, rounded once to hundredths of an hour,
@@ -144,7 +146,8 @@ step or an upgrade note (`AGENTS.md`, owner decision 2).
     generate an invoice with no overage line.
   - Verify:
     `pnpm exec vitest run apps/web/features/timeTracking apps/web/features/expenses apps/web/features/dashboard apps/web/features/recurringInvoices apps/web/features/invoices`
-    and `IT features/recurringInvoices features/dashboard features/reports features/api`
+    and
+    `IT features/invoices features/recurringInvoices features/dashboard features/reports features/api`
 
 - [ ] 9. Charge late fees only in the currency they are set in
   - Do:
@@ -152,12 +155,19 @@ step or an upgrade note (`AGENTS.md`, owner decision 2).
       `fixed_fee_other_currency` and `capped_fee_other_currency`, checked last (design "Late fees").
     - `lateFees.ts` reads the default currency with the policy, selects the invoice's, and logs one
       line per reason with the invoice ids. The audited percentage is the normalized decimal.
-    - Spec: create `openspec/specs/currency-inheritance/spec.md` with the late-fee requirement.
+    - `adjustInvoiceLateFee` and the sweep in `lateFees.ts` refuse a fee that takes the invoice's
+      total outside the safe integer range. The adjustment answers with a message about the fee, not
+      `amountTooLarge`, which speaks of quantities and prices.
+    - Spec: create `openspec/specs/currency-inheritance/spec.md` with the late-fee requirement. In
+      `money`, widen the refusal of an invoice too large to hold to late fees and drop the
+      exception.
   - Done when: tests cover a fixed fee, a capped percentage and an uncapped percentage, each on an
     invoice in the default currency and in another. The skipped ones write nothing and are logged.
-    An invoice inside its grace period still reports `within_grace`.
+    An invoice inside its grace period still reports `within_grace`. A fee that would take the total
+    beyond the safe integer range, adjusted or charged by the sweep, is refused and changes nothing.
   - Verify: `pnpm exec vitest run apps/web/features/invoices/services tests/docs/openspec.test.ts`
-    and `IT features/invoices/__tests__/lateFees.integration.test.ts`
+    and
+    `IT features/invoices/__tests__/lateFees.integration.test.ts features/invoices/__tests__/lateFeeAdjustment.integration.test.ts`
 
 - [ ] 10. Widen quantities, percentages and exchange rates
   - Do:

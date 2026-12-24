@@ -105,8 +105,9 @@ Enforced by: `packages/core/__tests__/decimal.test.ts` `packages/core/__tests__/
 
 The lines, discounts and tax of an invoice SHALL be computed by the core operations from the decimal
 text of its quantities, prices and percentages. The totals of its lines SHALL add up to its total, a
-late fee charged on it aside. A write whose invoice would hold an amount outside the safe integer
-range SHALL be refused.
+late fee charged on it aside. A write that prices the lines of an invoice SHALL be refused when an
+amount on the invoice would be outside the safe integer range. The exception is a late fee: charging
+or adjusting one adds it to the total without checking the range.
 
 #### Scenario: A document discount that does not divide evenly
 
