@@ -111,7 +111,7 @@ currency. A discount SHALL be shown the way it was typed, as a percentage or as 
 - THEN they read 12.5%, €5.00 and nothing
 
 <!-- prettier-ignore -->
-Enforced by: `apps/web/features/invoices/services/__tests__/invoiceRenderData.test.ts` `apps/web/features/invoices/components/__tests__/InvoiceLineItemsTable.test.tsx` `apps/web/features/invoices/__tests__/invoiceDecimals.integration.test.ts` `apps/web/features/proposals/services/__tests__/proposalRenderData.test.ts` `apps/web/features/proposals/__tests__/proposalPricing.integration.test.ts` `apps/web/features/creditNotes/services/__tests__/creditNoteRenderData.test.ts` `apps/web/features/creditNotes/__tests__/creditNotePricing.integration.test.ts`
+Enforced by: `apps/web/features/invoices/services/__tests__/invoiceRenderData.test.ts` `apps/web/features/invoices/components/__tests__/InvoiceLineItemsTable.test.tsx` `apps/web/features/invoices/__tests__/invoiceDecimals.integration.test.ts` `apps/web/features/proposals/services/__tests__/proposalRenderData.test.ts` `apps/web/features/proposals/components/__tests__/ProposalLineItemsTable.test.tsx` `apps/web/features/proposals/__tests__/proposalPricing.integration.test.ts` `apps/web/features/creditNotes/services/__tests__/creditNoteRenderData.test.ts` `apps/web/features/creditNotes/components/__tests__/CreditNoteLineItemsTable.test.tsx` `apps/web/features/creditNotes/__tests__/creditNotePricing.integration.test.ts`
 
 ### Requirement: The API returns unit prices and quantities as decimal strings
 

@@ -65,7 +65,10 @@ test("documents the rate-limit headers a success and a token's refusal carry", (
 })
 
 test("documents the quantity and the unit price of an invoice line as decimal text", () => {
-  expect(getOpenApiDocument().components?.schemas?.InvoiceLineItem).toMatchObject({
+  const document = getOpenApiDocument()
+
+  expect(document.info.description).toMatch(/unit price [^.]* major units/)
+  expect(document.components?.schemas?.InvoiceLineItem).toMatchObject({
     properties: {
       quantity: { type: "string", description: expect.stringContaining("decimal string") },
       unitPrice: { type: "string", description: expect.stringContaining("major units") },

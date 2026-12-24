@@ -85,7 +85,6 @@ describe("the live totals of the credit note form", () => {
     expectTotal("€0.15")
   })
 
-  // 100.00 less half is 50.00 and 23 % of that is 11.50, and 20.00 less 5.00 is 15.00.
   // 0.0042 × 12,345 is 51.849.
   test("prices a unit price below a cent", () => {
     renderPricing({ lineItems: [makeLineItem({ quantity: "12345", unitPrice: "0.0042" })] })
@@ -93,6 +92,7 @@ describe("the live totals of the credit note form", () => {
     expectTotal("€51.85")
   })
 
+  // 100.00 less half is 50.00 and 23 % of that is 11.50, and 20.00 less 5.00 is 15.00.
   test("applies the tax rate and both kinds of discount", () => {
     renderPricing({
       lineItems: [

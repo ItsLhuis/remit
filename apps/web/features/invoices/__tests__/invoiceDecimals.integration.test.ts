@@ -174,6 +174,24 @@ describe("the decimals of an invoice line", () => {
     expect(line).toMatchObject({ unitPrice: "0.0042000000", totalCents: 5185 })
   })
 
+  test("gives the form a whole price with the decimals of its currency", async () => {
+    const { createInvoice, updateInvoice } = await import("../mutations")
+    const { getInvoiceForEdit } = await import("../queries")
+
+    const project = await makeProject()
+
+    await createInvoice({ projectId: project.id, ...makeInvoiceInput({ unitPrice: "95" }) })
+
+    const [stored] = await database.select().from(invoices)
+    const form = await getInvoiceForEdit({ id: stored?.id })
+
+    expect(form?.lineItems).toEqual([expect.objectContaining({ unitPrice: "95.00" })])
+
+    const saved = await updateInvoice(form)
+
+    expect(saved).toEqual({ data: { invoice: form } })
+  })
+
   test("keeps a proposal's price below a cent on the invoice raised from it", async () => {
     const { createInvoiceFromProposal } = await import("../conversion")
 

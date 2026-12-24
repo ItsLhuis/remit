@@ -134,7 +134,7 @@ describe("MCP protocol", () => {
       arguments: { invoiceId: invoice.id }
     })
 
-    expect(client.getInstructions()).toContain("`unitPrice`")
+    expect(client.getInstructions()).toMatch(/`unitPrice`[^.]* major units/)
     expect(result.structuredContent).toMatchObject({
       data: { lineItems: [{ quantity: "12345", unitPrice: "0.0042" }] }
     })
