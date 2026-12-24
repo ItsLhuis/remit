@@ -157,7 +157,8 @@ would pass the 300-line limit, and task 9 `currency-inheritance`, each as `draft
       line per reason with the invoice ids. The audited percentage is the normalized decimal.
     - `adjustInvoiceLateFee` and the sweep in `lateFees.ts` refuse a fee that takes the invoice's
       total outside the safe integer range. The adjustment answers with a message about the fee, not
-      `amountTooLarge`, which speaks of quantities and prices.
+      `amountTooLarge`, which speaks of quantities and prices. The sweep skips that invoice with a
+      reason of its own and goes on with the others.
     - Spec: create `openspec/specs/currency-inheritance/spec.md` with the late-fee requirement. In
       `money`, widen the refusal of an invoice too large to hold to late fees and drop the
       exception.
@@ -177,6 +178,10 @@ would pass the 300-line limit, and task 9 `currency-inheritance`, each as `draft
     - Quantities and percentages accept six decimals and refuse more: documents, tax rates (no
       `toFixed(2)`), expense markup (below 1000) and the late-fee percentage. Forms show stored
       values without trailing zeros.
+    - The same schemas refuse more whole digits than the column holds, with a field error. Today
+      such a quantity reaches the insert and fails with the generic message and a logged error.
+    - A credit note's PDF prints the discount of its lines. `creditNoteRenderData.ts` leaves it
+      blank, on the belief that a credit note line has none.
     - Spec: `money`, input that cannot be stored exactly is refused.
   - Done when: a line of 1.234567 hours at 9.975 % round-trips through the form, the PDF data and
     the API; seven decimals are refused in each form; "2.000000" and "23.000000%" appear nowhere.
@@ -190,8 +195,10 @@ would pass the 300-line limit, and task 9 `currency-inheritance`, each as `draft
     - Move every reader and writer of `line_items` to `unitPrice`, a decimal string: the documents,
       billing, the invoice a recurring schedule generates, `exportSubgraphTables.ts`,
       `database/dataClasses/lineItems.ts`, `seedDemo`, and the factories and fixtures.
-    - Unit prices on invoices, proposals and credit notes accept ten decimals and refuse more.
-      Documents print at least the currency's digits.
+    - Unit prices on invoices, proposals and credit notes accept ten decimals and refuse more, or
+      more whole digits than the column holds. Documents print at least the currency's digits.
+    - The live previews read ten decimals (`readTypedUnitPrice`). Otherwise 0.0042 previews as zero
+      while the server stores it, and the type checker cannot tell.
     - API v1 returns `unitPrice` and `quantity` as decimal strings, with the OpenAPI text and the
       MCP instructions to match.
     - Spec: `money`, the API requirement, and unit prices in the input one.
@@ -204,8 +211,11 @@ would pass the 300-line limit, and task 9 `currency-inheritance`, each as `draft
 - [ ] 12. Store recurring lines as decimals
   - Do: the blueprint schema, the recurring form, `buildBlueprint.ts`, `jobs.ts`, the demo seed and
     the fixtures. A blueprint holds `unitPrice`, `quantity` and percentages as decimal strings; its
-    fixed discount stays an amount. The column is jsonb, so there is no migration.
-  - Done when: a schedule priced at 0.0042 for 12,345 units generates an invoice of 51.85;
+    fixed discount stays an amount. The column is jsonb, so there is no migration. Saving a schedule
+    whose invoice would be too large to hold is refused with the message an invoice gives; today
+    only its job fails.
+  - Done when: a schedule priced at 0.0042 for 12,345 units generates an invoice of 51.85; an
+    oversized schedule is refused and changes nothing;
     `git grep -niE "unit_?price_?cents" -- apps packages tests` finds only migrations.
   - Verify: `pnpm exec vitest run apps/web/features/recurringInvoices apps/web/scripts` and
     `IT features/recurringInvoices scripts/core/seedDemo`
@@ -216,7 +226,8 @@ would pass the 300-line limit, and task 9 `currency-inheritance`, each as `draft
     - Billing, tasks, time tracking, projects, the dashboard and reports read `projects.currency`
       alone.
     - `clients/queries.ts` resolves a client with no currency to the instance default in all three
-      places that say `"EUR"`, so a new project takes the right one.
+      places that say `"EUR"`, so a new project takes the right one. The client form still learns
+      that the row holds no currency, or an edit under a withdrawn default would be refused.
     - `updateProject` leaves the currency alone unless the client changes.
     - Spec: `currency-inheritance`, a project keeps its own currency.
   - Done when: with a USD default, a new project of a client with no currency stores USD; saving a
@@ -228,10 +239,13 @@ would pass the 300-line limit, and task 9 `currency-inheritance`, each as `draft
   - Do: for invoices, proposals, recurring invoices, expenses and clients, follow design "Where a
     typed amount becomes minor units". Schemas keep amounts as strings and check the digits against
     the payload's currency, actions convert, and forms render stored amounts with the row's
-    currency. Add the message naming the currency's decimals to `lib/i18n`. Spec: amounts in the
-    input requirement of `money`.
+    currency, the live previews included. Zod runs an object refinement even when the currency field
+    failed, so the digits check first asks `hasCurrencyDigits`. Add the message naming the
+    currency's decimals to `lib/i18n`. Spec: amounts in the input requirement of `money`.
   - Done when: `12.345` is refused as a field error in each form, and the message comes from the
-    core digits; the schemas tests show amounts leaving the schema as strings.
+    core digits; the schemas tests show amounts leaving the schema as strings; an amount beyond the
+    safe integer range is refused and changes nothing; a form test shows that editing a client in a
+    withdrawn currency offers it.
   - Verify:
     `pnpm exec vitest run apps/web/features/invoices apps/web/features/proposals apps/web/features/recurringInvoices apps/web/features/expenses apps/web/features/clients`
     and
@@ -245,7 +259,9 @@ would pass the 300-line limit, and task 9 `currency-inheritance`, each as `draft
     - Make `currency` required on `parseAmountToCents`, `isValidAmount` and `formatCentsForInput`,
       and delete the path without it.
   - Done when: `pnpm typecheck` passes with the argument required, and a form that claims another
-    currency than the database holds changes nothing about what is stored.
+    currency than the database holds changes nothing about what is stored. An amount or a rate
+    beyond the safe integer range is refused at every write, so neither the API nor a CSV export can
+    meet one.
   - Verify:
     `pnpm exec vitest run packages/core apps/web/features/projects apps/web/features/tasks apps/web/features/timeTracking apps/web/features/payments apps/web/features/creditNotes apps/web/features/settings apps/web/features/reports`
     and
@@ -302,14 +318,17 @@ would pass the 300-line limit, and task 9 `currency-inheritance`, each as `draft
   - Verify:
     `pnpm exec vitest run apps/web/features/dashboard apps/web/features/clients apps/web/features/invoices apps/web/features/proposals apps/web/features/creditNotes apps/web/lib/utils`
     and
-    `IT features/invoices features/proposals features/creditNotes features/clients features/expenses features/api`
+    `IT database/__tests__/amountScale.integration.test.ts features/invoices features/proposals features/creditNotes features/clients features/expenses features/api`
 
 - [ ] 20. Refuse amounts beyond the safe integer range where they are read
   - Do: `amountColumn` in `database/schema/helpers.ts` for every `*_cents` column, and
-    `toSafeAmount` around every SQL sum of amounts, as design "Safe integers" states. Spec: `money`,
+    `toSafeAmount` around every SQL sum of amounts, as design "Safe integers" states. Totals added
+    in JavaScript get the same check. An action must not answer a stored amount that is out of range
+    with the message about what was typed: that one is a fault, and is logged. Spec: `money`,
     amounts outside the safe integer range are refused.
   - Done when: `pnpm database:generate` reports no change; reading an amount or a sum above
-    9,007,199,254,740,991 throws; a test fails if a `_cents` column uses another builder.
+    9,007,199,254,740,991 throws; a test fails if a `_cents` column uses another builder; an action
+    that meets such a row logs it and gives the generic error.
   - Verify: `pnpm database:generate`, `pnpm exec vitest run apps/web/database` and
     `IT database features/invoices features/payments features/clients features/dashboard features/reports`
 
@@ -323,7 +342,8 @@ would pass the 300-line limit, and task 9 `currency-inheritance`, each as `draft
     - `scripts/core/seedDemo` states its amounts in major units, parses them in the row's currency,
       derives lines and totals with the core operations, and prints money with the core formatter.
       No rounding or division by 100 of its own remains.
-    - Spec: `money`, the stored scale. Remove the GAP-8 row.
+    - Spec: `money`, the stored scale. Remove the GAP-8 row, and that limit from `money`,
+      `card-payments` and `unbilled-work`.
   - Done when:
     - The scale agreement test passes unchanged.
     - An integration test stores a typed 500 JPY as `500`, 1.250 KWD as `1250` and 12.34 EUR as
