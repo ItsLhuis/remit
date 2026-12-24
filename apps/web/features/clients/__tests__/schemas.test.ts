@@ -51,3 +51,15 @@ test("normalises currency and country to upper case", () => {
     data: expect.objectContaining({ currency: "EUR", country: "PT" })
   })
 })
+
+test.each(["ZZZ", "XAU", ""])("refuses the currency %j, which has no minor unit", (currency) => {
+  const result = clientFormSchema.safeParse({ ...formInput, currency })
+
+  expect(result.error?.issues.map(({ message }) => message)).toEqual([
+    "Select a valid ISO 4217 currency."
+  ])
+})
+
+test("accepts a withdrawn currency, which only the action can judge", () => {
+  expect(clientFormSchema.safeParse({ ...formInput, currency: "BGN" }).success).toBe(true)
+})

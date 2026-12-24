@@ -41,10 +41,11 @@ function getLocaleOptions(displayLanguage: string): { code: string; label: strin
 
 type ClientProfileSectionProps = {
   control: Control<ClientFormInputValues, unknown, ClientFormValues>
+  storedCurrency: string | null
   disabled: boolean
 }
 
-const ClientProfileSection = ({ control, disabled }: ClientProfileSectionProps) => {
+const ClientProfileSection = ({ control, storedCurrency, disabled }: ClientProfileSectionProps) => {
   const { t, i18n } = useTranslation()
 
   const localeOptions = useMemo(() => getLocaleOptions(i18n.language ?? "en"), [i18n.language])
@@ -103,6 +104,7 @@ const ClientProfileSection = ({ control, disabled }: ClientProfileSectionProps) 
                 id={field.name}
                 ref={field.ref}
                 value={field.value}
+                storedCode={storedCurrency}
                 onValueChangeAction={field.onChange}
                 valid={!fieldState.invalid}
                 disabled={disabled}

@@ -289,3 +289,15 @@ describe("parseExpenseListQuery", () => {
     expect(result.page).toBe(1)
   })
 })
+
+describe("expenseFormSchema currency", () => {
+  test.each(["ZZZ", "XAU", ""])("refuses the currency %j, which has no minor unit", (currency) => {
+    const result = expenseFormSchema.safeParse({ ...formInput, currency })
+
+    expect(result.error?.issues.map(({ message }) => message)).toEqual(["Select a currency"])
+  })
+
+  test("accepts a withdrawn currency, which only the action can judge", () => {
+    expect(expenseFormSchema.safeParse({ ...formInput, currency: "BGN" }).success).toBe(true)
+  })
+})

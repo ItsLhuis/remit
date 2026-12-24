@@ -316,6 +316,7 @@ const RecurringInvoiceForm = ({ data }: RecurringInvoiceFormProps) => {
                     id={field.name}
                     ref={field.ref}
                     value={field.value}
+                    storedCode={schedule?.currency ?? null}
                     onValueChangeAction={field.onChange}
                     valid={!fieldState.invalid}
                     disabled={isSaving}

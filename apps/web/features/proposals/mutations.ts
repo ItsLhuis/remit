@@ -2,6 +2,8 @@
 
 import { and, eq, inArray, isNull, sql } from "drizzle-orm"
 
+import { isSelectableCurrency } from "@remit/core"
+
 import { t } from "@/lib/i18n/server"
 
 import { writeAuditEntry, writeAuditEntryBestEffort } from "@/lib/audit"
@@ -81,6 +83,10 @@ export async function createProposal(input: unknown): Promise<ProposalMutationRe
   const parsed = createProposalSchema.safeParse(input)
 
   if (!parsed.success) return { error: parsed.error.issues[0].message }
+
+  if (!isSelectableCurrency(parsed.data.currency)) {
+    return { error: t("errors.currencyUnavailable", { currency: parsed.data.currency }) }
+  }
 
   const { context } = gate
 
@@ -175,6 +181,12 @@ export async function updateProposal(input: unknown): Promise<ProposalMutationRe
 
     if (!isProposalEditable(existing.status)) {
       throw new ExpectedProposalError(t("proposals.errors.notDraft"))
+    }
+
+    if (parsed.data.currency !== existing.currency && !isSelectableCurrency(parsed.data.currency)) {
+      throw new ExpectedProposalError(
+        t("errors.currencyUnavailable", { currency: parsed.data.currency })
+      )
     }
 
     const scope = await resolveProposalScope(parsed.data)

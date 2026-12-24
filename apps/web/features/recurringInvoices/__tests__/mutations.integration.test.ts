@@ -4,7 +4,7 @@ import { beforeEach, expect, test, vi } from "vitest"
 
 import { auditLogs, recurringInvoices } from "@/database/schema"
 
-import { makeRecurringInvoice, makeUser } from "@/tests/factories"
+import { makeClient, makeRecurringInvoice, makeUser } from "@/tests/factories"
 import { database } from "@/tests/integration/database"
 
 const mocks = vi.hoisted(() => ({
@@ -44,6 +44,38 @@ vi.mock("@/lib/logger", () => ({
 
 const userId = "00000000-0000-4000-8000-000000000f01"
 const sessionId = "session-recurringInvoices-user"
+
+function makeScheduleInput(overrides: Record<string, unknown>) {
+  return {
+    name: "Monthly retainer",
+    projectId: "",
+    templateId: "",
+    cadence: "monthly",
+    cadenceDay: "5",
+    nextRunAt: "2026-09-05",
+    endCondition: "never",
+    endAfterCount: "",
+    endByDate: "",
+    autoSend: false,
+    currency: "EUR",
+    includedHours: "",
+    overageRate: "",
+    notes: "",
+    lineItems: [
+      {
+        description: "Retainer",
+        unit: "",
+        quantity: "1",
+        unitPrice: "1500.00",
+        taxRateId: "",
+        discountKind: "none",
+        discountPercentage: "",
+        discountAmount: ""
+      }
+    ],
+    ...overrides
+  }
+}
 
 beforeEach(async () => {
   vi.clearAllMocks()
@@ -104,4 +136,52 @@ test("records the role the schedule was paused under", async () => {
 
   expect(stored?.status).toBe("paused")
   expect(entry).toMatchObject({ actorRoles: ["assistant"], sessionId })
+})
+
+test.each([
+  ["BGN", "BGN is not available, select another currency"],
+  ["XAU", "Select a currency"],
+  ["ZZZ", "Select a currency"]
+])("refuses a new schedule in %s", async (currency, message) => {
+  const { createRecurringInvoice } = await import("../mutations")
+
+  const client = await makeClient()
+
+  const result = await createRecurringInvoice(makeScheduleInput({ clientId: client.id, currency }))
+
+  expect(result).toEqual({ error: message })
+  expect(await database.select().from(recurringInvoices)).toEqual([])
+})
+
+test("saves a schedule whose currency was withdrawn without changing its currency", async () => {
+  const { updateRecurringInvoice } = await import("../mutations")
+
+  const schedule = await makeRecurringInvoice({ currency: "BGN" })
+
+  const result = await updateRecurringInvoice({
+    id: schedule.id,
+    ...makeScheduleInput({ clientId: schedule.clientId, currency: "BGN", name: "Renamed" })
+  })
+  const [stored] = await database.select().from(recurringInvoices)
+
+  expect("data" in result).toBe(true)
+  expect(stored).toMatchObject({ currency: "BGN", name: "Renamed" })
+})
+
+test.each([
+  ["EUR", "BGN"],
+  ["BGN", "EEK"]
+])("refuses to move a schedule from %s to %s", async (held, currency) => {
+  const { updateRecurringInvoice } = await import("../mutations")
+
+  const schedule = await makeRecurringInvoice({ currency: held })
+
+  const result = await updateRecurringInvoice({
+    id: schedule.id,
+    ...makeScheduleInput({ clientId: schedule.clientId, currency })
+  })
+  const [stored] = await database.select().from(recurringInvoices)
+
+  expect(result).toEqual({ error: `${currency} is not available, select another currency` })
+  expect(stored?.currency).toBe(held)
 })

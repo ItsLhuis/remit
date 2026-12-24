@@ -60,3 +60,13 @@ test("parses an empty optional select to null rather than rejecting it", () => {
     data: expect.objectContaining({ templateId: null, issueDate: null, dueDate: null })
   })
 })
+
+test.each(["ZZZ", "XAU", ""])("refuses the currency %j, which has no minor unit", (currency) => {
+  const result = invoiceFormSchema.safeParse({ ...formInput, currency })
+
+  expect(result.error?.issues.map(({ message }) => message)).toEqual(["Select a currency"])
+})
+
+test("accepts a withdrawn currency, which only the action can judge", () => {
+  expect(invoiceFormSchema.safeParse({ ...formInput, currency: "BGN" }).success).toBe(true)
+})

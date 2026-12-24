@@ -174,6 +174,24 @@ describe("lead mutations", () => {
     })
   })
 
+  test.each([
+    ["BGN", "BGN is not available, select another currency"],
+    ["XAU", "Select a valid ISO 4217 currency."],
+    ["ZZZ", "Select a valid ISO 4217 currency."]
+  ])("refuses to convert a lead into a client in %s", async (currency, message) => {
+    const { convertLeadToClient } = await import("../mutations")
+
+    const lead = await makeLead({ email: "convert@example.com", status: "qualified" })
+
+    const result = await convertLeadToClient({ id: lead.id, name: "Converted Client", currency })
+    const clientRows = await database.select().from(clients)
+    const [leadRow] = await database.select().from(leads).where(eq(leads.id, lead.id))
+
+    expect(result).toEqual({ error: message })
+    expect(clientRows).toEqual([])
+    expect(leadRow?.convertedAt).toBeNull()
+  })
+
   test("refuses to convert a lead that is already converted", async () => {
     const { convertLeadToClient } = await import("../mutations")
 

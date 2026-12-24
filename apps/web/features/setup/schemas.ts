@@ -1,5 +1,7 @@
 import { z } from "zod"
 
+import { hasCurrencyDigits } from "@remit/core"
+
 import i18n from "@/lib/i18n/i18n"
 
 export const totpVerifySchema = z.object({
@@ -22,7 +24,7 @@ export const businessProfileSchema = z.object({
     .length(2, i18n.t("setup.businessProfile.validation.businessCountryRequired")),
   defaultCurrency: z
     .string()
-    .min(1, i18n.t("setup.businessProfile.validation.defaultCurrencyRequired"))
+    .refine(hasCurrencyDigits, i18n.t("setup.businessProfile.validation.defaultCurrencyRequired"))
 })
 
 export type BusinessProfileValues = z.infer<typeof businessProfileSchema>

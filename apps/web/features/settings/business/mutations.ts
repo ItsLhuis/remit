@@ -6,6 +6,8 @@ import { headers } from "next/headers"
 
 import { eq } from "drizzle-orm"
 
+import { isSelectableCurrency } from "@remit/core"
+
 import { t } from "@/lib/i18n/server"
 
 import { auth } from "@/lib/auth"
@@ -72,7 +74,19 @@ export async function saveRegionalDefaultsSettings(
 
   if (!parsed.success) return { error: parsed.error.issues[0].message }
 
+  const { defaultCurrency } = parsed.data
+
   try {
+    const existing = await database.query.settings.findFirst({
+      columns: { defaultCurrency: true }
+    })
+
+    if (defaultCurrency !== existing?.defaultCurrency && !isSelectableCurrency(defaultCurrency)) {
+      throw new ExpectedSettingsWriteError(
+        t("errors.currencyUnavailable", { currency: defaultCurrency })
+      )
+    }
+
     await upsertSettings(parsed.data)
   } catch (error) {
     return handleSettingsWriteError(error, "saveRegionalDefaultsSettings")

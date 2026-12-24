@@ -116,6 +116,7 @@ const ProposalForm = ({ editor, proposal }: ProposalFormProps) => {
         <ProposalDetailsFields
           control={form.control}
           templates={editor.templates}
+          storedCurrency={proposal?.currency ?? null}
           disabled={isSaving}
         />
       </FormSection>

@@ -140,6 +140,32 @@ describe("project mutations", () => {
     expect(projectRow?.currency).toBe("EUR")
   })
 
+  test("takes the client's currency when that currency has been withdrawn", async () => {
+    const { createProject, updateProject } = await import("../mutations")
+
+    const client = await makeClient({ currency: "BGN" })
+    const input = {
+      clientId: client.id,
+      name: "Website redesign",
+      budget: "",
+      hourlyRate: "",
+      startDate: "",
+      endDate: "",
+      description: "",
+      status: "active"
+    }
+
+    const created = await createProject(input)
+
+    if ("error" in created) throw new Error(created.error)
+
+    const updated = await updateProject({ ...input, id: created.data.project.id, name: "Renamed" })
+    const [projectRow] = await database.select().from(projects)
+
+    expect("data" in updated).toBe(true)
+    expect(projectRow).toMatchObject({ name: "Renamed", currency: "BGN" })
+  })
+
   test("refuses to move a project with financial records to another client", async () => {
     const { updateProject } = await import("../mutations")
 

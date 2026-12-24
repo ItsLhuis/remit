@@ -222,6 +222,54 @@ describe("client mutations", () => {
     expect(result).toEqual({ error: "Choose a formatting locale from the list." })
   })
 
+  test.each([
+    ["BGN", "BGN is not available, select another currency"],
+    ["CHE", "CHE is not available, select another currency"],
+    ["XAU", "Select a valid ISO 4217 currency."],
+    ["ZZZ", "Select a valid ISO 4217 currency."]
+  ])("refuses a new client in %s", async (currency, message) => {
+    const { createClient } = await import("../mutations")
+
+    const result = await createClient({ ...validClient, currency })
+    const clientRows = await database.select().from(clients)
+
+    expect(result).toEqual({ error: message })
+    expect(clientRows).toEqual([])
+  })
+
+  test("saves a new phone number for a client whose currency was withdrawn", async () => {
+    const { updateClient } = await import("../mutations")
+
+    const existingClient = await makeClient({ currency: "BGN", phone: "+359888100100" })
+
+    const result = await updateClient({
+      ...validClient,
+      id: existingClient.id,
+      currency: "BGN",
+      phone: "+359888200200"
+    })
+    const [clientRow] = await database.select().from(clients)
+
+    expect("data" in result).toBe(true)
+    expect(clientRow).toMatchObject({ currency: "BGN", phone: "+359888200200" })
+  })
+
+  test.each([
+    ["EUR", "BGN", "BGN is not available, select another currency"],
+    ["BGN", "EEK", "EEK is not available, select another currency"],
+    ["EUR", "ZZZ", "Select a valid ISO 4217 currency."]
+  ])("refuses to move a client from %s to %s", async (held, currency, message) => {
+    const { updateClient } = await import("../mutations")
+
+    const existingClient = await makeClient({ currency: held })
+
+    const result = await updateClient({ ...validClient, id: existingClient.id, currency })
+    const [clientRow] = await database.select().from(clients)
+
+    expect(result).toEqual({ error: message })
+    expect(clientRow).toMatchObject({ currency: held, name: existingClient.name })
+  })
+
   test("names the operation that failed when a create or a delete breaks", async () => {
     const { createClient } = await import("../mutations")
     const { softDeleteClient } = await import("../trashMutations")

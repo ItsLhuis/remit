@@ -116,6 +116,7 @@ const InvoiceForm = ({ editor, invoice }: InvoiceFormProps) => {
         <InvoiceDetailsFields
           control={form.control}
           templates={editor.templates}
+          storedCurrency={invoice?.currency ?? null}
           disabled={isSaving}
         />
       </FormSection>

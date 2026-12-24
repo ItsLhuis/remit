@@ -108,6 +108,7 @@ const ConvertLeadDialog = ({
                     id={field.name}
                     ref={field.ref}
                     value={field.value}
+                    storedCode={null}
                     onValueChangeAction={field.onChange}
                     valid={!fieldState.invalid}
                     disabled={isConverting}

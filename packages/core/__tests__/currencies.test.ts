@@ -4,6 +4,7 @@ import {
   CURRENCIES,
   getCurrency,
   getCurrencyDigits,
+  hasCurrencyDigits,
   isSelectableCurrency,
   listSelectableCurrencies
 } from "../currencies"
@@ -158,6 +159,13 @@ describe("looking up a currency", () => {
 
   test.each(["XAU", "XXX", "DEM"])("throws for %s, which has no exponent", (code) => {
     expect(() => getCurrencyDigits(code)).toThrow(/no minor unit/i)
+  })
+
+  test("says which codes have digits to return", () => {
+    expect(["EUR", "JPY", "KWD", "CLF", "BGN"].filter((code) => !hasCurrencyDigits(code))).toEqual(
+      []
+    )
+    expect(["XAU", "XXX", "DEM", "ZZZ", "eur", ""].filter(hasCurrencyDigits)).toEqual([])
   })
 })
 

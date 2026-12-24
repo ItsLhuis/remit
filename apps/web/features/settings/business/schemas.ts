@@ -1,5 +1,7 @@
 import { z } from "zod"
 
+import { hasCurrencyDigits } from "@remit/core"
+
 import i18n from "@/lib/i18n/i18n"
 import { Locales } from "@/lib/i18n/locales"
 
@@ -32,7 +34,7 @@ export const regionalDefaultsSettingsSchema = z.object({
   defaultCurrency: z
     .string()
     .trim()
-    .regex(/^[A-Z]{3}$/, i18n.t("settings.business.validation.currencyRequired")),
+    .refine(hasCurrencyDigits, i18n.t("settings.business.validation.currencyRequired")),
   defaultLocale: z
     .string()
     .trim()

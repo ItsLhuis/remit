@@ -141,6 +141,35 @@ describe("setup mutations", () => {
     })
   })
 
+  test.each([
+    ["BGN", "BGN is not available, select another currency"],
+    ["XAU", "Select a currency."],
+    ["ZZZ", "Select a currency."]
+  ])("refuses to set up an instance in %s", async (defaultCurrency, message) => {
+    const { saveBusinessProfile } = await import("../mutations")
+
+    const result = await saveBusinessProfile({ ...validBusinessProfile, defaultCurrency })
+
+    expect(result).toEqual({ error: message })
+    expect(await database.select().from(settings)).toEqual([])
+    expect(mocks.createOrganization).not.toHaveBeenCalled()
+  })
+
+  test("accepts a withdrawn currency when setup resumes on settings that hold it", async () => {
+    const { saveBusinessProfile } = await import("../mutations")
+
+    await makeSettings({ defaultCurrency: "BGN" })
+    await makeOrganization({ name: "Old Studio", slug: "old-studio" })
+
+    const refused = await saveBusinessProfile({ ...validBusinessProfile, defaultCurrency: "EEK" })
+    const accepted = await saveBusinessProfile({ ...validBusinessProfile, defaultCurrency: "BGN" })
+    const settingsRow = await database.query.settings.findFirst()
+
+    expect(refused).toEqual({ error: "EEK is not available, select another currency" })
+    expect(accepted).toEqual({ data: { success: true } })
+    expect(settingsRow).toMatchObject({ businessName: "Acme Studio", defaultCurrency: "BGN" })
+  })
+
   test("returns unauthorized without writing setup settings when there is no session", async () => {
     const { saveBusinessProfile } = await import("../mutations")
 

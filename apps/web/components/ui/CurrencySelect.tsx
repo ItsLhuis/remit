@@ -2,7 +2,7 @@
 
 import { type Ref, useCallback, useMemo } from "react"
 
-import { currencies as AllCurrencies } from "country-data-list"
+import { listSelectableCurrencies, type Currency } from "@remit/core"
 
 import { useTranslation } from "@/lib/i18n"
 
@@ -18,69 +18,15 @@ import {
   SelectValue
 } from "@/components/ui/Select"
 
-type Currency = {
-  code: string
-  decimals: number
-  name: string
-  number: string
-  symbol?: string
-}
-
-const EXCLUDED_CURRENCIES = new Set([
-  "AXG",
-  "BAM",
-  "BMD",
-  "BOV",
-  "CHE",
-  "CHW",
-  "CLF",
-  "COU",
-  "CUC",
-  "KID",
-  "KPW",
-  "LAK",
-  "MGA",
-  "MRO",
-  "MXV",
-  "OMR",
-  "PRB",
-  "SSP",
-  "STD",
-  "SVC",
-  "TJS",
-  "TMT",
-  "TVD",
-  "USN",
-  "UYI",
-  "VED",
-  "VES",
-  "VND",
-  "XAF",
-  "XAG",
-  "XAU",
-  "XBA",
-  "XBB",
-  "XBC",
-  "XBD",
-  "XDR",
-  "XOF",
-  "XPD",
-  "XPF",
-  "XPT",
-  "XSU",
-  "XTS",
-  "XUA",
-  "XUG",
-  "XXX",
-  "ZWL"
-])
-
 const CUSTOM_CURRENCIES = new Set(["DKK", "SEK", "NOK", "EUR", "USD", "CAD", "GBP", "AUD", "NZD"])
 
 type CurrencySelectProps = {
   ref?: Ref<HTMLButtonElement>
   id?: string
   value?: string
+  // The currency the record holds in the database, or null for a new one. It stays on offer when it
+  // has been withdrawn. Required, so that an edit form cannot leave it out and lose the code.
+  storedCode: string | null
   onValueChangeAction?: (value: string) => void
   onCurrencySelectAction?: (currency: Currency) => void
   name?: string
@@ -96,6 +42,7 @@ const CurrencySelect = ({
   ref,
   id,
   value,
+  storedCode,
   onValueChangeAction,
   onCurrencySelectAction,
   name,
@@ -110,48 +57,41 @@ const CurrencySelect = ({
 
   const resolvedPlaceholder = placeholder ?? t("common.fields.selectCurrency")
 
-  const uniqueCurrencies = useMemo<Currency[]>(() => {
-    const currencyMap = new Map<string, Currency>()
+  const options = useMemo(
+    () =>
+      listSelectableCurrencies(storedCode)
+        .filter(({ code }) => currencies === "all" || CUSTOM_CURRENCIES.has(code))
+        .sort((a, b) => a.name.localeCompare(b.name)),
+    [currencies, storedCode]
+  )
 
-    AllCurrencies.all.forEach((currency: Currency) => {
-      if (!currency.code || !currency.name || !currency.symbol) return
-
-      const shouldInclude =
-        currencies === "custom"
-          ? CUSTOM_CURRENCIES.has(currency.code)
-          : !EXCLUDED_CURRENCIES.has(currency.code)
-
-      if (!shouldInclude) return
-
-      currencyMap.set(currency.code, {
-        code: currency.code,
-        name: currency.code === "EUR" ? "Euro" : currency.name,
-        symbol: currency.symbol,
-        decimals: currency.decimals,
-        number: currency.number
-      })
-    })
-
-    return Array.from(currencyMap.values()).sort((a, b) => a.name.localeCompare(b.name))
-  }, [currencies])
+  // Radix renders an empty trigger for a value that has no item, which is what a new record gets
+  // when its default currency has been withdrawn. An empty value shows the placeholder instead.
+  const isOffered = options.some(({ code }) => code === value)
+  const selectedValue = value && !isOffered ? "" : value
 
   const handleValueChange = useCallback(
     (newValue: string) => {
-      const fullCurrencyData = uniqueCurrencies.find((curr) => curr.code === newValue)
+      const fullCurrencyData = options.find((currency) => currency.code === newValue)
 
       if (!fullCurrencyData) return
 
       onValueChangeAction?.(newValue)
       onCurrencySelectAction?.(fullCurrencyData)
     },
-    [uniqueCurrencies, onValueChangeAction, onCurrencySelectAction]
+    [options, onValueChangeAction, onCurrencySelectAction]
   )
 
   const handleClear = useCallback(() => onValueChangeAction?.(""), [onValueChangeAction])
 
   return (
     <div data-slot="currency-select" className="flex items-center gap-2">
-      <Select value={value} onValueChange={handleValueChange} name={name} disabled={disabled}>
+      <Select
+        value={selectedValue}
+        onValueChange={handleValueChange}
+        name={name}
+        disabled={disabled}
+      >
         <SelectTrigger
           ref={ref}
           id={id}
@@ -159,9 +99,9 @@ const CurrencySelect = ({
           data-valid={valid}
           aria-invalid={!valid}
         >
-          {value && variant === "small" ? (
+          {selectedValue && variant === "small" ? (
             <SelectValue placeholder={resolvedPlaceholder}>
-              <span>{value}</span>
+              <span>{selectedValue}</span>
             </SelectValue>
           ) : (
             <SelectValue placeholder={resolvedPlaceholder} />
@@ -169,7 +109,7 @@ const CurrencySelect = ({
         </SelectTrigger>
         <SelectContent>
           <SelectGroup>
-            {uniqueCurrencies.map((currency) => (
+            {options.map((currency) => (
               <SelectItem key={currency.code} value={currency.code}>
                 <div className="flex w-full items-center gap-2">
                   <span className="text-muted-foreground w-8 text-left text-sm">

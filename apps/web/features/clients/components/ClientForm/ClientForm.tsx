@@ -138,7 +138,11 @@ const ClientForm = (props: ClientFormProps) => {
 
   const fields = (
     <Fragment>
-      <ClientProfileSection control={form.control} disabled={isSaving} />
+      <ClientProfileSection
+        control={form.control}
+        storedCurrency={props.client?.currency ?? null}
+        disabled={isSaving}
+      />
       <Separator />
       <FormSection
         title={t("clients.form.addressSection")}

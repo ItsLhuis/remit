@@ -136,6 +136,18 @@ describe("payment mutations", () => {
     expect(updated.paidAt).toBeNull()
   })
 
+  test("records a payment in the invoice's currency when that has been withdrawn", async () => {
+    const { recordPayment } = await import("../mutations")
+
+    const invoice = await makeInvoice({ status: "sent", totalCents: 30000, currency: "BGN" })
+
+    const result = await recordPayment({ invoiceId: invoice.id, ...makePaymentInput() })
+    const [payment] = await listRecordedPayments(invoice.id)
+
+    expect("data" in result).toBe(true)
+    expect(payment?.currency).toBe("BGN")
+  })
+
   test("derives partially paid without ever storing it as the invoice status", async () => {
     const { recordPayment } = await import("../mutations")
     const { deriveInvoiceStatusView } = await import("@/features/invoices")

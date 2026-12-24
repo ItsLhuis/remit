@@ -2,6 +2,8 @@
 
 import { and, eq, inArray, isNotNull, isNull } from "drizzle-orm"
 
+import { isSelectableCurrency } from "@remit/core"
+
 import { t } from "@/lib/i18n/server"
 
 import { writeAuditEntryBestEffort } from "@/lib/audit"
@@ -43,6 +45,10 @@ export async function createRecurringInvoice(
   const parsed = createRecurringInvoiceSchema.safeParse(input)
 
   if (!parsed.success) return { error: parsed.error.issues[0].message }
+
+  if (!isSelectableCurrency(parsed.data.currency)) {
+    return { error: t("errors.currencyUnavailable", { currency: parsed.data.currency }) }
+  }
 
   const { context } = gate
 
@@ -105,6 +111,12 @@ export async function updateRecurringInvoice(
     // raised under while producing no future ones, so the answer is a new schedule.
     if (existing.status === "completed" || existing.status === "cancelled") {
       throw new ExpectedRecurringInvoiceError(t("recurringInvoices.errors.terminal"))
+    }
+
+    if (parsed.data.currency !== existing.currency && !isSelectableCurrency(parsed.data.currency)) {
+      throw new ExpectedRecurringInvoiceError(
+        t("errors.currencyUnavailable", { currency: parsed.data.currency })
+      )
     }
 
     await assertParentsExist(parsed.data)
@@ -377,9 +389,11 @@ async function changeScheduleStatus({
   }
 }
 
-async function loadSchedule(id: string): Promise<{ status: RecurringInvoiceStatus }> {
+async function loadSchedule(
+  id: string
+): Promise<{ status: RecurringInvoiceStatus; currency: string }> {
   const existing = await database.query.recurringInvoices.findFirst({
-    columns: { status: true },
+    columns: { status: true, currency: true },
     where: and(eq(recurringInvoices.id, id), isNull(recurringInvoices.deletedAt))
   })
 

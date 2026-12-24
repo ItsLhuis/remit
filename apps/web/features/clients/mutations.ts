@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache"
 
 import { and, eq, isNull, ne } from "drizzle-orm"
 
-import { parseAmountToCents } from "@remit/core"
+import { isSelectableCurrency, parseAmountToCents } from "@remit/core"
 
 import { t } from "@/lib/i18n/server"
 
@@ -116,6 +116,10 @@ export async function createClient(input: unknown): Promise<ClientMutationResult
 
   if (!parsed.success) return { error: parsed.error.issues[0].message }
 
+  if (!isSelectableCurrency(parsed.data.currency)) {
+    return { error: t("errors.currencyUnavailable", { currency: parsed.data.currency }) }
+  }
+
   const { context } = gate
 
   try {
@@ -163,6 +167,15 @@ export async function updateClient(input: unknown): Promise<ClientMutationResult
     })
 
     if (!existingClient) throw new ExpectedClientError(t("clients.errors.notFound"))
+
+    if (
+      parsed.data.currency !== existingClient.currency &&
+      !isSelectableCurrency(parsed.data.currency)
+    ) {
+      throw new ExpectedClientError(
+        t("errors.currencyUnavailable", { currency: parsed.data.currency })
+      )
+    }
 
     const [updatedClient] = await database
       .update(clients)

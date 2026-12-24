@@ -165,6 +165,7 @@ const BusinessStep = ({ onComplete }: BusinessStepProps) => {
                 ref={field.ref}
                 id={field.name}
                 value={field.value}
+                storedCode={null}
                 onValueChangeAction={field.onChange}
                 currencies="all"
                 variant="default"

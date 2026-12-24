@@ -371,6 +371,12 @@ export function getCurrencyDigits(code: string): number {
   return currency.exponent
 }
 
+// Whether an amount can be read and shown in this code. Every helper that is given a currency throws
+// for one without digits, so a schema refuses it before it reaches a row.
+export function hasCurrencyDigits(code: string): boolean {
+  return (getCurrency(code)?.exponent ?? null) !== null
+}
+
 export function isSelectableCurrency(code: string): boolean {
   const currency = getCurrency(code)
 

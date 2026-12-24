@@ -111,6 +111,7 @@ export type Translations = {
     networkError: string
     emailAlreadyInUse: string
     relatedRecordNotFound: string
+    currencyUnavailable: string
     page: {
       title: string
       description: string

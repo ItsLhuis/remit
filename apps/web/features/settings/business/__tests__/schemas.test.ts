@@ -42,3 +42,15 @@ test("rejects an invalid timezone", () => {
 
   expect(result.success).toBe(false)
 })
+
+test.each(["ZZZ", "XAU", ""])("rejects the default currency %j", (defaultCurrency) => {
+  const result = businessSettingsSchema.safeParse({ ...validSettings, defaultCurrency })
+
+  expect(result.error?.issues.map(({ message }) => message)).toEqual(["Select a currency."])
+})
+
+test("accepts a withdrawn default currency, which only the action can judge", () => {
+  const result = businessSettingsSchema.safeParse({ ...validSettings, defaultCurrency: "BGN" })
+
+  expect(result.success).toBe(true)
+})

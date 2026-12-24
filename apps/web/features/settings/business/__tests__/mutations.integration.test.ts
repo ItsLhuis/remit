@@ -146,6 +146,55 @@ describe("business settings mutations", () => {
     expect(mocks.updateOrganization).not.toHaveBeenCalled()
   })
 
+  test.each([
+    ["BGN", "BGN is not available, select another currency"],
+    ["XAU", "Select a currency."],
+    ["ZZZ", "Select a currency."]
+  ])("refuses to make %s the default currency", async (defaultCurrency, message) => {
+    const { saveRegionalDefaultsSettings } = await import("../mutations")
+
+    await makeSettings({ defaultCurrency: "EUR", defaultTimezone: "UTC" })
+
+    const result = await saveRegionalDefaultsSettings({
+      defaultCurrency,
+      defaultLocale: "en",
+      defaultTimezone: "Europe/Sofia"
+    })
+    const settingsRow = await database.query.settings.findFirst()
+
+    expect(result).toEqual({ error: message })
+    expect(settingsRow).toMatchObject({ defaultCurrency: "EUR", defaultTimezone: "UTC" })
+  })
+
+  test("refuses a withdrawn default currency on an instance with no settings yet", async () => {
+    const { saveRegionalDefaultsSettings } = await import("../mutations")
+
+    const result = await saveRegionalDefaultsSettings({
+      defaultCurrency: "BGN",
+      defaultLocale: "en",
+      defaultTimezone: "UTC"
+    })
+
+    expect(result).toEqual({ error: "BGN is not available, select another currency" })
+    expect(await database.select().from(settings)).toEqual([])
+  })
+
+  test("saves another time zone while the default currency is a withdrawn one", async () => {
+    const { saveRegionalDefaultsSettings } = await import("../mutations")
+
+    await makeSettings({ defaultCurrency: "BGN", defaultTimezone: "UTC" })
+
+    const result = await saveRegionalDefaultsSettings({
+      defaultCurrency: "BGN",
+      defaultLocale: "en",
+      defaultTimezone: "Europe/Sofia"
+    })
+    const settingsRow = await database.query.settings.findFirst()
+
+    expect("data" in result).toBe(true)
+    expect(settingsRow).toMatchObject({ defaultCurrency: "BGN", defaultTimezone: "Europe/Sofia" })
+  })
+
   test("persists tax details while preserving an empty tax id as null", async () => {
     const { saveTaxDetailsSettings } = await import("../mutations")
 

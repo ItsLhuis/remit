@@ -6,7 +6,7 @@ import { headers } from "next/headers"
 
 import { and, eq, isNotNull, isNull } from "drizzle-orm"
 
-import { serializeCsv } from "@remit/core"
+import { isSelectableCurrency, serializeCsv } from "@remit/core"
 
 import { t } from "@/lib/i18n/server"
 
@@ -77,6 +77,10 @@ export async function createExpense(input: unknown): Promise<ExpenseMutationResu
 
   if (!parsed.success) return { error: parsed.error.issues[0].message }
 
+  if (!isSelectableCurrency(parsed.data.currency)) {
+    return { error: t("errors.currencyUnavailable", { currency: parsed.data.currency }) }
+  }
+
   const { context } = gate
 
   try {
@@ -139,6 +143,7 @@ export async function updateExpense(input: unknown): Promise<ExpenseMutationResu
     const existing = await database
       .select({
         id: expenses.id,
+        currency: expenses.currency,
         invoicedInId: expenses.invoicedInId,
         receiptUploadId: expenses.receiptUploadId,
         receiptPath: uploads.path
@@ -154,6 +159,12 @@ export async function updateExpense(input: unknown): Promise<ExpenseMutationResu
     // An invoiced expense is frozen: its amount and markup are what an invoice line was built from,
     // so editing it here would move a receivable without the invoice ever changing.
     if (existing.invoicedInId) throw new ExpectedExpenseError(t("expenses.errors.alreadyInvoiced"))
+
+    if (parsed.data.currency !== existing.currency && !isSelectableCurrency(parsed.data.currency)) {
+      throw new ExpectedExpenseError(
+        t("errors.currencyUnavailable", { currency: parsed.data.currency })
+      )
+    }
 
     const scope = await resolveExpenseScope(parsed.data)
     const receipt = await resolveReceiptChange(parsed.data.receipt, existing.receiptPath)

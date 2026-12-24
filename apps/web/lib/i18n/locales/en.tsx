@@ -110,6 +110,7 @@ export const english: Language = {
       networkError: "A network error occurred - please try again",
       emailAlreadyInUse: "Email address is already in use",
       relatedRecordNotFound: "Related record not found",
+      currencyUnavailable: "{currency} is not available, select another currency",
       page: {
         title: "Something went wrong",
         description: "An unexpected error interrupted this page."
@@ -3132,7 +3133,7 @@ export const english: Language = {
         occurrenceCountInvalid: "Number of occurrences must be between 1 and 1000",
         endDateRequired: "End date is required",
         endDateBeforeNextRun: "End date cannot be before the first run",
-        currencyInvalid: "Currency must be a three-letter code",
+        currencyInvalid: "Select a currency",
         includedHoursInvalid: "Included hours must be a positive number",
         retainerIncomplete: "Set both included hours and an overage rate, or neither",
         notesTooLong: "Notes are too long",

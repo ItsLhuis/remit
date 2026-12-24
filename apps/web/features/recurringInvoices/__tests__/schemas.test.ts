@@ -177,3 +177,17 @@ describe("blueprint", () => {
     expect(recurringInvoiceBlueprintSchema.safeParse([]).success).toBe(true)
   })
 })
+
+describe("currency", () => {
+  test.each(["ZZZ", "XAU", ""])("refuses the currency %j, which has no minor unit", (currency) => {
+    const result = recurringInvoiceFormSchema.safeParse({ ...formInput, currency })
+
+    expect(result.error?.issues.map(({ message }) => message)).toEqual(["Select a currency"])
+  })
+
+  test("accepts a withdrawn currency, which only the action can judge", () => {
+    expect(recurringInvoiceFormSchema.safeParse({ ...formInput, currency: "BGN" }).success).toBe(
+      true
+    )
+  })
+})

@@ -6,6 +6,8 @@ import { headers } from "next/headers"
 
 import { eq } from "drizzle-orm"
 
+import { isSelectableCurrency } from "@remit/core"
+
 import { t } from "@/lib/i18n/server"
 
 import { auth } from "@/lib/auth"
@@ -35,6 +37,10 @@ export async function saveBusinessProfile(
 
   try {
     const existing = await database.query.settings.findFirst()
+
+    if (defaultCurrency !== existing?.defaultCurrency && !isSelectableCurrency(defaultCurrency)) {
+      return { error: t("errors.currencyUnavailable", { currency: defaultCurrency }) }
+    }
 
     if (existing) {
       await database

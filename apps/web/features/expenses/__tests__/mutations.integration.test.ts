@@ -290,6 +290,50 @@ describe("expense mutations", () => {
     expect(mocks.deleteStorageObject).toHaveBeenCalledWith("expenses/dropped.pdf")
   })
 
+  test.each([
+    ["BGN", "BGN is not available, select another currency"],
+    ["XAU", "Select a currency"],
+    ["ZZZ", "Select a currency"]
+  ])("refuses a new expense in %s and stores no receipt", async (currency, message) => {
+    const { createExpense } = await import("../mutations")
+
+    const result = await createExpense(expenseInput({ currency, receipt }))
+
+    expect(result).toEqual({ error: message })
+    expect(await database.select().from(expenses)).toEqual([])
+    expect(await database.select().from(uploads)).toEqual([])
+  })
+
+  test("saves an expense whose currency was withdrawn without changing its currency", async () => {
+    const { updateExpense } = await import("../mutations")
+
+    const expense = await makeExpense({ currency: "BGN" })
+
+    const result = await updateExpense({
+      ...expenseInput({ currency: "BGN", description: "Bus to client site" }),
+      id: expense.id
+    })
+    const [row] = await database.select().from(expenses)
+
+    expect("data" in result).toBe(true)
+    expect(row).toMatchObject({ currency: "BGN", description: "Bus to client site" })
+  })
+
+  test.each([
+    ["EUR", "BGN"],
+    ["BGN", "EEK"]
+  ])("refuses to move an expense from %s to %s", async (held, currency) => {
+    const { updateExpense } = await import("../mutations")
+
+    const expense = await makeExpense({ currency: held })
+
+    const result = await updateExpense({ ...expenseInput({ currency }), id: expense.id })
+    const [row] = await database.select().from(expenses)
+
+    expect(result).toEqual({ error: `${currency} is not available, select another currency` })
+    expect(row?.currency).toBe(held)
+  })
+
   test("refuses to edit an expense that is already on an invoice", async () => {
     const { updateExpense } = await import("../mutations")
 

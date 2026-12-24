@@ -1,6 +1,6 @@
 import { z } from "zod"
 
-import { isFormattingLocale, isSafeHttpUrl, isValidAmount } from "@remit/core"
+import { hasCurrencyDigits, isFormattingLocale, isSafeHttpUrl, isValidAmount } from "@remit/core"
 
 import i18n from "@/lib/i18n/i18n"
 
@@ -63,9 +63,7 @@ const currencySchema = z
   .string()
   .trim()
   .transform((value) => value.toUpperCase())
-  .refine((value) => /^[A-Z]{3}$/.test(value), {
-    message: i18n.t("clients.validation.currencyInvalid")
-  })
+  .refine(hasCurrencyDigits, { message: i18n.t("clients.validation.currencyInvalid") })
 
 // Held as the string the control shows rather than transformed to cents, because `clientFormSchema`
 // is also the action's schema: a transform here would make the server re-parse a number where it

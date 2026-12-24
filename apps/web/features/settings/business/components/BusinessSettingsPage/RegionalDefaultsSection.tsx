@@ -109,6 +109,7 @@ const RegionalDefaultsSection = ({ initialValues }: RegionalDefaultsSectionProps
                   ref={field.ref}
                   id={field.name}
                   value={field.value}
+                  storedCode={initialValues.defaultCurrency}
                   onValueChangeAction={field.onChange}
                   currencies="all"
                   variant="default"

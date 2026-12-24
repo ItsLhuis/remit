@@ -1,6 +1,6 @@
 import { z } from "zod"
 
-import { isValidAmount, parseAmountToCents } from "@remit/core"
+import { hasCurrencyDigits, isValidAmount, parseAmountToCents } from "@remit/core"
 
 import i18n from "@/lib/i18n/i18n"
 
@@ -189,8 +189,8 @@ const proposalFieldsShape = {
   currency: z
     .string()
     .trim()
-    .length(3, i18n.t("proposals.validation.currencyInvalid"))
-    .transform((value) => value.toUpperCase()),
+    .transform((value) => value.toUpperCase())
+    .refine(hasCurrencyDigits, { message: i18n.t("proposals.validation.currencyInvalid") }),
   templateId: optionalUuidSchema,
   validUntil: optionalDateSchema,
   notes: z

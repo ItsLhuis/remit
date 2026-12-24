@@ -2,7 +2,7 @@
 
 import { and, eq, inArray, isNull } from "drizzle-orm"
 
-import { parseAmountToCents } from "@remit/core"
+import { isSelectableCurrency, parseAmountToCents } from "@remit/core"
 
 import { t } from "@/lib/i18n/server"
 
@@ -77,6 +77,10 @@ export async function createInvoice(input: unknown): Promise<InvoiceMutationResu
   const parsed = createInvoiceSchema.safeParse(input)
 
   if (!parsed.success) return { error: parsed.error.issues[0].message }
+
+  if (!isSelectableCurrency(parsed.data.currency)) {
+    return { error: t("errors.currencyUnavailable", { currency: parsed.data.currency }) }
+  }
 
   const { context } = gate
 
@@ -185,6 +189,12 @@ export async function updateInvoice(input: unknown): Promise<InvoiceMutationResu
 
     if (!isInvoiceEditable(existing.status)) {
       throw new ExpectedInvoiceError(t("invoices.errors.notDraft"))
+    }
+
+    if (parsed.data.currency !== existing.currency && !isSelectableCurrency(parsed.data.currency)) {
+      throw new ExpectedInvoiceError(
+        t("errors.currencyUnavailable", { currency: parsed.data.currency })
+      )
     }
 
     const taxPercentages = await getTaxPercentages(parsed.data)

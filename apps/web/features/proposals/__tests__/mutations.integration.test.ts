@@ -406,6 +406,58 @@ describe("proposal mutations", () => {
     expect(lines.map((line) => line.position)).toEqual([0, 1])
   })
 
+  test.each([
+    ["BGN", "BGN is not available, select another currency"],
+    ["XAU", "Select a currency."],
+    ["ZZZ", "Select a currency."]
+  ])("refuses a new proposal in %s", async (currency, message) => {
+    const { createProposal } = await import("../mutations")
+
+    const project = await makeProject()
+
+    const result = await createProposal(makeProposalInput({ projectId: project.id, currency }))
+
+    expect(result).toEqual({ error: message })
+    expect(await database.select().from(proposals)).toEqual([])
+  })
+
+  test("saves a draft whose currency was withdrawn without changing its currency", async () => {
+    const { updateProposal } = await import("../mutations")
+
+    const proposal = await makeProposal({ currency: "BGN" })
+
+    const result = await updateProposal({
+      id: proposal.id,
+      ...makeProposalInput({
+        projectId: proposal.projectId,
+        currency: "BGN",
+        notes: "Valid for a month"
+      })
+    })
+    const [stored] = await database.select().from(proposals)
+
+    expect("data" in result).toBe(true)
+    expect(stored).toMatchObject({ currency: "BGN", notes: "Valid for a month" })
+  })
+
+  test.each([
+    ["EUR", "BGN"],
+    ["BGN", "EEK"]
+  ])("refuses to move a draft from %s to %s", async (held, currency) => {
+    const { updateProposal } = await import("../mutations")
+
+    const proposal = await makeProposal({ currency: held })
+
+    const result = await updateProposal({
+      id: proposal.id,
+      ...makeProposalInput({ projectId: proposal.projectId, currency })
+    })
+    const [stored] = await database.select().from(proposals)
+
+    expect(result).toEqual({ error: `${currency} is not available, select another currency` })
+    expect(stored?.currency).toBe(held)
+  })
+
   test("refuses to update a proposal that is no longer a draft", async () => {
     const { updateProposal } = await import("../mutations")
 

@@ -124,6 +124,22 @@ describe("generation", () => {
     expect(updated?.lastRunAt?.toISOString()).toBe("2026-08-05T00:00:00.000Z")
   })
 
+  test("generates in the schedule's currency when that currency has been withdrawn", async () => {
+    const schedule = await makeRecurringInvoice({
+      nextRunAt: new Date(Date.UTC(2026, 7, 5)),
+      currency: "BGN",
+      lineItemsBlueprint: BLUEPRINT
+    })
+
+    const generate = await getGenerateHandler()
+
+    await generate({ recurringInvoiceId: schedule.id, occurrenceKey: "2026-08-05" })
+
+    const [invoice] = await database.select().from(invoices)
+
+    expect(invoice).toMatchObject({ recurringInvoiceId: schedule.id, currency: "BGN" })
+  })
+
   test("writes the blueprint lines onto the invoice", async () => {
     const schedule = await makeRecurringInvoice({
       nextRunAt: new Date(Date.UTC(2026, 7, 5)),

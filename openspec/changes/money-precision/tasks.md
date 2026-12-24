@@ -92,7 +92,7 @@ step or an upgrade note (`AGENTS.md`, owner decision 2).
   - Verify: `pnpm exec vitest run apps/web/features/payments/services tests/docs` and
     `IT features/payments features/invoices/__tests__/publicInvoice.integration.test.ts`
 
-- [ ] 5. Choose and validate currencies from the table
+- [x] 5. Choose and validate currencies from the table
   - Do:
     - `CurrencySelect` renders `listSelectableCurrencies` with ISO names. `CountrySelect` keeps
       `country-data-list`.

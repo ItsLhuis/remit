@@ -156,6 +156,18 @@ describe("credit note mutations", () => {
     expect((await readCreditNote(result.data.id)).number).toBe("CN-0001")
   })
 
+  test("credits an invoice in its own currency when that currency has been withdrawn", async () => {
+    const { createCreditNote } = await import("../mutations")
+
+    const invoice = await makeInvoice({ status: "sent", totalCents: 30000, currency: "BGN" })
+
+    const result = await createCreditNote({ invoiceId: invoice.id, ...makeCreditNoteInput() })
+
+    if ("error" in result) throw new Error(result.error)
+
+    expect((await readCreditNote(result.data.id)).currency).toBe("BGN")
+  })
+
   test("advances the sequence so two credit notes never share a number", async () => {
     const { createCreditNote } = await import("../mutations")
 

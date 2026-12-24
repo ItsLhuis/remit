@@ -1,5 +1,7 @@
 import { z } from "zod"
 
+import { hasCurrencyDigits } from "@remit/core"
+
 import i18n from "@/lib/i18n/i18n"
 
 import {
@@ -153,9 +155,7 @@ export const convertLeadSchema = z.object({
     .string()
     .trim()
     .transform((value) => value.toUpperCase())
-    .refine((value) => /^[A-Z]{3}$/.test(value), {
-      message: i18n.t("leads.validation.currencyInvalid")
-    })
+    .refine(hasCurrencyDigits, { message: i18n.t("leads.validation.currencyInvalid") })
 })
 
 export type ConvertLeadValues = z.infer<typeof convertLeadSchema>

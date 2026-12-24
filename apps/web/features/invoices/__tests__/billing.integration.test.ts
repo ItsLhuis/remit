@@ -149,6 +149,28 @@ describe("billing unbilled work", () => {
     expect(stamped?.invoicedInId).not.toBeNull()
   })
 
+  test("bills work in its project's currency when that currency has been withdrawn", async () => {
+    const { convertBillableWork } = await import("../billing")
+
+    const project = await makeProject({ currency: "BGN" })
+    const entry = await makeTimeEntry({
+      projectId: project.id,
+      durationSeconds: 5400,
+      hourlyRateSnapshotCents: 10_000
+    })
+
+    const result = await convertBillableWork({
+      timeEntryIds: [entry.id],
+      expenseIds: [],
+      grouping: "entry",
+      targetInvoiceId: null
+    })
+    const [stored] = await database.select().from(invoices)
+
+    expect("data" in result).toBe(true)
+    expect(stored?.currency).toBe("BGN")
+  })
+
   test("prices a converted line from the frozen rate snapshot", async () => {
     const { convertBillableWork } = await import("../billing")
 

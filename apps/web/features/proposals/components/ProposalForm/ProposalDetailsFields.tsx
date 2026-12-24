@@ -28,10 +28,16 @@ import { fromSelectValue, toSelectValue, NO_SELECTION } from "./selectSentinel"
 type ProposalDetailsFieldsProps = {
   control: Control<ProposalFormInputValues>
   templates: ProposalTemplateOption[]
+  storedCurrency: string | null
   disabled: boolean
 }
 
-const ProposalDetailsFields = ({ control, templates, disabled }: ProposalDetailsFieldsProps) => {
+const ProposalDetailsFields = ({
+  control,
+  templates,
+  storedCurrency,
+  disabled
+}: ProposalDetailsFieldsProps) => {
   const { t } = useTranslation()
 
   // Watched here rather than passed down, so the only thing a discount-kind change re-renders is
@@ -50,6 +56,7 @@ const ProposalDetailsFields = ({ control, templates, disabled }: ProposalDetails
               id={field.name}
               ref={field.ref}
               value={field.value}
+              storedCode={storedCurrency}
               onValueChangeAction={field.onChange}
               valid={!fieldState.invalid}
               disabled={disabled}

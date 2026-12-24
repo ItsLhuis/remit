@@ -175,6 +175,7 @@ const ExpenseForm = (props: ExpenseFormProps) => {
                     id={field.name}
                     ref={field.ref}
                     value={field.value}
+                    storedCode={props.expense?.currency ?? null}
                     onValueChangeAction={field.onChange}
                     valid={!fieldState.invalid}
                     disabled={isSaving}
