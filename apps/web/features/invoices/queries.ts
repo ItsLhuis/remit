@@ -122,14 +122,15 @@ export async function getInvoicesPageData(input: unknown): Promise<InvoiceListPa
 
   if (!project) return null
 
-  const defaults = await getInvoiceDefaults()
-  const currency = project.currency ?? defaults.defaultCurrency
-  const invoiceList = await listInvoicesByProject(project.id, currency)
+  const [defaults, invoiceList] = await Promise.all([
+    getInvoiceDefaults(),
+    listInvoicesByProject(project.id, project.currency)
+  ])
 
   return {
     projectId: project.id,
     projectName: project.name,
-    currency,
+    currency: project.currency,
     invoices: invoiceList,
     summary: summarizeInvoices(invoiceList, new Date()),
     defaults

@@ -29,7 +29,10 @@ export const projects = pgTable(
     name: text("name").notNull(),
     description: text("description"),
     status: projectStatus("status").notNull().default("active"),
-    currency: varchar("currency", { length: 3 }),
+    // No default, unlike `invoices.currency`: the budget, the rates, the tasks' rates and the time
+    // logged on the project are all read in this currency, so an insert that leaves it out has to
+    // fail rather than turn them into euros.
+    currency: varchar("currency", { length: 3 }).notNull(),
     budgetCents: bigint("budget_cents", { mode: "number" }),
     hourlyRateCents: bigint("hourly_rate_cents", { mode: "number" }),
     startDate: date("start_date", { mode: "date" }),

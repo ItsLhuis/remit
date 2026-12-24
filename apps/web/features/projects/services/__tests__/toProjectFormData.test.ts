@@ -29,6 +29,7 @@ test("fills the form with money as decimal input strings and dates as calendar d
   expect(formData).toEqual({
     id: "project-1",
     clientId: "client-1",
+    currency: "EUR",
     name: "Brand refresh",
     budget: "12500.50",
     hourlyRate: "95.00",

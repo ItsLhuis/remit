@@ -253,24 +253,34 @@ export async function getClient(input: unknown): Promise<ClientOption | null> {
 
   if (!parsed.success) return null
 
-  const row = await database.query.clients.findFirst({
-    where: and(eq(clients.id, parsed.data.id), isNull(clients.deletedAt)),
-    columns: { id: true, name: true, currency: true }
-  })
+  const [row, defaults] = await Promise.all([
+    database.query.clients.findFirst({
+      where: and(eq(clients.id, parsed.data.id), isNull(clients.deletedAt)),
+      columns: { id: true, name: true, currency: true }
+    }),
+    getClientDefaults()
+  ])
 
   if (!row) return null
 
-  return { id: row.id, name: row.name, currency: row.currency ?? "EUR" }
+  return { id: row.id, name: row.name, currency: row.currency ?? defaults.defaultCurrency }
 }
 
 export async function listClientOptions(): Promise<ClientOption[]> {
-  const rows = await database
-    .select({ id: clients.id, name: clients.name, currency: clients.currency })
-    .from(clients)
-    .where(isNull(clients.deletedAt))
-    .orderBy(asc(clients.name))
+  const [rows, defaults] = await Promise.all([
+    database
+      .select({ id: clients.id, name: clients.name, currency: clients.currency })
+      .from(clients)
+      .where(isNull(clients.deletedAt))
+      .orderBy(asc(clients.name)),
+    getClientDefaults()
+  ])
 
-  return rows.map((row) => ({ id: row.id, name: row.name, currency: row.currency ?? "EUR" }))
+  return rows.map((row) => ({
+    id: row.id,
+    name: row.name,
+    currency: row.currency ?? defaults.defaultCurrency
+  }))
 }
 
 export async function getClientForEdit(input: unknown): Promise<ClientFormData | null> {
@@ -278,20 +288,24 @@ export async function getClientForEdit(input: unknown): Promise<ClientFormData |
 
   if (!parsed.success) return null
 
-  const row = await database.query.clients.findFirst({
-    where: and(eq(clients.id, parsed.data.id), isNull(clients.deletedAt))
-  })
+  const [row, defaults] = await Promise.all([
+    database.query.clients.findFirst({
+      where: and(eq(clients.id, parsed.data.id), isNull(clients.deletedAt))
+    }),
+    getClientDefaults()
+  ])
 
-  return row ? toClientFormData(row) : null
+  return row ? toClientFormData(row, row.currency ?? defaults.defaultCurrency) : null
 }
 
-export function toClientFormData(row: ClientDetailRow): ClientFormData {
+export function toClientFormData(row: ClientDetailRow, currency: string): ClientFormData {
   return {
     id: row.id,
     name: row.name,
     email: row.email,
     phone: row.phone ?? "",
-    currency: row.currency ?? "EUR",
+    currency,
+    storedCurrency: row.currency,
     locale: row.locale ?? "",
     taxId: row.taxId ?? "",
     addressLine1: row.addressLine1 ?? "",

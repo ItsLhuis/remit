@@ -371,21 +371,16 @@ type UnbilledTimeReadRow = {
   hourlyRateSnapshotCents: number
 }
 
-// A time entry carries no currency of its own, so it inherits the same ladder its rate does —
-// project, then client — resolved in SQL here rather than in the service, which never sees a
-// settings row. An entry whose project and client are both silent is left out of the total instead
-// of being assigned the instance default, because guessing the currency of money owed is exactly
-// the kind of quiet error this page exists not to make.
+// A time entry carries no currency of its own: its rate, and so its value, is in its project's.
 async function listUnbilledTime(): Promise<UnbilledTimeReadRow[]> {
   const rows = await database
     .select({
       durationSeconds: timeEntries.durationSeconds,
       hourlyRateSnapshotCents: timeEntries.hourlyRateSnapshotCents,
-      currency: sql<string | null>`coalesce(${projects.currency}, ${clients.currency})`
+      currency: projects.currency
     })
     .from(timeEntries)
     .innerJoin(projects, eq(projects.id, timeEntries.projectId))
-    .leftJoin(clients, eq(clients.id, projects.clientId))
     .where(
       and(
         isNull(timeEntries.deletedAt),
@@ -395,7 +390,7 @@ async function listUnbilledTime(): Promise<UnbilledTimeReadRow[]> {
     )
 
   return rows.flatMap((row) =>
-    row.currency && row.durationSeconds
+    row.durationSeconds
       ? [
           {
             currency: row.currency,

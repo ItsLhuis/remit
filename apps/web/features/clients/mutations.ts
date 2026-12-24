@@ -140,7 +140,7 @@ export async function createClient(input: unknown): Promise<ClientMutationResult
 
     revalidatePath(clientsPath)
 
-    return { data: { client: toClientFormData(createdClient) } }
+    return { data: { client: toClientFormData(createdClient, parsed.data.currency) } }
   } catch (error) {
     return handleClientActionError(error, {
       action: "createClient",
@@ -200,7 +200,7 @@ export async function updateClient(input: unknown): Promise<ClientMutationResult
     revalidatePath(clientsPath)
     revalidatePath(`${clientsPath}/${updatedClient.id}`)
 
-    return { data: { client: toClientFormData(updatedClient) } }
+    return { data: { client: toClientFormData(updatedClient, parsed.data.currency) } }
   } catch (error) {
     return handleClientActionError(error, {
       action: "updateClient",

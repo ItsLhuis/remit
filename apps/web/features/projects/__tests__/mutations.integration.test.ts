@@ -2,9 +2,9 @@ import { eq, isNull } from "drizzle-orm"
 
 import { beforeEach, describe, expect, test, vi } from "vitest"
 
-import { auditLogs, projects } from "@/database/schema"
+import { auditLogs, clients, projects, settings } from "@/database/schema"
 
-import { makeClient, makeInvoice, makeProject, makeUser } from "@/tests/factories"
+import { makeClient, makeInvoice, makeProject, makeSettings, makeUser } from "@/tests/factories"
 import { database } from "@/tests/integration/database"
 
 const mocks = vi.hoisted(() => ({
@@ -78,6 +78,7 @@ describe("project mutations", () => {
 
     const result = await createProject({
       clientId: client.id,
+      currency: "GBP",
       name: "Website redesign",
       budget: "1500.00",
       hourlyRate: "90",
@@ -116,15 +117,45 @@ describe("project mutations", () => {
     })
   })
 
-  test("updates a project and re-derives currency from the assigned client", async () => {
+  test("creates a project in the default currency for a client that has none", async () => {
+    const { createProject } = await import("../mutations")
+
+    await makeSettings({ defaultCurrency: "USD" })
+    const client = await makeClient({ currency: null })
+
+    const result = await createProject({
+      clientId: client.id,
+      name: "Website redesign",
+      budget: "1500.00",
+      hourlyRate: "",
+      startDate: "",
+      endDate: "",
+      description: "",
+      status: "active"
+    })
+
+    await database.update(settings).set({ defaultCurrency: "GBP" })
+
+    const [projectRow] = await database.select().from(projects)
+
+    expect(projectRow).toMatchObject({ budgetCents: 150000, currency: "USD" })
+    expect(result).toEqual({
+      data: { project: expect.objectContaining({ budget: "1500.00", currency: "USD" }) }
+    })
+  })
+
+  test("keeps a project's currency when its client's has changed since", async () => {
     const { updateProject } = await import("../mutations")
 
     const client = await makeClient({ currency: "EUR", email: "update@example.com" })
-    const project = await makeProject({ clientId: client.id, name: "Old name" })
+    const project = await makeProject({ clientId: client.id, name: "Old name", currency: "EUR" })
+
+    await database.update(clients).set({ currency: "USD" })
 
     const result = await updateProject({
       id: project.id,
       clientId: client.id,
+      currency: "GBP",
       name: "New name",
       budget: "2000",
       hourlyRate: "",
@@ -134,10 +165,8 @@ describe("project mutations", () => {
     })
     const [projectRow] = await database.select().from(projects).where(eq(projects.id, project.id))
 
-    expect("data" in result).toBe(true)
-    expect(projectRow?.name).toBe("New name")
-    expect(projectRow?.budgetCents).toBe(200000)
-    expect(projectRow?.currency).toBe("EUR")
+    expect(projectRow).toMatchObject({ name: "New name", budgetCents: 200000, currency: "EUR" })
+    expect(result).toEqual({ data: { project: expect.objectContaining({ currency: "EUR" }) } })
   })
 
   test("takes the client's currency when that currency has been withdrawn", async () => {
@@ -198,18 +227,19 @@ describe("project mutations", () => {
     expect(projectRow?.clientId).toBe(client.id)
   })
 
-  test("moves a project with no financial records to another client", async () => {
+  test("moves a project with no financial records to another client and its currency", async () => {
     const { updateProject } = await import("../mutations")
 
     const client = await makeClient({ email: "before@example.com" })
     const otherClient = await makeClient({ currency: "USD", email: "after@example.com" })
-    const project = await makeProject({ clientId: client.id, name: "Unbooked" })
+    const project = await makeProject({ clientId: client.id, name: "Unbooked", currency: "EUR" })
 
     const result = await updateProject({
       id: project.id,
       clientId: otherClient.id,
+      currency: "EUR",
       name: "Unbooked",
-      budget: "",
+      budget: "750.00",
       hourlyRate: "",
       startDate: "",
       endDate: "",
@@ -220,7 +250,11 @@ describe("project mutations", () => {
 
     const [projectRow] = await database.select().from(projects).where(eq(projects.id, project.id))
 
-    expect(projectRow?.clientId).toBe(otherClient.id)
+    expect(projectRow).toMatchObject({
+      clientId: otherClient.id,
+      budgetCents: 75000,
+      currency: "USD"
+    })
   })
 
   test("advances a project through an allowed status transition", async () => {

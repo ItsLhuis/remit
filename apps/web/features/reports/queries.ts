@@ -101,7 +101,7 @@ export async function getReportResult(
     case "revenueByTaxRate":
       return aggregateRevenueByTaxRate(await listTaxRows(query, defaults))
     case "timeByProject":
-      return aggregateTimeByProject(await listTimeRows(query, defaults), {
+      return aggregateTimeByProject(await listTimeRows(query), {
         billable: t("reports.time.billable"),
         nonBillable: t("reports.time.nonBillable")
       })
@@ -411,10 +411,9 @@ function toTaxLineRow(row: {
   }
 }
 
-// A time entry carries no currency of its own, so it inherits the project's, then the client's, then
-// the instance default — the same ladder `resolveHourlyRate` walks for the rate that priced it.
+// A time entry carries no currency of its own: its rate, and so its value, is in its project's.
 // Running timers are excluded: an entry with no `ended_at` has no duration to report yet.
-async function listTimeRows(query: ReportQuery, defaults: ReportDefaults) {
+async function listTimeRows(query: ReportQuery) {
   const window = resolveReportWindow(query.from, query.to)
 
   const conditions: SQL[] = [
@@ -436,7 +435,7 @@ async function listTimeRows(query: ReportQuery, defaults: ReportDefaults) {
       billable: timeEntries.billable,
       durationSeconds: timeEntries.durationSeconds,
       hourlyRateSnapshotCents: timeEntries.hourlyRateSnapshotCents,
-      currency: sql<string | null>`coalesce(${projects.currency}, ${clients.currency})`
+      currency: projects.currency
     })
     .from(timeEntries)
     .innerJoin(projects, eq(projects.id, timeEntries.projectId))
@@ -450,7 +449,7 @@ async function listTimeRows(query: ReportQuery, defaults: ReportDefaults) {
       project: row.projectName
     }),
     billable: row.billable,
-    currency: row.currency ?? defaults.defaultCurrency,
+    currency: row.currency,
     durationSeconds: row.durationSeconds ?? 0,
     amountCents: calculateEntryAmountCents(row.durationSeconds, Number(row.hourlyRateSnapshotCents))
   }))

@@ -107,8 +107,8 @@ export async function createProject(input: unknown): Promise<ProjectMutationResu
 
     const [createdProject] = await database
       .insert(projects)
-      // Currency is taken from the client rather than the submitted form: a project's money must
-      // be denominated in the currency its client is billed in, so it is never user-editable here.
+      // Currency is taken from the client rather than the submitted form: a new project's money is
+      // denominated in the currency its client is billed in, so it is never user-editable here.
       .values({ ...writeValues, currency: client.currency, status: parsed.data.status })
       .returning({ id: projects.id })
 
@@ -158,7 +158,9 @@ export async function updateProject(input: unknown): Promise<ProjectMutationResu
 
     if (!client) throw new ExpectedProjectError(t("projects.errors.clientNotFound"))
 
-    if (existingProject.clientId !== client.id && (await hasFinancialRecords(existingProject.id))) {
+    const isMoving = existingProject.clientId !== client.id
+
+    if (isMoving && (await hasFinancialRecords(existingProject.id))) {
       throw new ExpectedProjectError(t("projects.errors.clientChangeBlocked"))
     }
 
@@ -166,7 +168,9 @@ export async function updateProject(input: unknown): Promise<ProjectMutationResu
 
     const [updatedProject] = await database
       .update(projects)
-      .set({ ...writeValues, currency: client.currency })
+      // Only a move takes the client's currency. The client may have changed its own since the
+      // project was created, and saving the project must not put its rates and logged time into it.
+      .set({ ...writeValues, ...(isMoving ? { currency: client.currency } : {}) })
       .where(and(eq(projects.id, parsed.data.id), isNull(projects.deletedAt)))
       .returning({ id: projects.id })
 

@@ -74,16 +74,13 @@ export async function convertBillableWork(input: unknown): Promise<InvoiceMutati
     // Read outside the transaction so a selection that can never be billed — two currencies, two
     // clients, nothing left unbilled — is refused with the message that names the reason before any
     // number is claimed. The transaction below re-derives all of it and is what actually decides.
-    const [defaultTaxRate, defaults] = await Promise.all([
-      getDefaultTaxRate(),
-      getBillingDefaults()
-    ])
-    const plan = await buildPlan(parsed.data, defaults)
+    const [defaultTaxRate, locale] = await Promise.all([getDefaultTaxRate(), getBillingLocale()])
+    const plan = await buildPlan(parsed.data, locale)
 
     if (plan.outcome !== "billable") throw new ExpectedInvoiceError(toPlanErrorMessage(plan))
 
     const outcome = await database.transaction(async (transaction) => {
-      const confirmed = await confirmPlan(transaction, parsed.data, defaults)
+      const confirmed = await confirmPlan(transaction, parsed.data, locale)
       const target = await resolveTarget(transaction, parsed.data.targetInvoiceId, confirmed)
 
       const rows = confirmed.lines.map((line) => toLineItemRow(line, defaultTaxRate))
@@ -143,11 +140,6 @@ export async function convertBillableWork(input: unknown): Promise<InvoiceMutati
   }
 }
 
-type BillingDefaults = {
-  currency: string
-  locale: string
-}
-
 type ConfirmedPlan = Extract<BillableConversionPlan, { outcome: "billable" }>
 
 type BillingTarget = {
@@ -159,7 +151,7 @@ type BillingTarget = {
 
 async function buildPlan(
   values: ConvertBillableWorkValues,
-  { locale }: BillingDefaults
+  locale: string
 ): Promise<BillableConversionPlan> {
   const [unbilledTime, unbilledExpenses] = await Promise.all([
     listUnbilledTimeEntries({ ids: values.timeEntryIds }),
@@ -182,7 +174,7 @@ async function buildPlan(
 async function confirmPlan(
   transaction: InvoiceTransaction,
   values: ConvertBillableWorkValues,
-  { currency: defaultCurrency, locale }: BillingDefaults
+  locale: string
 ): Promise<ConfirmedPlan> {
   const [timeRows, expenseRows] = await Promise.all([
     values.timeEntryIds.length === 0
@@ -202,7 +194,7 @@ async function confirmPlan(
       description: row.description ?? "",
       durationSeconds: row.durationSeconds ?? 0,
       hourlyRateSnapshotCents: row.hourlyRateSnapshotCents,
-      currency: row.currency ?? defaultCurrency
+      currency: row.currency
     })),
     expenses: expenseRows.map((expense) => toBillableExpenseRow(expense, locale)),
     grouping: values.grouping,
@@ -408,12 +400,12 @@ async function stampBilled(
   }
 }
 
-async function getBillingDefaults(): Promise<BillingDefaults> {
+async function getBillingLocale(): Promise<string> {
   const row = await database.query.settings.findFirst({
-    columns: { defaultCurrency: true, defaultLocale: true }
+    columns: { defaultLocale: true }
   })
 
-  return { currency: row?.defaultCurrency ?? "EUR", locale: row?.defaultLocale ?? "en" }
+  return row?.defaultLocale ?? "en"
 }
 
 type DefaultTaxRate = {

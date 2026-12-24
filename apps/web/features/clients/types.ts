@@ -93,8 +93,12 @@ export type ClientDetail = {
   erasureBlockingContracts: string[]
 }
 
+// `currency` is what the form shows, the instance default for a client that has none of its own.
+// `storedCurrency` is what the row holds. The form needs both, because `updateClient` takes a
+// withdrawn code only from a row that already holds it, and the default can be withdrawn too.
 export type ClientFormData = ClientFormValues & {
   id: string
+  storedCurrency: string | null
 }
 
 export type ClientDefaults = {

@@ -331,6 +331,21 @@ describe("getDashboardPageData", () => {
     expect(data.unbilled.totalCents).toBe(40_000)
   })
 
+  test("values unbilled time in the currency of its project, not in that of its client", async () => {
+    await makeSettings({ defaultCurrency: "GBP" })
+    const client = await makeClient({ currency: "GBP" })
+    const inPounds = await makeProject({ clientId: client.id, currency: "GBP" })
+    const inDollars = await makeProject({ clientId: client.id, currency: "USD" })
+
+    await makeTimeEntry({ projectId: inPounds.id, hourlyRateSnapshotCents: 9000 })
+    await makeTimeEntry({ projectId: inDollars.id, hourlyRateSnapshotCents: 7000 })
+
+    const data = await getDashboardPageData({})
+
+    expect(data.currency).toBe("GBP")
+    expect(data.unbilled.timeCents).toBe(9000)
+  })
+
   // 77.425 and 27.885, whose half cents floats round down.
   test("values unbilled work to the cent the time and expense lists show", async () => {
     const project = await makeProject({ currency: "EUR" })

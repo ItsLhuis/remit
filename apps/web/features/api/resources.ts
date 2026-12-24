@@ -21,19 +21,10 @@ import {
 } from "@/features/invoices/server"
 
 import { type ProjectStatus } from "@/features/projects"
-import {
-  getProjectDefaults,
-  getProjectDetail,
-  listProjects,
-  parseProjectListQuery
-} from "@/features/projects/server"
+import { getProjectDetail, listProjects, parseProjectListQuery } from "@/features/projects/server"
 
 import { type TimeEntryBillableValue, type TimeEntryInvoicedValue } from "@/features/timeTracking"
-import {
-  getTimeTrackingDefaults,
-  listTimeEntries,
-  parseTimeEntryListQuery
-} from "@/features/timeTracking/server"
+import { listTimeEntries, parseTimeEntryListQuery } from "@/features/timeTracking/server"
 
 import {
   type ApiClient,
@@ -123,12 +114,10 @@ export async function listApiProjects(
   params: ApiListParams,
   filters: ApiProjectFilters = {}
 ): Promise<ApiListResult<ApiProject>> {
-  const defaults = await getProjectDefaults()
   const result = await listProjects(
     parseProjectListQuery(
       toListSearchParams(params, { search: filters.search, stage: filters.statuses })
-    ),
-    defaults.defaultCurrency
+    )
   )
 
   return { rows: result.rows.map(toApiProject), total: result.rowCount }
@@ -175,7 +164,6 @@ export async function listApiTimeEntries(
   params: ApiListParams,
   filters: ApiTimeEntryFilters = {}
 ): Promise<ApiListResult<ApiTimeEntry>> {
-  const defaults = await getTimeTrackingDefaults()
   const result = await listTimeEntries(
     parseTimeEntryListQuery(
       toListSearchParams(params, {
@@ -185,8 +173,7 @@ export async function listApiTimeEntries(
         invoiced: filters.invoiced,
         started: filters.started
       })
-    ),
-    defaults.defaultCurrency
+    )
   )
 
   return { rows: result.rows.map(toApiTimeEntry), total: result.rowCount }

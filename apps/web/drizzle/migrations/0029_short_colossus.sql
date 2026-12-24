@@ -1,0 +1,1 @@
+ALTER TABLE "projects" ALTER COLUMN "currency" SET NOT NULL;

@@ -41,10 +41,10 @@ export type ProjectDetail = {
 
 export type ProjectFormData = ProjectFormInputValues & {
   id: string
+  currency: string
 }
 
 export type ProjectDefaults = {
-  defaultCurrency: string
   defaultLocale: string
 }
 

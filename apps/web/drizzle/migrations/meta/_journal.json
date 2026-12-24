@@ -204,6 +204,13 @@
       "when": 1798140770908,
       "tag": "0028_yellow_red_wolf",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1798144976299,
+      "tag": "0029_short_colossus",
+      "breakpoints": true
     }
   ]
 }

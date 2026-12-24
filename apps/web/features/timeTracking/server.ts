@@ -13,7 +13,6 @@ export {
 export {
   getRunningTimer,
   getTimeEntryForEdit,
-  getTimeTrackingDefaults,
   getTimeTrackingPageData,
   listTimeEntries,
   listUnbilledTimeEntries

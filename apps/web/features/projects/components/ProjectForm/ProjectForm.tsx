@@ -99,7 +99,10 @@ const ProjectForm = (props: ProjectFormProps) => {
   const layout = props.layout ?? "page"
 
   const selectedClientId = useWatch({ control: form.control, name: "clientId" })
-  const selectedCurrency = props.clients.find((client) => client.id === selectedClientId)?.currency
+  const selectedCurrency =
+    props.project?.clientId === selectedClientId
+      ? props.project?.currency
+      : props.clients.find((client) => client.id === selectedClientId)?.currency
 
   const submitDisabled = isSaving || !isValid || (isEdit && !isDirty)
 

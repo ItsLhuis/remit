@@ -214,12 +214,14 @@ about that row. Converting a lead creates its client through the client's own ac
 and the MCP server write no currency.
 
 `CurrencySelect` offers `listSelectableCurrencies`, with the withdrawn code the edited record holds.
-When the instance's default currency is a withdrawn one, the form of a new record shows no currency
-as chosen, and saving is refused until the user picks one.
+When the instance's default currency is a withdrawn one, the form of a new record, or of a client
+that has no currency of its own, shows no currency as chosen, and saving is refused until the user
+picks one.
 
-A project copies the currency of its client. An invoice copies that of the proposal, the unbilled
-work or the recurring schedule it is raised from, and a credit note and a payment that of their
-invoice. None of these writes checks whether the currency can still be chosen.
+A project copies the currency of its client when it is created or moved to that client. An invoice
+copies that of the proposal, the unbilled work or the recurring schedule it is raised from, and a
+credit note and a payment that of their invoice. None of these writes checks whether the currency
+can still be chosen.
 
 An amount is an integer. `getAmountDigits` says at which scale it is stored, and every helper that
 reads or writes a stored amount in a currency asks it; today it is two decimals in every currency.

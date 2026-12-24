@@ -113,14 +113,15 @@ export async function getProposalsPageData(input: unknown): Promise<ProposalList
 
   if (!project) return null
 
-  const defaults = await getProposalDefaults()
-  const currency = project.currency ?? defaults.defaultCurrency
-  const proposalList = await listProposalsByProject(project.id, currency)
+  const [defaults, proposalList] = await Promise.all([
+    getProposalDefaults(),
+    listProposalsByProject(project.id, project.currency)
+  ])
 
   return {
     projectId: project.id,
     projectName: project.name,
-    currency,
+    currency: project.currency,
     proposals: proposalList,
     summary: summarizeProposals(proposalList),
     defaults

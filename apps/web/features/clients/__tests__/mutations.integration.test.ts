@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, test, vi } from "vitest"
 
 import { auditLogs, clients } from "@/database/schema"
 
-import { makeClient, makeUser } from "@/tests/factories"
+import { makeClient, makeSettings, makeUser } from "@/tests/factories"
 import { database } from "@/tests/integration/database"
 
 const mocks = vi.hoisted(() => ({
@@ -268,6 +268,39 @@ describe("client mutations", () => {
 
     expect(result).toEqual({ error: message })
     expect(clientRow).toMatchObject({ currency: held, name: existingClient.name })
+  })
+
+  test("stores the currency the form shows for a client that followed the default", async () => {
+    const { updateClient } = await import("../mutations")
+    const { getClientForEdit } = await import("../queries")
+
+    await makeSettings({ defaultCurrency: "USD" })
+    const existingClient = await makeClient({ currency: null })
+    const form = await getClientForEdit({ id: existingClient.id })
+
+    const result = await updateClient({ ...form, phone: "+15550199" })
+    const [clientRow] = await database.select().from(clients)
+
+    expect("data" in result).toBe(true)
+    expect(clientRow).toMatchObject({ currency: "USD", phone: "+15550199" })
+  })
+
+  test("asks a client that followed a withdrawn default for another currency", async () => {
+    const { updateClient } = await import("../mutations")
+
+    await makeSettings({ defaultCurrency: "BGN" })
+    const existingClient = await makeClient({ currency: null, phone: "+359888100100" })
+    const input = { ...validClient, id: existingClient.id, phone: "+359888200200" }
+
+    const refused = await updateClient({ ...input, currency: "BGN" })
+    const [afterRefusal] = await database.select().from(clients)
+    const saved = await updateClient({ ...input, currency: "EUR" })
+    const [afterSave] = await database.select().from(clients)
+
+    expect(refused).toEqual({ error: "BGN is not available, select another currency" })
+    expect(afterRefusal).toMatchObject({ currency: null, phone: "+359888100100" })
+    expect("data" in saved).toBe(true)
+    expect(afterSave).toMatchObject({ currency: "EUR", phone: "+359888200200" })
   })
 
   test("names the operation that failed when a create or a delete breaks", async () => {

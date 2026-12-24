@@ -222,7 +222,7 @@ step or an upgrade note (`AGENTS.md`, owner decision 2).
   - Verify: `pnpm exec vitest run apps/web/features/recurringInvoices apps/web/scripts` and
     `IT features/recurringInvoices scripts/core/seedDemo`
 
-- [ ] 13. Store a currency on every project
+- [x] 13. Store a currency on every project
   - Do:
     - `projects.currency` becomes NOT NULL, with `pnpm database:generate`.
     - Billing, tasks, time tracking, projects, the dashboard and reports read `projects.currency`

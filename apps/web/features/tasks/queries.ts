@@ -35,29 +35,20 @@ type TaskRow = {
   completedAt: Date | null
   position: number
   hourlyRateCents: number | null
-  currency: string | null
+  currency: string
   createdAt: Date
   updatedAt: Date
 }
 
 export async function getTaskDefaults(): Promise<TaskDefaults> {
   const row = await database.query.settings.findFirst({
-    columns: {
-      defaultCurrency: true,
-      defaultLocale: true
-    }
+    columns: { defaultLocale: true }
   })
 
-  return {
-    defaultCurrency: row?.defaultCurrency ?? "EUR",
-    defaultLocale: row?.defaultLocale ?? "en"
-  }
+  return { defaultLocale: row?.defaultLocale ?? "en" }
 }
 
-export async function listTasksByProject(
-  projectId: string,
-  defaultCurrency = "EUR"
-): Promise<TaskItem[]> {
+export async function listTasksByProject(projectId: string): Promise<TaskItem[]> {
   const rows = await database
     .select(taskColumns)
     .from(tasks)
@@ -65,7 +56,7 @@ export async function listTasksByProject(
     .where(and(eq(tasks.projectId, projectId), isNull(tasks.deletedAt)))
     .orderBy(asc(tasks.status), asc(tasks.position), asc(tasks.createdAt))
 
-  return rows.map((row) => toTaskItem(row, defaultCurrency))
+  return rows.map(toTaskItem)
 }
 
 export async function getTaskBoardData(input: unknown): Promise<TaskBoardData | null> {
@@ -80,14 +71,15 @@ export async function getTaskBoardData(input: unknown): Promise<TaskBoardData | 
 
   if (!project) return null
 
-  const defaults = await getTaskDefaults()
-  const currency = project.currency ?? defaults.defaultCurrency
-  const taskList = await listTasksByProject(project.id, currency)
+  const [defaults, taskList] = await Promise.all([
+    getTaskDefaults(),
+    listTasksByProject(project.id)
+  ])
 
   return {
     projectId: project.id,
     projectName: project.name,
-    currency,
+    currency: project.currency,
     tasks: taskList,
     defaults
   }
@@ -115,7 +107,7 @@ export async function getTaskForEdit(input: unknown): Promise<TaskFormData | nul
   }
 }
 
-function toTaskItem(row: TaskRow, defaultCurrency: string): TaskItem {
+function toTaskItem(row: TaskRow): TaskItem {
   return {
     id: row.id,
     projectId: row.projectId,
@@ -127,7 +119,7 @@ function toTaskItem(row: TaskRow, defaultCurrency: string): TaskItem {
     completedAt: row.completedAt,
     position: row.position,
     hourlyRateCents: row.hourlyRateCents ?? null,
-    currency: row.currency ?? defaultCurrency,
+    currency: row.currency,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt
   }

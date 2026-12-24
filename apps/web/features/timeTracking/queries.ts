@@ -49,7 +49,7 @@ type TimeEntryRow = {
   clientId: string
   projectId: string
   projectName: string
-  projectCurrency: string | null
+  projectCurrency: string
   clientName: string
   taskId: string | null
   taskTitle: string | null
@@ -93,10 +93,10 @@ export async function getTimeTrackingPageData(input: unknown): Promise<TimeTrack
 
   const [list, runningTimer, summary, projectOptions, taskOptions, billableTargets] =
     await Promise.all([
-      listTimeEntries(query, defaults.defaultCurrency),
-      getRunningTimer(session?.user.id ?? null, defaults.defaultCurrency),
+      listTimeEntries(query),
+      getRunningTimer(session?.user.id ?? null),
       getTimeTrackingSummary(defaults.defaultCurrency),
-      listTimeTrackingProjectOptions(defaults.defaultCurrency),
+      listTimeTrackingProjectOptions(),
       listTimeTrackingTaskOptions(),
       listBillableTargetInvoices()
     ])
@@ -115,8 +115,7 @@ export async function getTimeTrackingPageData(input: unknown): Promise<TimeTrack
 }
 
 export async function listTimeEntries(
-  query: TimeEntryListQuery,
-  defaultCurrency = "EUR"
+  query: TimeEntryListQuery
 ): Promise<{ rows: TimeEntryListItem[]; rowCount: number }> {
   const whereClause = getTimeEntryWhereClause(query)
 
@@ -154,17 +153,14 @@ export async function listTimeEntries(
   ])
 
   return {
-    rows: rows.map((row) => toTimeEntryListItem(row, defaultCurrency)),
+    rows: rows.map(toTimeEntryListItem),
     rowCount: totalRows[0]?.value ?? 0
   }
 }
 
 // Scoped to one user because the running timer is that user's, not the instance's: the single-timer
 // rule in `mutations.ts` is per user, and the widget must not offer to stop somebody else's clock.
-export async function getRunningTimer(
-  userId: string | null,
-  defaultCurrency = "EUR"
-): Promise<RunningTimer | null> {
+export async function getRunningTimer(userId: string | null): Promise<RunningTimer | null> {
   if (!userId) return null
 
   const [row] = await database
@@ -204,7 +200,7 @@ export async function getRunningTimer(
     startedAt: row.startedAt,
     billable: row.billable,
     hourlyRateSnapshotCents: Number(row.hourlyRateSnapshotCents),
-    currency: row.projectCurrency ?? defaultCurrency
+    currency: row.projectCurrency
   }
 }
 
@@ -240,35 +236,32 @@ export async function listUnbilledTimeEntries(input: unknown): Promise<UnbilledT
 
   if (!parsed.success || parsed.data.ids.length === 0) return []
 
-  const [rows, defaults] = await Promise.all([
-    database
-      .select({
-        id: timeEntries.id,
-        clientId: projects.clientId,
-        projectId: timeEntries.projectId,
-        projectName: projects.name,
-        taskId: timeEntries.taskId,
-        taskTitle: tasks.title,
-        description: timeEntries.description,
-        durationSeconds: timeEntries.durationSeconds,
-        hourlyRateSnapshotCents: timeEntries.hourlyRateSnapshotCents,
-        currency: projects.currency
-      })
-      .from(timeEntries)
-      .innerJoin(projects, eq(projects.id, timeEntries.projectId))
-      .leftJoin(tasks, eq(tasks.id, timeEntries.taskId))
-      .where(
-        and(
-          inArray(timeEntries.id, parsed.data.ids),
-          eq(timeEntries.billable, true),
-          isNull(timeEntries.invoicedInId),
-          isNotNull(timeEntries.endedAt),
-          isNull(timeEntries.deletedAt),
-          isNull(projects.deletedAt)
-        )
-      ),
-    getTimeTrackingDefaults()
-  ])
+  const rows = await database
+    .select({
+      id: timeEntries.id,
+      clientId: projects.clientId,
+      projectId: timeEntries.projectId,
+      projectName: projects.name,
+      taskId: timeEntries.taskId,
+      taskTitle: tasks.title,
+      description: timeEntries.description,
+      durationSeconds: timeEntries.durationSeconds,
+      hourlyRateSnapshotCents: timeEntries.hourlyRateSnapshotCents,
+      currency: projects.currency
+    })
+    .from(timeEntries)
+    .innerJoin(projects, eq(projects.id, timeEntries.projectId))
+    .leftJoin(tasks, eq(tasks.id, timeEntries.taskId))
+    .where(
+      and(
+        inArray(timeEntries.id, parsed.data.ids),
+        eq(timeEntries.billable, true),
+        isNull(timeEntries.invoicedInId),
+        isNotNull(timeEntries.endedAt),
+        isNull(timeEntries.deletedAt),
+        isNull(projects.deletedAt)
+      )
+    )
 
   return rows.map((row) => ({
     id: row.id,
@@ -280,11 +273,11 @@ export async function listUnbilledTimeEntries(input: unknown): Promise<UnbilledT
     description: row.description ?? "",
     durationSeconds: row.durationSeconds ?? 0,
     hourlyRateSnapshotCents: Number(row.hourlyRateSnapshotCents),
-    currency: row.currency ?? defaults.defaultCurrency
+    currency: row.currency
   }))
 }
 
-export async function getTimeTrackingDefaults(): Promise<TimeTrackingDefaults> {
+async function getTimeTrackingDefaults(): Promise<TimeTrackingDefaults> {
   const row = await database.query.settings.findFirst({
     columns: {
       defaultCurrency: true,
@@ -319,7 +312,7 @@ async function getTimeTrackingSummary(defaultCurrency: string): Promise<TimeTrac
       billable: row.billable,
       invoicedInId: row.invoicedInId,
       hourlyRateSnapshotCents: Number(row.hourlyRateSnapshotCents),
-      currency: row.currency ?? defaultCurrency
+      currency: row.currency
     }))
   )
 
@@ -332,10 +325,8 @@ async function getTimeTrackingSummary(defaultCurrency: string): Promise<TimeTrac
   }
 }
 
-async function listTimeTrackingProjectOptions(
-  defaultCurrency: string
-): Promise<TimeTrackingProjectOption[]> {
-  const rows = await database
+async function listTimeTrackingProjectOptions(): Promise<TimeTrackingProjectOption[]> {
+  return database
     .select({
       id: projects.id,
       name: projects.name,
@@ -346,13 +337,6 @@ async function listTimeTrackingProjectOptions(
     .innerJoin(clients, eq(clients.id, projects.clientId))
     .where(and(isNull(projects.deletedAt), isNull(clients.deletedAt)))
     .orderBy(asc(clients.name), asc(projects.name))
-
-  return rows.map((row) => ({
-    id: row.id,
-    name: row.name,
-    clientName: row.clientName,
-    currency: row.currency ?? defaultCurrency
-  }))
 }
 
 async function listTimeTrackingTaskOptions(): Promise<TimeTrackingTaskOption[]> {
@@ -418,7 +402,7 @@ function getInvoicedCondition(values: TimeEntryListQuery["invoiced"]): SQL | und
     : isNotNull(timeEntries.invoicedInId)
 }
 
-function toTimeEntryListItem(row: TimeEntryRow, defaultCurrency: string): TimeEntryListItem {
+function toTimeEntryListItem(row: TimeEntryRow): TimeEntryListItem {
   const hourlyRateSnapshotCents = Number(row.hourlyRateSnapshotCents)
 
   return {
@@ -438,7 +422,7 @@ function toTimeEntryListItem(row: TimeEntryRow, defaultCurrency: string): TimeEn
       row.hourlyRateOverrideCents === null ? null : Number(row.hourlyRateOverrideCents),
     hourlyRateSnapshotCents,
     amountCents: calculateEntryAmountCents(row.durationSeconds, hourlyRateSnapshotCents),
-    currency: row.projectCurrency ?? defaultCurrency,
+    currency: row.projectCurrency,
     source: row.source,
     invoicedInId: row.invoicedInId,
     deletedAt: row.deletedAt

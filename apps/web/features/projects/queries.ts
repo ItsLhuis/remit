@@ -58,7 +58,7 @@ type ProjectListRow = {
   clientId: string
   clientName: string
   status: ProjectListItem["status"]
-  currency: string | null
+  currency: string
   budgetCents: number | null
   hourlyRateCents: number | null
   startDate: Date | null
@@ -75,10 +75,7 @@ type ProjectDetailRow = ProjectListRow & {
 export async function getProjectsPageData(input: unknown): Promise<ProjectListPageData> {
   const query = parseProjectListQuery(input)
   const defaults = await getProjectDefaults()
-  const [list, summary] = await Promise.all([
-    listProjects(query, defaults.defaultCurrency),
-    getProjectsSummary()
-  ])
+  const [list, summary] = await Promise.all([listProjects(query), getProjectsSummary()])
 
   return {
     projects: list.rows,
@@ -90,8 +87,7 @@ export async function getProjectsPageData(input: unknown): Promise<ProjectListPa
 }
 
 export async function listProjects(
-  query: ProjectListQuery,
-  defaultCurrency = "EUR"
+  query: ProjectListQuery
 ): Promise<{ rows: ProjectListItem[]; rowCount: number }> {
   const whereClause = getProjectListWhereClause(query)
 
@@ -126,15 +122,12 @@ export async function listProjects(
   ])
 
   return {
-    rows: rows.map((row) => toProjectListItem(row, defaultCurrency)),
+    rows: rows.map(toProjectListItem),
     rowCount: totalRows[0]?.value ?? 0
   }
 }
 
-export async function listProjectsByClient(
-  clientId: string,
-  defaultCurrency = "EUR"
-): Promise<ProjectListItem[]> {
+export async function listProjectsByClient(clientId: string): Promise<ProjectListItem[]> {
   const rows = await database
     .select(projectListColumns)
     .from(projects)
@@ -142,7 +135,7 @@ export async function listProjectsByClient(
     .where(and(eq(projects.clientId, clientId), isNull(projects.deletedAt)))
     .orderBy(desc(projects.createdAt))
 
-  return rows.map((row) => toProjectListItem(row, defaultCurrency))
+  return rows.map(toProjectListItem)
 }
 
 export async function getProjectsSummary(): Promise<ProjectsSummary> {
@@ -159,16 +152,10 @@ export async function getProjectsSummary(): Promise<ProjectsSummary> {
 
 export async function getProjectDefaults(): Promise<ProjectDefaults> {
   const row = await database.query.settings.findFirst({
-    columns: {
-      defaultCurrency: true,
-      defaultLocale: true
-    }
+    columns: { defaultLocale: true }
   })
 
-  return {
-    defaultCurrency: row?.defaultCurrency ?? "EUR",
-    defaultLocale: row?.defaultLocale ?? "en"
-  }
+  return { defaultLocale: row?.defaultLocale ?? "en" }
 }
 
 export async function getProjectDetail(input: unknown): Promise<ProjectDetail | null> {
@@ -176,19 +163,14 @@ export async function getProjectDetail(input: unknown): Promise<ProjectDetail | 
 
   if (!parsed.success) return null
 
-  const [row, defaults] = await Promise.all([
-    database
-      .select(projectDetailColumns)
-      .from(projects)
-      .innerJoin(clients, eq(clients.id, projects.clientId))
-      .where(and(eq(projects.id, parsed.data.id), isNull(projects.deletedAt)))
-      .limit(1),
-    getProjectDefaults()
-  ])
+  const [row] = await database
+    .select(projectDetailColumns)
+    .from(projects)
+    .innerJoin(clients, eq(clients.id, projects.clientId))
+    .where(and(eq(projects.id, parsed.data.id), isNull(projects.deletedAt)))
+    .limit(1)
 
-  const detailRow = row[0]
-
-  return detailRow ? toProjectDetail(detailRow, defaults.defaultCurrency) : null
+  return row ? toProjectDetail(row) : null
 }
 
 export async function getProjectForEdit(input: unknown): Promise<ProjectFormData | null> {
@@ -223,14 +205,14 @@ function getProjectListWhereClause(query: ProjectListQuery): SQL | undefined {
   return and(...conditions)
 }
 
-function toProjectListItem(row: ProjectListRow, defaultCurrency: string): ProjectListItem {
+function toProjectListItem(row: ProjectListRow): ProjectListItem {
   return {
     id: row.id,
     name: row.name,
     clientId: row.clientId,
     clientName: row.clientName,
     status: row.status,
-    currency: row.currency ?? defaultCurrency,
+    currency: row.currency,
     budgetCents: row.budgetCents ?? null,
     hourlyRateCents: row.hourlyRateCents ?? null,
     startDate: row.startDate,
@@ -240,14 +222,14 @@ function toProjectListItem(row: ProjectListRow, defaultCurrency: string): Projec
   }
 }
 
-function toProjectDetail(row: ProjectDetailRow, defaultCurrency: string): ProjectDetail {
+function toProjectDetail(row: ProjectDetailRow): ProjectDetail {
   return {
     id: row.id,
     name: row.name,
     clientId: row.clientId,
     clientName: row.clientName,
     status: row.status,
-    currency: row.currency ?? defaultCurrency,
+    currency: row.currency,
     budgetCents: row.budgetCents ?? null,
     hourlyRateCents: row.hourlyRateCents ?? null,
     startDate: row.startDate,

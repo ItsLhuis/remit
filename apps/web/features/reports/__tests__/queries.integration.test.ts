@@ -15,8 +15,6 @@ import {
 import { getReportsPageData } from "../queries"
 import { getCellValue, type ReportCurrencyGroup } from "../services"
 
-const DEFAULTS = { defaultCurrency: "EUR", defaultLocale: "en", defaultTimezone: "UTC" }
-
 function getTotal(group: ReportCurrencyGroup | undefined, index: number): number {
   const cell = group?.totals[index]
 
@@ -317,9 +315,9 @@ describe("getReportsPageData: time and expenses", () => {
     expect(getTotal(findGroup(spending.result.groups, "EUR"), 2)).toBe(18_014_398_509_481_982)
   })
 
-  test("prices a project with no currency of its own in the instance default", async () => {
-    const client = await makeClient({ currency: null })
-    const project = await makeProject({ clientId: client.id, currency: null })
+  test("reports time in the currency of its project, not in that of its client", async () => {
+    const client = await makeClient({ currency: "USD" })
+    const project = await makeProject({ clientId: client.id, currency: "GBP" })
 
     await makeTimeEntry({
       projectId: project.id,
@@ -330,7 +328,7 @@ describe("getReportsPageData: time and expenses", () => {
 
     const data = await getReportsPageData({ report: "timeByProject" })
 
-    expect(data.result.groups[0]?.currency).toBe(DEFAULTS.defaultCurrency)
+    expect(data.result.groups.map(({ currency }) => currency)).toEqual(["GBP"])
   })
 
   test("totals expenses per category and carries the markup into the rebillable column", async () => {

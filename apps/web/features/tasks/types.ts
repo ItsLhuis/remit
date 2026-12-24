@@ -17,7 +17,6 @@ export type TaskItem = {
 }
 
 export type TaskDefaults = {
-  defaultCurrency: string
   defaultLocale: string
 }
 

@@ -17,6 +17,7 @@ export async function makeProject(overrides?: Partial<InferInsertModel<typeof pr
       clientId,
       name: faker.commerce.productName(),
       status: "active",
+      currency: "EUR",
       ...overrides
     })
     .returning()

@@ -140,7 +140,7 @@ const ClientForm = (props: ClientFormProps) => {
     <Fragment>
       <ClientProfileSection
         control={form.control}
-        storedCurrency={props.client?.currency ?? null}
+        storedCurrency={props.client?.storedCurrency ?? null}
         disabled={isSaving}
       />
       <Separator />

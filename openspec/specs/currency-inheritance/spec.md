@@ -1,13 +1,77 @@
 # Currency inheritance
 
 What Remit does with an amount that has no currency of its own but takes the one of another record,
-when it meets a record in a different currency. It covers the amounts of the late-fee settings.
+when it meets a record in a different currency. It covers the amounts of a project and the work on
+it, clients that have no currency, and the amounts of the late-fee settings.
 
 ## Status
 
 draft
 
 ## Requirements
+
+### Requirement: A project keeps its own currency
+
+A project SHALL store a currency of its own. Its budget, its hourly rate, the rates of its tasks and
+the value of the time logged on it SHALL be shown, totalled and reported in that currency, whatever
+the currency of its client.
+
+- A new project SHALL take the currency of its client, never one named in the request.
+- An edit SHALL leave the currency of a project as it is, unless it moves the project to another
+  client. The project then takes the currency of that client.
+
+#### Scenario: A new project
+
+- WHEN a project with a budget of 1,500.00 is created for a client in USD
+- THEN the project and its budget are in USD
+
+#### Scenario: A new project of a client with no currency
+
+- WHEN the default currency is USD, a project is created for a client with no currency of its own,
+  and the default currency then becomes GBP
+- THEN the project is in USD
+
+#### Scenario: A client that changes currency
+
+- WHEN a project is in EUR, its client is changed from EUR to USD, and the project is saved again
+- THEN the project stays in EUR, and its form names EUR beside the budget and the rate
+
+#### Scenario: A project that moves to another client
+
+- WHEN a project in EUR is moved to a client in USD and saved with a budget of 750.00
+- THEN the project is in USD and its budget is 750.00
+
+#### Scenario: Work on a project whose client is in another currency
+
+- WHEN time is logged on a project in GBP whose client is in USD
+- THEN the time list, the dashboard and the time report value it in GBP
+
+<!-- prettier-ignore -->
+Enforced by: `apps/web/features/projects/__tests__/mutations.integration.test.ts` `apps/web/features/projects/components/ProjectForm/__tests__/ProjectForm.test.tsx` `apps/web/features/tasks/__tests__/queries.integration.test.ts` `apps/web/features/timeTracking/__tests__/queries.integration.test.ts` `apps/web/features/dashboard/__tests__/queries.integration.test.ts` `apps/web/features/reports/__tests__/queries.integration.test.ts`
+
+### Requirement: A client with no currency is in the default currency
+
+A client that has no currency of its own SHALL be in the default currency of the instance in the
+client list, on its page, in its form and for a new project.
+
+- Saving its form SHALL store the currency the form shows, and the client then keeps that one.
+- When the default currency is a withdrawn one, the form SHALL show no currency as chosen, and
+  saving SHALL be refused with a message until the user picks one.
+
+#### Scenario: Saving a client that follows the default currency
+
+- WHEN the default currency is USD and the phone number of a client with no currency is changed
+- THEN the number is saved and the client is in USD
+
+#### Scenario: A default currency that was withdrawn
+
+- WHEN the default currency is BGN and the phone number of a client with no currency is changed
+- THEN the form shows no currency, saving is refused with a message that BGN is not available, and
+  the client is unchanged
+- AND once EUR is picked, the number is saved and the client is in EUR
+
+<!-- prettier-ignore -->
+Enforced by: `apps/web/features/clients/__tests__/queries.integration.test.ts` `apps/web/features/clients/__tests__/mutations.integration.test.ts` `apps/web/features/clients/components/__tests__/ClientForm.currency.test.tsx`
 
 ### Requirement: A late fee is never charged from an amount in another currency
 
@@ -50,6 +114,18 @@ Enforced by: `apps/web/features/invoices/services/__tests__/lateFee.test.ts` `ap
 
 ## How it works
 
+`createProject` (`apps/web/features/projects/mutations.ts`) copies the currency that `getClient`
+gives, which is the default currency for a client that has none. `projects.currency` is required and
+has no default, so nothing that reads it falls back to the client or to the settings. An expense has
+its own currency, with or without a project.
+
+`updateProject` writes the currency only when the client changes, and converts nothing: the budget
+and the rate are those of the form, and the rates of the tasks and of the time already logged keep
+their numbers.
+
+The form of a client gets two currencies (`ClientFormData`): the one it shows, and the one the row
+holds, which is null for a client that follows the default.
+
 `apps/web/features/invoices/lateFees.ts` charges late fees as part of the nightly
 `invoice.overdue.sweep` job. Each run reads the policy and the default currency from the settings,
 and `assessLateFee` (`services/lateFee.ts`) decides on each invoice. It checks the currency last, so
@@ -71,6 +147,18 @@ A fee that would make the total of its invoice too large to hold is refused by t
 Remit has no exchange rates, and a late fee is money asked of a client, so no fee is better than a
 wrong one. Rejected: charging the same number in the currency of the invoice, which turns 40.00 EUR
 into 40 JPY; charging a percentage without its cap, which can ask for more than the owner allows.
+
+### D2: A project does not follow its client
+
+Its budget, its rates and the time logged on it are numbers agreed in one currency. Rejected: taking
+the client's currency on every save, which turns 50.00 EUR an hour into 50.00 USD when somebody
+corrects the name of the project.
+
+### D3: Ask for a currency when the default is withdrawn
+
+A withdrawn code stays on the records that hold it, and a client that follows the default holds
+none. Rejected: accepting the withdrawn default, which puts it on one more record; saving the rest
+and leaving the client with no currency, when saving the form stores what it shows.
 
 ## Known limits
 

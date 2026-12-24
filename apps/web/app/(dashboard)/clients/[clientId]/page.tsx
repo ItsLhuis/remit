@@ -45,7 +45,7 @@ const ClientDetailRoute = async ({ params }: ClientDetailRouteProps) => {
   if (!client || !formData) notFound()
 
   const [projects, invoices] = await Promise.all([
-    listProjectsByClient(clientId, client.currency),
+    listProjectsByClient(clientId),
     listInvoicesByClient(clientId, client.currency)
   ])
 

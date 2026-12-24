@@ -1,6 +1,13 @@
 import { beforeEach, describe, expect, test, vi } from "vitest"
 
-import { makeClient, makeInvoice, makeProject, makeTask, makeTimeEntry } from "@/tests/factories"
+import {
+  makeClient,
+  makeInvoice,
+  makeProject,
+  makeSettings,
+  makeTask,
+  makeTimeEntry
+} from "@/tests/factories"
 
 import { parseTimeEntryListQuery } from "../schemas"
 
@@ -177,6 +184,21 @@ describe("time entry filters", () => {
       9_007_199_254_740_991, 9_007_199_254_740_991
     ])
     expect(data.summary.unbilledAmountCents).toBe(18_014_398_509_481_982)
+  })
+
+  test("shows an entry in the currency of its project, not in that of its client", async () => {
+    const { getTimeTrackingPageData } = await import("../queries")
+
+    await makeSettings({ defaultCurrency: "EUR" })
+    const client = await makeClient({ currency: "USD" })
+    const project = await makeProject({ clientId: client.id, currency: "GBP" })
+
+    await makeTimeEntry({ projectId: project.id })
+
+    const data = await getTimeTrackingPageData({})
+
+    expect(data.entries.map(({ currency }) => currency)).toEqual(["GBP"])
+    expect(data.projectOptions.map(({ currency }) => currency)).toEqual(["GBP"])
   })
 
   test("combines filters rather than widening the result set", async () => {
