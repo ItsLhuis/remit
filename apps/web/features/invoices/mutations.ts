@@ -18,7 +18,11 @@ import { evaluateInvoiceSettlement } from "@/features/payments"
 import { recordInvoiceSettlement } from "@/features/payments/server"
 
 import { emitInvoiceCreated, emitInvoicePaid, emitInvoiceSent, emitInvoiceUpdated } from "./events"
-import { writeInvoiceLineItems, type InvoiceLineItemRow } from "./invoiceWrites"
+import {
+  toInvoiceLineItemInputs,
+  writeInvoiceLineItems,
+  type InvoiceLineItemRow
+} from "./invoiceWrites"
 import {
   claimInvoiceNumber,
   emptyToNull,
@@ -48,8 +52,7 @@ import {
   isInvoiceEditable,
   resolveInvoiceIssueDates,
   toInvoiceDiscount,
-  toInvoiceDiscountColumns,
-  type InvoiceLineItemInput
+  toInvoiceDiscountColumns
 } from "./services"
 import {
   type AdjustInvoiceLateFeeResult,
@@ -92,10 +95,14 @@ export async function createInvoice(input: unknown): Promise<InvoiceMutationResu
 
     if (!project) throw new ExpectedInvoiceError(t("invoices.errors.projectNotFound"))
 
+    const { currency } = parsed.data
     const taxPercentages = await getTaxPercentages(parsed.data)
+    const rows = toInvoiceLineItemRows(parsed.data, taxPercentages)
+    const discount = toInvoiceDiscount(parsed.data)
     const totals = calculateInvoiceTotal(
-      toLineItemInputs(parsed.data, taxPercentages),
-      toInvoiceDiscount(parsed.data)
+      toInvoiceLineItemInputs(rows, currency),
+      currency,
+      discount
     )
 
     const invoiceId = await database.transaction(async (transaction) => {
@@ -130,12 +137,7 @@ export async function createInvoice(input: unknown): Promise<InvoiceMutationResu
 
       if (!created) throw new Error("Invoice insert returned no row")
 
-      await writeInvoiceLineItems(
-        transaction,
-        created.id,
-        toInvoiceLineItemRows(parsed.data, taxPercentages),
-        toInvoiceDiscount(parsed.data)
-      )
+      await writeInvoiceLineItems(transaction, { id: created.id, currency }, rows, discount)
 
       await writeAuditEntry(transaction, "invoice.created", {
         ...toInvoiceAuditEntry(context, created.id),
@@ -197,10 +199,14 @@ export async function updateInvoice(input: unknown): Promise<InvoiceMutationResu
       )
     }
 
+    const { currency } = parsed.data
     const taxPercentages = await getTaxPercentages(parsed.data)
+    const rows = toInvoiceLineItemRows(parsed.data, taxPercentages)
+    const discount = toInvoiceDiscount(parsed.data)
     const totals = calculateInvoiceTotal(
-      toLineItemInputs(parsed.data, taxPercentages),
-      toInvoiceDiscount(parsed.data)
+      toInvoiceLineItemInputs(rows, currency),
+      currency,
+      discount
     )
     const changedFields = getChangedInvoiceFields(existing, parsed.data)
 
@@ -237,12 +243,7 @@ export async function updateInvoice(input: unknown): Promise<InvoiceMutationResu
       // never been shown to a client, so there is no history to preserve.
       await transaction.delete(lineItems).where(eq(lineItems.invoiceId, parsed.data.id))
 
-      await writeInvoiceLineItems(
-        transaction,
-        parsed.data.id,
-        toInvoiceLineItemRows(parsed.data, taxPercentages),
-        toInvoiceDiscount(parsed.data)
-      )
+      await writeInvoiceLineItems(transaction, { id: parsed.data.id, currency }, rows, discount)
 
       await writeAuditEntry(transaction, "invoice.updated", {
         ...toInvoiceAuditEntry(context, existing.id),
@@ -521,7 +522,7 @@ export async function adjustInvoiceLateFee(input: unknown): Promise<AdjustInvoic
 
 function toInvoiceLineItemRows(
   values: InvoiceWriteValues,
-  taxPercentages: Map<string, number>
+  taxPercentages: Map<string, string>
 ): InvoiceLineItemRow[] {
   return values.lineItems.map((item) => ({
     taxRateId: item.taxRateId,
@@ -534,7 +535,7 @@ function toInvoiceLineItemRows(
   }))
 }
 
-async function getTaxPercentages(values: InvoiceWriteValues): Promise<Map<string, number>> {
+async function getTaxPercentages(values: InvoiceWriteValues): Promise<Map<string, string>> {
   const ids = [
     ...new Set(
       values.lineItems
@@ -554,7 +555,7 @@ async function getTaxPercentages(values: InvoiceWriteValues): Promise<Map<string
     throw new ExpectedInvoiceError(t("invoices.validation.taxRateInvalid"))
   }
 
-  return new Map(rows.map((row) => [row.id, Number(row.percentage)]))
+  return new Map(rows.map((row) => [row.id, row.percentage]))
 }
 
 async function getPaymentTermsDays(): Promise<number | null> {
@@ -574,20 +575,8 @@ async function countInvoiceLineItems(invoiceId: string): Promise<number> {
   return rows.length
 }
 
-function toLineItemInputs(
-  values: InvoiceWriteValues,
-  taxPercentages: Map<string, number>
-): InvoiceLineItemInput[] {
-  return values.lineItems.map((item) => ({
-    quantity: item.quantity,
-    unitPriceCents: item.unitPrice,
-    discount: toInvoiceDiscount(item),
-    taxPercentage: getTaxPercentage(item.taxRateId, taxPercentages)
-  }))
-}
-
-function getTaxPercentage(taxRateId: string | null, taxPercentages: Map<string, number>): number {
-  return taxRateId === null ? 0 : (taxPercentages.get(taxRateId) ?? 0)
+function getTaxPercentage(taxRateId: string | null, taxPercentages: Map<string, string>): string {
+  return taxRateId === null ? "0" : (taxPercentages.get(taxRateId) ?? "0")
 }
 
 function getChangedInvoiceFields(

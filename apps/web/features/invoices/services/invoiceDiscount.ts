@@ -20,7 +20,7 @@ export type InvoiceDiscountColumns = {
 
 export type InvoiceDiscountValues = {
   discountKind: InvoiceDiscountKind
-  discountPercentage: number | null
+  discountPercentage: string | null
   discountAmount: number | null
 }
 
@@ -38,7 +38,7 @@ export function toInvoiceDiscount(values: InvoiceDiscountValues): InvoiceDiscoun
 
 export function toInvoiceColumnDiscount(columns: InvoiceDiscountColumns): InvoiceDiscount | null {
   if (columns.discountType === "percentage" && columns.discountPercentage !== null) {
-    return { type: "percentage", percentage: Number(columns.discountPercentage) }
+    return { type: "percentage", percentage: columns.discountPercentage }
   }
 
   if (columns.discountType === "fixed" && columns.discountAmountCents !== null) {
@@ -56,7 +56,7 @@ export function toInvoiceDiscountColumns(values: InvoiceDiscountValues): Invoice
   if (discount.type === "percentage") {
     return {
       discountType: "percentage",
-      discountPercentage: String(discount.percentage),
+      discountPercentage: discount.percentage,
       discountAmountCents: null
     }
   }

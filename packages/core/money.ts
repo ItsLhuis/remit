@@ -102,6 +102,10 @@ export function compareAmounts(left: CurrencyAmount, right: CurrencyAmount): num
   return Number(leftUnits - rightUnits)
 }
 
+// A class of its own because a user can type an amount too large to hold, so a caller has to tell it
+// from a fault in the code.
+export class UnsafeAmountError extends Error {}
+
 // Throws rather than returning the nearest number: past 2^53 a `number` skips integers, so the
 // amount would change without a trace. It takes text because that is how the driver returns a
 // `bigint` column and an SQL sum.
@@ -111,7 +115,7 @@ export function toSafeAmount(value: bigint | number | string): number {
   )
 
   if (!Number.isSafeInteger(amount)) {
-    throw new Error(`Amount is not a safe integer: "${value}"`)
+    throw new UnsafeAmountError(`Amount is not a safe integer: "${value}"`)
   }
 
   return amount

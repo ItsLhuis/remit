@@ -12,7 +12,7 @@ export type InvoiceDefaults = {
 export type InvoiceTaxRateOption = {
   id: string
   name: string
-  percentage: number
+  percentage: string
   isDefault: boolean
 }
 
@@ -96,11 +96,11 @@ export type InvoiceDetailLineItem = {
   position: number
   description: string
   unit: string
-  quantity: number
+  quantity: string
   unitPriceCents: number
-  discountPercentage: number | null
+  discountPercentage: string | null
   discountAmountCents: number | null
-  taxPercentage: number
+  taxPercentage: string
   subtotalCents: number
   taxAmountCents: number
   totalCents: number
@@ -147,7 +147,7 @@ export type InvoiceDetail = {
   totalCents: number
   amountPaidCents: number
   creditedCents: number
-  discountPercentage: number | null
+  discountPercentage: string | null
   discountAmountCents: number | null
   issueDate: Date | null
   dueDate: Date | null
@@ -265,7 +265,7 @@ export type ProposalInvoiceSnapshotLine = {
   discountPercentage: string | null
   discountAmountCents: number | null
   taxRateId: string | null
-  taxPercentage: number
+  taxPercentage: string
 }
 
 export type ProposalInvoiceSnapshot = {

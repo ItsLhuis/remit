@@ -1,6 +1,13 @@
 import { z } from "zod"
 
-import { hasCurrencyDigits, isValidAmount, parseAmountToCents } from "@remit/core"
+import {
+  hasCurrencyDigits,
+  isValidAmount,
+  normalizeDecimal,
+  parseAmountToCents,
+  parseDecimal,
+  powerOfTen
+} from "@remit/core"
 
 import i18n from "@/lib/i18n/i18n"
 
@@ -19,7 +26,10 @@ const INVOICE_DESCRIPTION_MAX_LENGTH = 500
 const INVOICE_UNIT_MAX_LENGTH = 50
 const INVOICE_NOTES_MAX_LENGTH = 5000
 const INVOICE_TOKEN_MAX_LENGTH = 128
-const QUANTITY_PATTERN = /^\d+(\.\d{1,2})?$/
+
+// The decimals the `numeric` columns keep.
+const QUANTITY_SCALE = 2
+const PERCENTAGE_SCALE = 2
 
 export const INVOICE_STATUS_VALUES = ["draft", "sent", "paid"] as const
 export type InvoiceStatus = (typeof INVOICE_STATUS_VALUES)[number]
@@ -60,18 +70,16 @@ const optionalAmountSchema = z
 const quantitySchema = z
   .string()
   .trim()
-  .refine((value) => QUANTITY_PATTERN.test(value) && Number(value) > 0, {
-    message: i18n.t("invoices.validation.quantityInvalid")
-  })
-  .transform((value) => Number(value))
+  .refine(isQuantity, { message: i18n.t("invoices.validation.quantityInvalid") })
+  .transform((value) => normalizeDecimal(value) ?? value)
 
 const optionalPercentageSchema = z
   .string()
   .trim()
-  .refine((value) => value === "" || (/^\d+(\.\d{1,2})?$/.test(value) && Number(value) <= 100), {
+  .refine((value) => value === "" || isPercentage(value), {
     message: i18n.t("invoices.validation.percentageInvalid")
   })
-  .transform((value) => (value === "" ? null : Number(value)))
+  .transform(normalizeDecimal)
 
 const optionalDateSchema = z
   .string()
@@ -93,13 +101,26 @@ const optionalUuidSchema = z
 
 const discountKindSchema = z.enum(INVOICE_DISCOUNT_KINDS)
 
+function isQuantity(value: string): boolean {
+  const quantity = parseDecimal(value, { scale: QUANTITY_SCALE })
+
+  return quantity !== null && quantity.units > 0n
+}
+
+function isPercentage(value: string): boolean {
+  const percentage = parseDecimal(value, { scale: PERCENTAGE_SCALE })
+  const hundred = 100n * powerOfTen(PERCENTAGE_SCALE)
+
+  return percentage !== null && percentage.units >= 0n && percentage.units <= hundred
+}
+
 // `chk_line_items_discount_shape` and `chk_invoices_discount_shape` demand that exactly the columns
 // matching the discount kind are populated. This refinement is that constraint restated at the trust
 // boundary, so an inconsistent shape is a field error rather than a database exception.
 function refineDiscountShape<
   TValues extends {
     discountKind: InvoiceDiscountKind
-    discountPercentage: number | null
+    discountPercentage: string | null
     discountAmount: number | null
   }
 >(values: TValues, context: z.RefinementCtx): void {
@@ -189,7 +210,7 @@ const invoiceFieldsShape = {
 function refineInvoiceFields<
   TValues extends {
     discountKind: InvoiceDiscountKind
-    discountPercentage: number | null
+    discountPercentage: string | null
     discountAmount: number | null
     issueDate: Date | null
     dueDate: Date | null

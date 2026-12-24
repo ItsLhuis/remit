@@ -2806,6 +2806,7 @@ export const english: Language = {
         sendFailed: "Failed to send invoice",
         markPaidFailed: "Failed to mark the invoice as paid",
         deleteFailed: "Failed to delete invoice",
+        amountTooLarge: "The amounts on this invoice are too large. Lower a quantity or a price",
         proposalNotConvertible: "Only an accepted proposal can be invoiced",
         proposalAlreadyConverted: "This proposal has already been invoiced",
         proposalHasNoLineItems: "This proposal has no line items to invoice",

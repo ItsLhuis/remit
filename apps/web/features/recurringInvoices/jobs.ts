@@ -1,5 +1,7 @@
 import { and, eq, isNull, sum } from "drizzle-orm"
 
+import { QUANTITY_DECIMALS } from "@remit/core"
+
 import { t } from "@/lib/i18n/server"
 
 import { jobAuditActor, writeAuditEntryBestEffort } from "@/lib/audit"
@@ -291,28 +293,29 @@ function toOverageLineItems(
         includedHours: retainer.includedHours
       }),
       unit: t("recurringInvoices.overage.lineUnit"),
-      quantity: retainer.overageHours,
+      // The hours are a float quotient of seconds, with more decimals than the calculator takes.
+      quantity: retainer.overageHours.toFixed(QUANTITY_DECIMALS),
       unitPriceCents: overageRateCents,
       discount: { discountType: null, discountPercentage: null, discountAmountCents: null },
-      taxPercentage: 0
+      taxPercentage: "0"
     }
   ]
 }
 
+// The blueprint is jsonb and holds its quantities and percentages as numbers; the invoice is priced
+// and stored from decimal text.
 function toInvoiceLineItemRow(line: RecurringInvoiceBlueprintLine): InvoiceLineItemRow {
   return {
     taxRateId: line.taxRateId,
     description: line.description,
     unit: line.unit,
-    quantity: line.quantity,
+    quantity: String(line.quantity),
     unitPriceCents: line.unitPriceCents,
     discount: {
       discountType: line.discountType,
-      // The blueprint stores a number because it is jsonb; the column is `numeric`, which Drizzle
-      // types as a string.
       discountPercentage: line.discountPercentage === null ? null : String(line.discountPercentage),
       discountAmountCents: line.discountAmountCents
     },
-    taxPercentage: line.taxPercentage
+    taxPercentage: String(line.taxPercentage)
   }
 }

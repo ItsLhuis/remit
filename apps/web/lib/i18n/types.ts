@@ -2700,6 +2700,7 @@ export type Translations = {
       sendFailed: string
       markPaidFailed: string
       deleteFailed: string
+      amountTooLarge: string
       proposalNotConvertible: string
       proposalAlreadyConverted: string
       proposalHasNoLineItems: string

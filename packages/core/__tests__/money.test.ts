@@ -13,7 +13,8 @@ import {
   prorateAmount,
   rescaleAmount,
   toMajorUnits,
-  toSafeAmount
+  toSafeAmount,
+  UnsafeAmountError
 } from "../money"
 
 describe("getAmountDigits", () => {
@@ -235,6 +236,14 @@ describe("toSafeAmount", () => {
     expect(() => toSafeAmount(-9007199254740992n)).toThrow("safe integer")
     expect(() => toSafeAmount("9007199254740993")).toThrow("safe integer")
     expect(() => toSafeAmount(2 ** 53)).toThrow("safe integer")
+  })
+
+  test("throws an error a caller can tell from the others", () => {
+    expect(() => toSafeAmount(2 ** 53)).toThrow(UnsafeAmountError)
+    expect(() => priceLine({ quantity: "2", unitPrice: "90071992547409.91" }, 2)).toThrow(
+      UnsafeAmountError
+    )
+    expect(() => priceLine({ quantity: "two", unitPrice: "1" }, 2)).not.toThrow(UnsafeAmountError)
   })
 
   test("throws when the value is not an integer", () => {

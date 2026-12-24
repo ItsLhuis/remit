@@ -28,6 +28,7 @@ import { listUnbilledTimeEntries } from "@/features/timeTracking/server"
 import { emitInvoiceCreated, emitInvoiceUpdated } from "./events"
 import {
   appendInvoiceLineItems,
+  toInvoiceLineItemInputs,
   writeInvoiceLineItems,
   type InvoiceLineItemRow,
   type InvoiceTransaction
@@ -144,6 +145,7 @@ type ConfirmedPlan = Extract<BillableConversionPlan, { outcome: "billable" }>
 
 type BillingTarget = {
   id: string
+  currency: string
   projectId: string | null
   clientId: string | null
 }
@@ -286,7 +288,12 @@ async function resolveTarget(
     throw new ExpectedInvoiceError(t("invoices.errors.billableTargetNotEditable"))
   }
 
-  return { id: target.id, projectId: target.projectId, clientId: target.clientId }
+  return {
+    id: target.id,
+    currency: target.currency,
+    projectId: target.projectId,
+    clientId: target.clientId
+  }
 }
 
 async function createBillingInvoice(
@@ -295,7 +302,11 @@ async function createBillingInvoice(
   rows: InvoiceLineItemRow[]
 ): Promise<string> {
   const number = await claimInvoiceNumber(transaction)
-  const totals = calculateInvoiceTotal(rows.map(toLineItemInput), null)
+  const totals = calculateInvoiceTotal(
+    toInvoiceLineItemInputs(rows, plan.currency),
+    plan.currency,
+    null
+  )
 
   const [created] = await transaction
     .insert(invoices)
@@ -315,7 +326,7 @@ async function createBillingInvoice(
 
   if (!created) throw new Error("Billing invoice insert returned no row")
 
-  await writeInvoiceLineItems(transaction, created.id, rows, null)
+  await writeInvoiceLineItems(transaction, { id: created.id, currency: plan.currency }, rows, null)
 
   return created.id
 }
@@ -339,7 +350,7 @@ async function appendToBillingInvoice(
     current ?? { discountType: null, discountPercentage: null, discountAmountCents: null }
   )
 
-  const totals = await appendInvoiceLineItems(transaction, target.id, rows, discount)
+  const totals = await appendInvoiceLineItems(transaction, target, rows, discount)
 
   await transaction
     .update(invoices)
@@ -397,14 +408,19 @@ async function getDefaultCurrency(): Promise<string> {
   return row?.defaultCurrency ?? "EUR"
 }
 
-async function getDefaultTaxRate(): Promise<{ id: string; percentage: number } | null> {
+type DefaultTaxRate = {
+  id: string
+  percentage: string
+}
+
+async function getDefaultTaxRate(): Promise<DefaultTaxRate | null> {
   const [row] = await database
     .select({ id: taxRates.id, percentage: taxRates.percentage })
     .from(taxRates)
     .where(and(eq(taxRates.isDefault, true), isNull(taxRates.deletedAt)))
     .limit(1)
 
-  return row ? { id: row.id, percentage: Number(row.percentage) } : null
+  return row ?? null
 }
 
 // The instance default rate, snapshotted onto every converted line exactly as InvoiceForm.tsx
@@ -412,27 +428,18 @@ async function getDefaultTaxRate(): Promise<{ id: string; percentage: number } |
 // rather than an invented percentage, and the line stays editable until the invoice is sent.
 function toLineItemRow(
   line: BillableLineDraft,
-  defaultTaxRate: { id: string; percentage: number } | null
+  defaultTaxRate: DefaultTaxRate | null
 ): InvoiceLineItemRow {
   return {
     taxRateId: defaultTaxRate?.id ?? null,
     description: line.description,
     unit: line.unit,
-    quantity: line.quantity,
+    quantity: String(line.quantity),
     unitPriceCents: line.unitPriceCents,
     discount: { discountType: null, discountPercentage: null, discountAmountCents: null },
-    taxPercentage: defaultTaxRate?.percentage ?? 0,
+    taxPercentage: defaultTaxRate?.percentage ?? "0",
     sourceTimeEntryId: line.sourceTimeEntryId,
     sourceExpenseId: line.sourceExpenseId
-  }
-}
-
-function toLineItemInput(row: InvoiceLineItemRow) {
-  return {
-    quantity: row.quantity,
-    unitPriceCents: row.unitPriceCents,
-    discount: toInvoiceColumnDiscount(row.discount),
-    taxPercentage: row.taxPercentage
   }
 }
 

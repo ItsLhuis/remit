@@ -186,7 +186,7 @@ async function getInvoiceLineItems(invoiceId: string): Promise<InvoiceRenderLine
     description: row.description,
     unit: row.unit,
     quantity: row.quantity,
-    unitPriceCents: Number(row.unitPriceCents),
+    unitPriceCents: row.unitPriceCents,
     discountType: row.discountType,
     discountPercentage: row.discountPercentage,
     discountAmountCents: row.discountAmountCents === null ? null : Number(row.discountAmountCents),

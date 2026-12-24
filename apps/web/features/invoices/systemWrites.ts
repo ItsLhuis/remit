@@ -5,15 +5,12 @@ import { invoices } from "@/database/schema"
 
 import {
   claimInvoiceNumber,
+  toInvoiceLineItemInputs,
   writeInvoiceLineItems,
   type InvoiceLineItemRow,
   type InvoiceTransaction
 } from "./invoiceWrites"
-import {
-  calculateInvoiceTotal,
-  resolveInvoiceIssueDates,
-  toInvoiceColumnDiscount
-} from "./services"
+import { calculateInvoiceTotal, resolveInvoiceIssueDates } from "./services"
 
 // Re-exported so a job can build the lines it passes in without importing a second module from this
 // feature — `systemWrites` is the whole worker-facing door (see the boundary rule in
@@ -55,12 +52,8 @@ export type SystemInvoiceResult = {
 // about why the invoice is being raised, and a job that is mid-transaction should not be emitting.
 export async function writeSystemInvoice(input: SystemInvoiceInput): Promise<SystemInvoiceResult> {
   const totals = calculateInvoiceTotal(
-    input.lineItems.map((row) => ({
-      quantity: row.quantity,
-      unitPriceCents: row.unitPriceCents,
-      discount: toInvoiceColumnDiscount(row.discount),
-      taxPercentage: row.taxPercentage
-    })),
+    toInvoiceLineItemInputs(input.lineItems, input.currency),
+    input.currency,
     // A schedule carries no document-level discount of its own — `recurring_invoices` has no
     // discount columns. Per-line discounts still travel in the blueprint.
     null
@@ -105,7 +98,12 @@ export async function writeSystemInvoice(input: SystemInvoiceInput): Promise<Sys
 
   if (!created) throw new Error("System invoice insert returned no row")
 
-  await writeInvoiceLineItems(input.transaction, created.id, input.lineItems, null)
+  await writeInvoiceLineItems(
+    input.transaction,
+    { id: created.id, currency: input.currency },
+    input.lineItems,
+    null
+  )
 
   return { id: created.id, number, totalCents: totals.totalCents }
 }

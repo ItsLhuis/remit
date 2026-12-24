@@ -70,3 +70,48 @@ test.each(["ZZZ", "XAU", ""])("refuses the currency %j, which has no minor unit"
 test("accepts a withdrawn currency, which only the action can judge", () => {
   expect(invoiceFormSchema.safeParse({ ...formInput, currency: "BGN" }).success).toBe(true)
 })
+
+test("gives quantities and percentages back as decimal text without trailing zeros", () => {
+  const [lineItem] = formInput.lineItems
+
+  const result = invoiceFormSchema.safeParse({
+    ...formInput,
+    discountPercentage: "10.50",
+    lineItems: [
+      { ...lineItem, quantity: " 2.00 " },
+      { ...lineItem, quantity: "0.29", discountKind: "percentage", discountPercentage: "100.00" }
+    ]
+  })
+
+  expect(result.data?.discountPercentage).toBe("10.5")
+  expect(result.data?.lineItems.map(({ quantity }) => quantity)).toEqual(["2", "0.29"])
+  expect(result.data?.lineItems.map(({ discountPercentage }) => discountPercentage)).toEqual([
+    null,
+    "100"
+  ])
+})
+
+test.each(["", "0", "0.00", "-1", "1.", "1.234", "1,5", "1e3"])(
+  "refuses the quantity %j",
+  (quantity) => {
+    const result = invoiceFormSchema.safeParse({
+      ...formInput,
+      lineItems: [{ ...formInput.lineItems[0], quantity }]
+    })
+
+    expect(result.error?.issues.map(({ message }) => message)).toEqual([
+      "Quantity must be a positive number"
+    ])
+  }
+)
+
+test.each(["-5", "100.01", "7.", "9.975", "abc"])(
+  "refuses the discount percentage %j",
+  (discountPercentage) => {
+    const result = invoiceFormSchema.safeParse({ ...formInput, discountPercentage })
+
+    expect(result.error?.issues.map(({ message }) => message)).toEqual([
+      "Enter a percentage between 0 and 100"
+    ])
+  }
+)

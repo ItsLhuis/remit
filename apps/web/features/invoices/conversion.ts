@@ -14,7 +14,11 @@ import { database } from "@/database"
 import { invoices } from "@/database/schema"
 
 import { emitInvoiceCreated } from "./events"
-import { writeInvoiceLineItems, type InvoiceLineItemRow } from "./invoiceWrites"
+import {
+  toInvoiceLineItemInputs,
+  writeInvoiceLineItems,
+  type InvoiceLineItemRow
+} from "./invoiceWrites"
 import {
   claimInvoiceNumber,
   handleInvoiceActionError,
@@ -26,11 +30,7 @@ import {
 } from "./mutationContext"
 import { getProposalInvoiceSnapshot } from "./queries"
 import { createInvoiceFromProposalSchema } from "./schemas"
-import {
-  calculateInvoiceTotal,
-  toInvoiceColumnDiscount,
-  type InvoiceLineItemInput
-} from "./services"
+import { calculateInvoiceTotal, toInvoiceColumnDiscount } from "./services"
 import { type InvoiceMutationResult, type ProposalInvoiceSnapshot } from "./types"
 
 // The proposal-to-invoice path lives beside mutations.ts rather than inside it because it is a
@@ -66,10 +66,14 @@ export async function createInvoiceFromProposal(input: unknown): Promise<Invoice
       throw new ExpectedInvoiceError(t("invoices.errors.proposalAlreadyConverted"))
     }
 
-    const snapshotLines = snapshot.lineItems.map(toSnapshotLineItemInput)
+    const rows = snapshot.lineItems.map(toSnapshotLineItemRow)
     const snapshotDiscount = toInvoiceColumnDiscount(snapshot)
 
-    const totals = calculateInvoiceTotal(snapshotLines, snapshotDiscount)
+    const totals = calculateInvoiceTotal(
+      toInvoiceLineItemInputs(rows, snapshot.currency),
+      snapshot.currency,
+      snapshotDiscount
+    )
 
     const invoiceId = await database.transaction(async (transaction) => {
       const number = await claimInvoiceNumber(transaction)
@@ -99,8 +103,8 @@ export async function createInvoiceFromProposal(input: unknown): Promise<Invoice
 
       await writeInvoiceLineItems(
         transaction,
-        created.id,
-        snapshot.lineItems.map(toSnapshotLineItemRow),
+        { id: created.id, currency: snapshot.currency },
+        rows,
         snapshotDiscount
       )
 
@@ -151,24 +155,13 @@ function toSnapshotLineItemRow(
     taxRateId: item.taxRateId,
     description: item.description,
     unit: item.unit,
-    quantity: Number(item.quantity),
+    quantity: item.quantity,
     unitPriceCents: item.unitPriceCents,
     discount: {
       discountType: item.discountType,
       discountPercentage: item.discountPercentage,
       discountAmountCents: item.discountAmountCents
     },
-    taxPercentage: item.taxPercentage
-  }
-}
-
-function toSnapshotLineItemInput(
-  item: ProposalInvoiceSnapshot["lineItems"][number]
-): InvoiceLineItemInput {
-  return {
-    quantity: Number(item.quantity),
-    unitPriceCents: item.unitPriceCents,
-    discount: toInvoiceColumnDiscount(item),
     taxPercentage: item.taxPercentage
   }
 }

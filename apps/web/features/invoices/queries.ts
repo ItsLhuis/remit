@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, isNull, sql, type SQL } from "drizzle-orm"
 
-import { formatCentsForInput } from "@remit/core"
+import { formatCentsForInput, normalizeDecimal } from "@remit/core"
 
 import { database } from "@/database"
 import {
@@ -183,8 +183,7 @@ export async function getInvoiceDetail(input: unknown): Promise<InvoiceDetail | 
     totalCents: Number(invoice.totalCents),
     amountPaidCents: Number(invoice.amountPaidCents),
     creditedCents,
-    discountPercentage:
-      invoice.discountPercentage === null ? null : Number(invoice.discountPercentage),
+    discountPercentage: toOptionalPlainDecimal(invoice.discountPercentage),
     discountAmountCents:
       invoice.discountAmountCents === null ? null : Number(invoice.discountAmountCents),
     issueDate: invoice.issueDate,
@@ -285,17 +284,15 @@ export async function getInvoiceForEdit(input: unknown): Promise<InvoiceFormData
     dueDate: toDateInput(invoice.dueDate),
     notes: invoice.notes ?? "",
     discountKind: toDiscountKind(invoice.discountType),
-    discountPercentage:
-      invoice.discountPercentage === null ? "" : String(Number(invoice.discountPercentage)),
+    discountPercentage: toOptionalPlainDecimal(invoice.discountPercentage) ?? "",
     discountAmount: formatCentsForInput(invoice.discountAmountCents),
     lineItems: rows.map((row) => ({
       description: row.description,
       unit: row.unit ?? "",
-      quantity: String(Number(row.quantity)),
-      unitPrice: formatCentsForInput(Number(row.unitPriceCents)),
+      quantity: toPlainDecimal(row.quantity),
+      unitPrice: formatCentsForInput(row.unitPriceCents),
       discountKind: toDiscountKind(row.discountType),
-      discountPercentage:
-        row.discountPercentage === null ? "" : String(Number(row.discountPercentage)),
+      discountPercentage: toOptionalPlainDecimal(row.discountPercentage) ?? "",
       discountAmount: formatCentsForInput(row.discountAmountCents),
       taxRateId: row.taxRateId ?? ""
     }))
@@ -406,13 +403,13 @@ export async function getProposalInvoiceSnapshot(
       description: row.description,
       unit: row.unit,
       quantity: row.quantity,
-      unitPriceCents: Number(row.unitPriceCents),
+      unitPriceCents: row.unitPriceCents,
       discountType: row.discountType,
       discountPercentage: row.discountPercentage,
       discountAmountCents:
         row.discountAmountCents === null ? null : Number(row.discountAmountCents),
       taxRateId: row.taxRateId,
-      taxPercentage: Number(row.taxPercentageSnapshot)
+      taxPercentage: row.taxPercentageSnapshot
     }))
   }
 }
@@ -468,7 +465,7 @@ async function listInvoiceTaxRates(): Promise<InvoiceTaxRateOption[]> {
   return rows.map((row) => ({
     id: row.id,
     name: row.name,
-    percentage: Number(row.percentage),
+    percentage: row.percentage,
     isDefault: row.isDefault
   }))
 }
@@ -527,11 +524,11 @@ export function toInvoiceDetailLineItem(row: LineItemRow): InvoiceDetailLineItem
     position: row.position,
     description: row.description,
     unit: row.unit ?? "",
-    quantity: Number(row.quantity),
-    unitPriceCents: Number(row.unitPriceCents),
-    discountPercentage: row.discountPercentage === null ? null : Number(row.discountPercentage),
+    quantity: toPlainDecimal(row.quantity),
+    unitPriceCents: row.unitPriceCents,
+    discountPercentage: toOptionalPlainDecimal(row.discountPercentage),
     discountAmountCents: row.discountAmountCents === null ? null : Number(row.discountAmountCents),
-    taxPercentage: Number(row.taxPercentageSnapshot),
+    taxPercentage: toPlainDecimal(row.taxPercentageSnapshot),
     subtotalCents: Number(row.subtotalCents),
     taxAmountCents: Number(row.taxAmountCents),
     totalCents: Number(row.totalCents)
@@ -544,4 +541,14 @@ function toDiscountKind(value: "percentage" | "fixed" | null): InvoiceDiscountKi
 
 function toDateInput(value: Date | null): string {
   return value ? value.toISOString().slice(0, 10) : ""
+}
+
+// Drops the zeros PostgreSQL pads a `numeric` with, so a page and an input show "1.5" for the "1.50"
+// the column returns.
+function toPlainDecimal(value: string): string {
+  return normalizeDecimal(value) ?? value
+}
+
+function toOptionalPlainDecimal(value: string | null): string | null {
+  return value === null ? null : toPlainDecimal(value)
 }

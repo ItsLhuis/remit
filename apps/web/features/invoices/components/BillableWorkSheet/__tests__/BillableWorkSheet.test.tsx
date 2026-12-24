@@ -99,6 +99,25 @@ test("shows what will be billed before anything is submitted", () => {
   expect(mocks.convertBillableWork).not.toHaveBeenCalled()
 })
 
+// 1,044 seconds are 0.29 of an hour, and 0.29 × 0.50 is 0.145, which floats round down to 0.14.
+test("prices a line at the amount the invoice will have", () => {
+  renderSheet({
+    timeEntries: [makeTimeEntry({ durationSeconds: 1044, hourlyRateSnapshotCents: 50 })]
+  })
+
+  expect(screen.getByRole("row", { name: /Layout pass/ })).toHaveTextContent("€0.15")
+})
+
+test("shows zero for a line too large to hold instead of failing the page", () => {
+  renderSheet({
+    timeEntries: [
+      makeTimeEntry({ durationSeconds: 7200, hourlyRateSnapshotCents: 9_007_199_254_740_991 })
+    ]
+  })
+
+  expect(screen.getByRole("row", { name: /Layout pass/ })).toHaveTextContent("€0.00")
+})
+
 test("refuses to submit a selection spanning two currencies", async () => {
   renderSheet({ timeEntries: [makeTimeEntry()], expenses: [makeExpense({ currency: "USD" })] })
 

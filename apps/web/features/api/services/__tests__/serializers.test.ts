@@ -169,6 +169,35 @@ describe("API serialisers", () => {
     }
   })
 
+  test("publish the quantity and the percentages of an invoice line as numbers", () => {
+    const { lineItems } = toApiInvoiceDetail(
+      {
+        ...invoiceDetail,
+        lineItems: [
+          {
+            id: "3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f",
+            position: 0,
+            description: "Discovery",
+            unit: "hour",
+            quantity: "1.5",
+            unitPriceCents: 100_00,
+            discountPercentage: "12.5",
+            discountAmountCents: null,
+            taxPercentage: "23",
+            subtotalCents: 131_25,
+            taxAmountCents: 30_19,
+            totalCents: 161_44
+          }
+        ]
+      },
+      createdAt
+    )
+
+    expect(lineItems).toEqual([
+      expect.objectContaining({ quantity: 1.5, discountPercentage: 12.5, taxPercentage: 23 })
+    ])
+  })
+
   test("carry the derived status beside the stored one on an invoice list row", () => {
     const invoice = toApiInvoice({ ...invoiceOverviewItem, viewStatus: "overdue" })
 

@@ -1,6 +1,12 @@
 "use client"
 
-import { formatCurrency } from "@remit/core"
+import {
+  formatCurrency,
+  getAmountDigits,
+  priceLine,
+  toMajorUnits,
+  UnsafeAmountError
+} from "@remit/core"
 
 import { useTranslation } from "@/lib/i18n"
 
@@ -31,6 +37,22 @@ function toLineKey(line: BillableLineDraft): string {
   return source ?? `${line.description}|${line.unitPriceCents}`
 }
 
+// Priced by the operation the billing action uses, so the sheet shows what the invoice will say. An
+// amount too large to hold reads as zero, because letting the refusal through while React renders
+// would take the page down; the action refuses it with a message.
+function toLineCents({ quantity, unitPriceCents }: BillableLineDraft, currency: string): number {
+  try {
+    return priceLine(
+      { quantity: String(quantity), unitPrice: toMajorUnits(unitPriceCents, currency) },
+      getAmountDigits(currency)
+    )
+  } catch (error) {
+    if (!(error instanceof UnsafeAmountError)) throw error
+
+    return 0
+  }
+}
+
 type BillableWorkPreviewProps = {
   plan: BillableConversionPlan
   locale: string
@@ -54,7 +76,7 @@ const BillableWorkPreview = ({ plan, locale }: BillableWorkPreviewProps) => {
   }
 
   const subtotalCents = plan.lines.reduce(
-    (total, line) => total + Math.round(line.quantity * line.unitPriceCents),
+    (total, line) => total + toLineCents(line, plan.currency),
     0
   )
 
@@ -92,11 +114,7 @@ const BillableWorkPreview = ({ plan, locale }: BillableWorkPreviewProps) => {
                   {formatCurrency(line.unitPriceCents, plan.currency, locale)}
                 </TableCell>
                 <TableCell className="text-right tabular-nums">
-                  {formatCurrency(
-                    Math.round(line.quantity * line.unitPriceCents),
-                    plan.currency,
-                    locale
-                  )}
+                  {formatCurrency(toLineCents(line, plan.currency), plan.currency, locale)}
                 </TableCell>
               </TableRow>
             ))}

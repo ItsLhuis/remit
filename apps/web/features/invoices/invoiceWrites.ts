@@ -1,5 +1,7 @@
 import { and, asc, eq, isNull, sql } from "drizzle-orm"
 
+import { toMajorUnits } from "@remit/core"
+
 import { t } from "@/lib/i18n/server"
 
 import { type database } from "@/database"
@@ -12,6 +14,7 @@ import {
   toInvoiceColumnDiscount,
   type InvoiceDiscount,
   type InvoiceDiscountColumns,
+  type InvoiceLineItemInput,
   type InvoiceTotals
 } from "./services"
 
@@ -29,23 +32,45 @@ export type InvoiceTransaction = Parameters<Parameters<typeof database.transacti
 export class ExpectedInvoiceError extends Error {}
 
 // One line as it is written, with every value already resolved: the tax percentage looked up or
-// snapshotted, the discount already in column shape, the quantity a number. Callers differ in where
-// those come from — a form, a proposal snapshot, a recurring blueprint — and agreeing on this shape
-// is what stops the insert below from being written a third time.
+// snapshotted, the discount already in column shape, the quantity and the percentages the decimal
+// text of their `numeric` columns. Callers differ in where those come from — a form, a proposal
+// snapshot, a recurring blueprint — and agreeing on this shape is what stops the insert below from
+// being written a third time.
 export type InvoiceLineItemRow = {
   taxRateId: string | null
   description: string
   unit: string | null
-  quantity: number
+  quantity: string
   unitPriceCents: number
   discount: InvoiceDiscountColumns
-  taxPercentage: number
+  taxPercentage: string
   // Per-line provenance, written only by a caller that can name a single source row. It is not a
   // mirror of `time_entries.invoiced_in_id` / `expenses.invoiced_in_id` and neither may be derived
   // from the other — see ARCHITECTURE.md, "Data model principles", and
   // services/billableConversion.ts's toTimeLineDraft.
   sourceTimeEntryId?: string | null
   sourceExpenseId?: string | null
+}
+
+type PricedInvoice = {
+  id: string
+  currency: string
+}
+
+// Shared by every write, so the totals of an invoice and those of its lines are computed from the
+// same values.
+export function toInvoiceLineItemInputs(
+  rows: Array<
+    Pick<InvoiceLineItemRow, "quantity" | "unitPriceCents" | "discount" | "taxPercentage">
+  >,
+  currency: string
+): InvoiceLineItemInput[] {
+  return rows.map((row) => ({
+    quantity: row.quantity,
+    unitPrice: toMajorUnits(row.unitPriceCents, currency),
+    discount: toInvoiceColumnDiscount(row.discount),
+    taxPercentage: row.taxPercentage
+  }))
 }
 
 // A single atomic increment rather than read-then-write: two concurrent creates that both read the
@@ -72,38 +97,30 @@ export async function claimInvoiceNumber(transaction: InvoiceTransaction): Promi
   })
 }
 
-// `quantity` and `taxPercentageSnapshot` are written as strings because both columns are `numeric`,
-// which Drizzle types as `string`. Passing a number compiles nowhere and would round-trip through
-// the driver differently if it did.
-//
 // The percentage is copied onto the line, never joined at read time: editing the `tax_rates` row
 // later must not move the totals of an invoice the client has already seen.
 export async function writeInvoiceLineItems(
   transaction: InvoiceTransaction,
-  invoiceId: string,
+  invoice: PricedInvoice,
   rows: InvoiceLineItemRow[],
   invoiceDiscount: InvoiceDiscount | null
 ): Promise<void> {
   const lineTotals = calculateInvoiceLineTotals(
-    rows.map((row) => ({
-      quantity: row.quantity,
-      unitPriceCents: row.unitPriceCents,
-      discount: toInvoiceColumnDiscount(row.discount),
-      taxPercentage: row.taxPercentage
-    })),
+    toInvoiceLineItemInputs(rows, invoice.currency),
+    invoice.currency,
     invoiceDiscount
   )
 
   const values = rows.map((row, index) => ({
-    invoiceId,
+    invoiceId: invoice.id,
     taxRateId: row.taxRateId,
     position: index,
     description: row.description,
     unit: row.unit,
-    quantity: String(row.quantity),
+    quantity: row.quantity,
     unitPriceCents: row.unitPriceCents,
     ...row.discount,
-    taxPercentageSnapshot: String(row.taxPercentage),
+    taxPercentageSnapshot: row.taxPercentage,
     subtotalCents: lineTotals[index]?.subtotalCents ?? 0,
     taxAmountCents: lineTotals[index]?.taxAmountCents ?? 0,
     totalCents: lineTotals[index]?.totalCents ?? 0,
@@ -128,7 +145,7 @@ export async function writeInvoiceLineItems(
 // renumbering would collide with the rows it is about to replace.
 export async function appendInvoiceLineItems(
   transaction: InvoiceTransaction,
-  invoiceId: string,
+  invoice: PricedInvoice,
   rows: InvoiceLineItemRow[],
   invoiceDiscount: InvoiceDiscount | null
 ): Promise<InvoiceTotals> {
@@ -144,7 +161,7 @@ export async function appendInvoiceLineItems(
       taxPercentageSnapshot: lineItems.taxPercentageSnapshot
     })
     .from(lineItems)
-    .where(and(eq(lineItems.invoiceId, invoiceId), isNull(lineItems.deletedAt)))
+    .where(and(eq(lineItems.invoiceId, invoice.id), isNull(lineItems.deletedAt)))
     .orderBy(asc(lineItems.position))
 
   const nextPosition = existing.reduce((highest, line) => Math.max(highest, line.position + 1), 0)
@@ -157,15 +174,15 @@ export async function appendInvoiceLineItems(
         .insert(lineItems)
         .values(
           batch.map(({ row, index }) => ({
-            invoiceId,
+            invoiceId: invoice.id,
             taxRateId: row.taxRateId,
             position: nextPosition + index,
             description: row.description,
             unit: row.unit,
-            quantity: String(row.quantity),
+            quantity: row.quantity,
             unitPriceCents: row.unitPriceCents,
             ...row.discount,
-            taxPercentageSnapshot: String(row.taxPercentage),
+            taxPercentageSnapshot: row.taxPercentage,
             sourceTimeEntryId: row.sourceTimeEntryId ?? null,
             sourceExpenseId: row.sourceExpenseId ?? null
           }))
@@ -174,26 +191,24 @@ export async function appendInvoiceLineItems(
     )
   }
 
-  const allInputs = [
-    ...existing.map((line) => ({
-      quantity: Number(line.quantity),
-      unitPriceCents: Number(line.unitPriceCents),
-      discount: toInvoiceColumnDiscount({
-        discountType: line.discountType,
-        discountPercentage: line.discountPercentage,
-        discountAmountCents: line.discountAmountCents
-      }),
-      taxPercentage: Number(line.taxPercentageSnapshot)
-    })),
-    ...rows.map((row) => ({
-      quantity: row.quantity,
-      unitPriceCents: row.unitPriceCents,
-      discount: toInvoiceColumnDiscount(row.discount),
-      taxPercentage: row.taxPercentage
-    }))
-  ]
+  const allInputs = toInvoiceLineItemInputs(
+    [
+      ...existing.map((line) => ({
+        quantity: line.quantity,
+        unitPriceCents: line.unitPriceCents,
+        discount: {
+          discountType: line.discountType,
+          discountPercentage: line.discountPercentage,
+          discountAmountCents: line.discountAmountCents
+        },
+        taxPercentage: line.taxPercentageSnapshot
+      })),
+      ...rows
+    ],
+    invoice.currency
+  )
 
-  const lineTotals = calculateInvoiceLineTotals(allInputs, invoiceDiscount)
+  const lineTotals = calculateInvoiceLineTotals(allInputs, invoice.currency, invoiceDiscount)
 
   // Ordered by position, never by the order `returning` handed the rows back: `allInputs` is the
   // existing lines in position order followed by the new ones in the order they were given
@@ -225,7 +240,7 @@ export async function appendInvoiceLineItems(
     where ${lineItems.id} = totals.id
   `)
 
-  return calculateInvoiceTotal(allInputs, invoiceDiscount)
+  return calculateInvoiceTotal(allInputs, invoice.currency, invoiceDiscount)
 }
 
 // A line binds about sixteen parameters, so one insert of a very long selection would pass the

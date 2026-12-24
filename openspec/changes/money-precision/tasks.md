@@ -106,7 +106,7 @@ step or an upgrade note (`AGENTS.md`, owner decision 2).
     `pnpm exec vitest run packages/core apps/web/features/clients apps/web/features/setup apps/web/features/proposals`
     and `IT features/clients features/leads features/settings/business features/setup`
 
-- [ ] 6. Price invoices with exact arithmetic
+- [x] 6. Price invoices with exact arithmetic
   - Do:
     - `calculateInvoiceTotal.ts` takes quantity, unit price and percentages as decimal strings and
       the invoice's currency, and uses the core operations. The steps and their comment stay.

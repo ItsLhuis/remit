@@ -1,10 +1,18 @@
-import { eq } from "drizzle-orm"
+import { asc, eq } from "drizzle-orm"
 
 import { beforeEach, describe, expect, test, vi } from "vitest"
 
+import { UnsafeAmountError } from "@remit/core"
+
 import { auditLogs, invoices, lineItems, recurringInvoices } from "@/database/schema"
 
-import { makeClient, makeProject, makeRecurringInvoice, makeSettings } from "@/tests/factories"
+import {
+  makeClient,
+  makeProject,
+  makeRecurringInvoice,
+  makeSettings,
+  makeTimeEntry
+} from "@/tests/factories"
 import { database } from "@/tests/integration/database"
 
 const mocks = vi.hoisted(() => ({
@@ -166,6 +174,62 @@ describe("generation", () => {
       unitPriceCents: 150_000,
       totalCents: 150_000
     })
+  })
+
+  test("prices the numbers of the blueprint without losing a cent", async () => {
+    const schedule = await makeRecurringInvoice({
+      nextRunAt: new Date(Date.UTC(2026, 7, 5)),
+      lineItemsBlueprint: [
+        { ...BLUEPRINT[0], quantity: 0.29, unitPriceCents: 50 },
+        {
+          ...BLUEPRINT[0],
+          quantity: 1.5,
+          unitPriceCents: 10_000,
+          taxPercentage: 5.5,
+          discountType: "percentage",
+          discountPercentage: 12.5
+        }
+      ]
+    })
+
+    const generate = await getGenerateHandler()
+
+    await generate({ recurringInvoiceId: schedule.id, occurrenceKey: "2026-08-05" })
+
+    const [invoice] = await database.select().from(invoices)
+    const lines = await database.select().from(lineItems).orderBy(asc(lineItems.position))
+
+    // 0.29 × 0.50 is 0.145. 1.5 × 100.00 less 12.5 % is 131.25, whose tax at 5.5 % is 7.21875.
+    expect(lines).toEqual([
+      expect.objectContaining({ quantity: "0.29", totalCents: 15 }),
+      expect.objectContaining({
+        quantity: "1.50",
+        discountPercentage: "12.50",
+        taxPercentageSnapshot: "5.50",
+        subtotalCents: 13_125,
+        taxAmountCents: 722,
+        totalCents: 13_847
+      })
+    ])
+    expect(invoice?.totalCents).toBe(13_862)
+  })
+
+  test("writes nothing when the amounts are too large to hold", async () => {
+    const schedule = await makeRecurringInvoice({
+      nextRunAt: new Date(Date.UTC(2026, 7, 5)),
+      lineItemsBlueprint: [{ ...BLUEPRINT[0], quantity: 2, unitPriceCents: 9_007_199_254_740_991 }]
+    })
+
+    const generate = await getGenerateHandler()
+
+    await expect(
+      generate({ recurringInvoiceId: schedule.id, occurrenceKey: "2026-08-05" })
+    ).rejects.toThrow(UnsafeAmountError)
+
+    const [stored] = await database.select().from(recurringInvoices)
+
+    expect(await countInvoicesFor(schedule.id)).toBe(0)
+    expect(stored?.occurrencesGenerated).toBe(0)
   })
 
   test("issues the invoice as sent when the schedule auto-sends", async () => {
@@ -387,6 +451,34 @@ describe("retainer", () => {
 
     expect(lines).toHaveLength(1)
     expect(invoice?.totalCents).toBe(150_000)
+  })
+
+  test("bills the hours beyond the pool when they are no whole number of decimals", async () => {
+    const client = await makeClient()
+    const project = await makeProject({ clientId: client.id })
+
+    // Twenty minutes, a third of an hour.
+    await makeTimeEntry({ projectId: project.id, durationSeconds: 1200 })
+
+    const schedule = await makeRecurringInvoice({
+      clientId: client.id,
+      projectId: project.id,
+      nextRunAt: new Date(Date.UTC(2026, 7, 5)),
+      includedHours: 0,
+      overageRateCents: 8500,
+      lineItemsBlueprint: BLUEPRINT
+    })
+
+    const generate = await getGenerateHandler()
+
+    await generate({ recurringInvoiceId: schedule.id, occurrenceKey: "2026-08-05" })
+
+    const lines = await database.select().from(lineItems).orderBy(asc(lineItems.position))
+
+    expect(lines).toEqual([
+      expect.objectContaining({ description: "Monthly retainer" }),
+      expect.objectContaining({ quantity: "0.33", unitPriceCents: 8500 })
+    ])
   })
 
   test("emits retainer.pool_exhausted when the pool is used up", async () => {
