@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm"
+import { and, eq, ne } from "drizzle-orm"
 
 import { beforeEach, describe, expect, test, vi } from "vitest"
 
@@ -13,7 +13,8 @@ const mocks = vi.hoisted(() => ({
   emit: vi.fn(),
   enqueueJob: vi.fn(),
   registerJobHandler: vi.fn(),
-  loggerError: vi.fn()
+  loggerError: vi.fn(),
+  loggerWarn: vi.fn()
 }))
 
 // Stubbed at the module boundary, like `features/recurringInvoices/__tests__/generation.integration
@@ -34,7 +35,7 @@ vi.mock("@/lib/logger", () => ({
     error: mocks.loggerError,
     fatal: vi.fn(),
     info: vi.fn(),
-    warn: vi.fn()
+    warn: mocks.loggerWarn
   }
 }))
 
@@ -58,9 +59,14 @@ async function getOverdueSweep(): Promise<SweepHandler> {
   return sweepHandler
 }
 
-async function makeOverdueInvoice(overrides?: { totalCents?: number; amountPaidCents?: number }) {
+async function makeOverdueInvoice(overrides?: {
+  currency?: string
+  totalCents?: number
+  amountPaidCents?: number
+}) {
   return await makeInvoice({
     status: "sent",
+    currency: overrides?.currency ?? "EUR",
     issueDate: new Date(Date.UTC(2026, 6, 1)),
     dueDate: new Date(Date.UTC(2026, 6, 15)),
     subtotalCents: overrides?.totalCents ?? 100_000,
@@ -83,6 +89,14 @@ async function enablePercentagePolicy(overrides?: {
   })
 }
 
+async function enableFixedPolicy() {
+  await makeSettings({
+    lateFeeEnabled: true,
+    lateFeeType: "fixed",
+    lateFeeAmountCents: 4_000
+  })
+}
+
 async function readInvoice(invoiceId: string) {
   const [row] = await database.select().from(invoices).where(eq(invoices.id, invoiceId))
 
@@ -98,6 +112,16 @@ async function countLateFeeAudits(invoiceId: string): Promise<number> {
     )
 
   return rows.length
+}
+
+async function expectSkipped(invoiceId: string, reason: string, totalCents = 100_000) {
+  expect(await readInvoice(invoiceId)).toMatchObject({ lateFeeCents: null, totalCents })
+  expect(await countLateFeeAudits(invoiceId)).toBe(0)
+  expect(mocks.enqueueJob).not.toHaveBeenCalledWith("invoice.pdf.render", { invoiceId })
+  expect(mocks.loggerWarn).toHaveBeenCalledWith(
+    { action: "applyLateFees", reason, invoiceIds: [invoiceId] },
+    "Late fee not charged"
+  )
 }
 
 beforeEach(async () => {
@@ -334,5 +358,166 @@ describe("late fee application", () => {
 
     expect(charged).toMatchObject({ lateFeeCents: 0, totalCents: 100_000 })
     expect(await countLateFeeAudits(invoice.id)).toBe(1)
+  })
+
+  test("charges a fixed fee only when the invoice is in the default currency", async () => {
+    await enableFixedPolicy()
+
+    const invoice = await makeOverdueInvoice()
+    const otherInvoice = await makeOverdueInvoice({ currency: "USD" })
+
+    const sweep = await getOverdueSweep()
+
+    await sweep()
+
+    expect(await readInvoice(invoice.id)).toMatchObject({
+      lateFeeCents: 4_000,
+      totalCents: 104_000
+    })
+    await expectSkipped(otherInvoice.id, "fixed_fee_other_currency")
+  })
+
+  test("charges a capped percentage only when the invoice is in the default currency", async () => {
+    await enablePercentagePolicy({ lateFeeMaxCents: 2_500 })
+
+    const invoice = await makeOverdueInvoice()
+    const otherInvoice = await makeOverdueInvoice({ currency: "USD" })
+
+    const sweep = await getOverdueSweep()
+
+    await sweep()
+
+    expect(await readInvoice(invoice.id)).toMatchObject({
+      lateFeeCents: 2_500,
+      totalCents: 102_500
+    })
+    await expectSkipped(otherInvoice.id, "capped_fee_other_currency")
+  })
+
+  test("charges a percentage with no cap when the invoice is in any currency", async () => {
+    await enablePercentagePolicy()
+
+    const invoice = await makeOverdueInvoice()
+    const otherInvoice = await makeOverdueInvoice({ currency: "USD" })
+
+    const sweep = await getOverdueSweep()
+
+    await sweep()
+
+    const charged = { lateFeeCents: 5_000, totalCents: 105_000 }
+
+    expect(await readInvoice(invoice.id)).toMatchObject(charged)
+    expect(await readInvoice(otherInvoice.id)).toMatchObject(charged)
+    expect(mocks.loggerWarn).not.toHaveBeenCalled()
+  })
+
+  test("follows the currency of the instance rather than the euro", async () => {
+    await makeSettings({
+      defaultCurrency: "USD",
+      lateFeeEnabled: true,
+      lateFeeType: "fixed",
+      lateFeeAmountCents: 4_000
+    })
+
+    const invoice = await makeOverdueInvoice({ currency: "USD" })
+    const otherInvoice = await makeOverdueInvoice()
+
+    const sweep = await getOverdueSweep()
+
+    await sweep()
+
+    expect(await readInvoice(invoice.id)).toMatchObject({ lateFeeCents: 4_000 })
+    await expectSkipped(otherInvoice.id, "fixed_fee_other_currency")
+  })
+
+  test("names every skipped invoice on one log line when several share the reason", async () => {
+    await enableFixedPolicy()
+
+    const first = await makeOverdueInvoice({ currency: "USD" })
+    const second = await makeOverdueInvoice({ currency: "JPY" })
+
+    const sweep = await getOverdueSweep()
+
+    await sweep()
+
+    expect(mocks.loggerWarn).toHaveBeenCalledTimes(1)
+    expect(mocks.loggerWarn).toHaveBeenCalledWith(
+      {
+        action: "applyLateFees",
+        reason: "fixed_fee_other_currency",
+        invoiceIds: expect.arrayContaining([first.id, second.id])
+      },
+      "Late fee not charged"
+    )
+  })
+
+  test("logs nothing when an invoice in another currency is inside its grace period", async () => {
+    await makeSettings({
+      lateFeeEnabled: true,
+      lateFeeType: "fixed",
+      lateFeeAmountCents: 4_000,
+      lateFeeGraceDays: 30
+    })
+
+    const invoice = await makeOverdueInvoice({ currency: "USD" })
+
+    const sweep = await getOverdueSweep()
+
+    await sweep()
+
+    expect(await readInvoice(invoice.id)).toMatchObject({ lateFeeCents: null })
+    expect(mocks.loggerWarn).not.toHaveBeenCalled()
+  })
+
+  test("skips an invoice whose total would be too large and still charges the others", async () => {
+    await enableFixedPolicy()
+
+    const tooLarge = await makeOverdueInvoice({ totalCents: 9_007_199_254_736_992 })
+    const largest = await makeOverdueInvoice({ totalCents: 9_007_199_254_736_991 })
+    const invoice = await makeOverdueInvoice()
+
+    const sweep = await getOverdueSweep()
+
+    await sweep()
+
+    await expectSkipped(tooLarge.id, "total_too_large", 9_007_199_254_736_992)
+    expect(await readInvoice(largest.id)).toMatchObject({
+      lateFeeCents: 4_000,
+      totalCents: 9_007_199_254_740_991
+    })
+    expect(await readInvoice(invoice.id)).toMatchObject({
+      lateFeeCents: 4_000,
+      totalCents: 104_000
+    })
+  })
+
+  test("charges nothing when the total changed after the fee was checked against it", async () => {
+    await enableFixedPolicy()
+
+    const pair = [await makeOverdueInvoice(), await makeOverdueInvoice()]
+
+    // The first job queued is the render of the first invoice charged: the sweep has read both
+    // invoices by then and has not charged the other.
+    mocks.enqueueJob.mockImplementationOnce(
+      async (_job: string, payload: { invoiceId: string }) => {
+        await database
+          .update(invoices)
+          .set({ totalCents: 9_007_199_254_740_991 })
+          .where(ne(invoices.id, payload.invoiceId))
+      }
+    )
+
+    const sweep = await getOverdueSweep()
+
+    await sweep()
+
+    const rows = await Promise.all(pair.map(async ({ id }) => await readInvoice(id)))
+
+    expect(rows).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ lateFeeCents: 4_000, totalCents: 104_000 }),
+        expect.objectContaining({ lateFeeCents: null, totalCents: 9_007_199_254_740_991 })
+      ])
+    )
   })
 })

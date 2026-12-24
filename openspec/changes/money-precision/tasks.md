@@ -149,7 +149,7 @@ would pass the 300-line limit, and task 9 `currency-inheritance`, each as `draft
     and
     `IT features/invoices features/recurringInvoices features/dashboard features/reports features/api`
 
-- [ ] 9. Charge late fees only in the currency they are set in
+- [x] 9. Charge late fees only in the currency they are set in
   - Do:
     - `assessLateFee` takes both currencies, rounds once with the core operation, and gains
       `fixed_fee_other_currency` and `capped_fee_other_currency`, checked last (design "Late fees").

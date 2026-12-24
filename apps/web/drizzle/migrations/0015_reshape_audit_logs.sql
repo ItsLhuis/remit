@@ -30,10 +30,10 @@
 -- - The keys that named a person or carried typed text leave `metadata`, each only on the events
 --   that carried it.
 -- - The late-fee percentage an `invoice.late_fee.applied` row holds as a JSON number becomes the
---   decimal text `describePolicy` in `features/invoices/lateFees.ts` stores: the `numeric(5,2)`
---   rate through `Number` and `String`, which `trim_scale` spells the same way (1.5, 2, 10.25). The
---   sealer's encoding (`features/auditChain/services/encoding.ts`) refuses a number that is not an
---   integer, so a row left with 1.5 would never be sealed and would stall the sealer behind it.
+--   decimal text `describePolicy` in `features/invoices/lateFees.ts` stores: the rate without
+--   trailing zeros, which is what `trim_scale` gives (1.5, 2, 10.25). The sealer's encoding
+--   (`features/auditChain/services/encoding.ts`) refuses a number that is not an integer, so a row
+--   left with 1.5 would never be sealed and would stall the sealer behind it.
 --
 -- The guards are re-created after the copy, on the table that replaces the guarded one; the
 -- stamping trigger comes in `0018_stamp_audit_log_inserts.sql`, after the copy, so the copied rows

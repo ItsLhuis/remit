@@ -144,6 +144,36 @@ describe("invoice late fee adjustment", () => {
     expect(stored).toMatchObject({ lateFeeCents: 5_000, totalCents: 105_000 })
   })
 
+  test.each([
+    { size: "takes the total beyond the largest amount", lateFee: "50.01" },
+    { size: "is too large by itself", lateFee: "90071992547409.93" }
+  ])("refuses a fee that $size", async ({ lateFee }) => {
+    const { adjustInvoiceLateFee } = await import("../mutations")
+
+    const invoice = await makeInvoice({
+      status: "sent",
+      subtotalCents: 9_007_199_254_735_991,
+      totalCents: 9_007_199_254_740_991,
+      lateFeeCents: 5_000
+    })
+
+    const result = await adjustInvoiceLateFee({ id: invoice.id, lateFee })
+
+    expect(result).toEqual({
+      error: "This fee would make the invoice total too large. Enter a lower fee"
+    })
+    expect(mocks.enqueueJob).not.toHaveBeenCalled()
+
+    const [stored] = await database.select().from(invoices).where(eq(invoices.id, invoice.id))
+    const adjustments = await database
+      .select({ seq: auditLogs.seq })
+      .from(auditLogs)
+      .where(eq(auditLogs.event, "invoice.late_fee.adjusted"))
+
+    expect(stored).toMatchObject({ lateFeeCents: 5_000, totalCents: 9_007_199_254_740_991 })
+    expect(adjustments).toEqual([])
+  })
+
   test("refuses an invoice that carries no late fee", async () => {
     const { adjustInvoiceLateFee } = await import("../mutations")
 

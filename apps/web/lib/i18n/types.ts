@@ -2718,6 +2718,7 @@ export type Translations = {
       publicLinkFailed: string
       lateFeeNotCharged: string
       lateFeeBelowPaid: string
+      lateFeeTooLarge: string
       lateFeeUpdateFailed: string
     }
   }

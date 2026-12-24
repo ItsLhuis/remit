@@ -2828,6 +2828,7 @@ export const english: Language = {
         lateFeeNotCharged: "No late fee has been charged on this invoice",
         lateFeeBelowPaid:
           "Lowering the fee would leave the invoice paid for more than it is worth. Issue a credit note instead",
+        lateFeeTooLarge: "This fee would make the invoice total too large. Enter a lower fee",
         lateFeeUpdateFailed: "Failed to update the late fee"
       }
     },
@@ -4395,7 +4396,7 @@ export const english: Language = {
         lateFeePercentage: "Percentage",
         lateFeePercentageHelp: "Between 0 and 100.",
         lateFeeAmount: "Amount",
-        lateFeeAmountHelp: "Charged once, in the invoice's own currency.",
+        lateFeeAmountHelp: "Charged once, only on invoices in your default currency.",
         lateFeeGraceDays: "Grace period",
         lateFeeGraceDaysHelp:
           "Days after the due date before a fee applies. 0 charges the day after.",

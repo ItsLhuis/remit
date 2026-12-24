@@ -109,9 +109,8 @@ core operations from the decimal text of its quantities, prices and percentages.
 - The totals of the lines SHALL add up to the total of the document, a late fee charged on an
   invoice aside.
 - An invoice raised from a proposal SHALL start with the lines and totals of the proposal.
-- A write that prices the lines of a document SHALL be refused when an amount on the document would
-  be outside the safe integer range. The exception is a late fee: charging or adjusting one adds it
-  to the total of the invoice without checking the range.
+- A write that prices the lines of a document, or charges or adjusts a late fee on an invoice, SHALL
+  be refused when an amount on the document would be outside the safe integer range.
 
 #### Scenario: A document discount that does not divide evenly
 
@@ -139,6 +138,12 @@ core operations from the decimal text of its quantities, prices and percentages.
   9,007,199,254,740,991 minor units
 - THEN it is refused with a message, nothing is stored and no document number is used
 
+#### Scenario: A late fee that makes the total too large to hold
+
+- WHEN a late fee that is charged or adjusted would take the total of its invoice above
+  9,007,199,254,740,991 minor units
+- THEN the invoice keeps its fee and its total, and the other overdue invoices are still charged
+
 #### Scenario: Live totals while a value is being typed
 
 - WHEN a quantity, price or discount typed in the form of a document cannot be read or is negative
@@ -150,7 +155,7 @@ core operations from the decimal text of its quantities, prices and percentages.
 - THEN every live total reads zero, and the form stays usable
 
 <!-- prettier-ignore -->
-Enforced by: `apps/web/features/invoices/services/__tests__/calculateInvoiceTotal.test.ts` `apps/web/features/invoices/__tests__/schemas.test.ts` `apps/web/features/invoices/__tests__/invoicePricing.integration.test.ts` `apps/web/features/invoices/components/InvoiceForm/__tests__/InvoicePricingSection.test.tsx` `apps/web/features/recurringInvoices/__tests__/generation.integration.test.ts` `apps/web/features/proposals/services/__tests__/calculateProposalTotal.test.ts` `apps/web/features/proposals/__tests__/schemas.test.ts` `apps/web/features/proposals/__tests__/proposalPricing.integration.test.ts` `apps/web/features/proposals/components/ProposalForm/__tests__/ProposalPricingSection.test.tsx` `apps/web/features/creditNotes/services/__tests__/calculateCreditNoteTotal.test.ts` `apps/web/features/creditNotes/__tests__/schemas.test.ts` `apps/web/features/creditNotes/__tests__/creditNotePricing.integration.test.ts` `apps/web/features/creditNotes/components/CreditNoteForm/__tests__/CreditNotePricingSection.test.tsx`
+Enforced by: `apps/web/features/invoices/services/__tests__/calculateInvoiceTotal.test.ts` `apps/web/features/invoices/__tests__/schemas.test.ts` `apps/web/features/invoices/__tests__/invoicePricing.integration.test.ts` `apps/web/features/invoices/__tests__/lateFees.integration.test.ts` `apps/web/features/invoices/__tests__/lateFeeAdjustment.integration.test.ts` `apps/web/features/invoices/components/InvoiceForm/__tests__/InvoicePricingSection.test.tsx` `apps/web/features/recurringInvoices/__tests__/generation.integration.test.ts` `apps/web/features/proposals/services/__tests__/calculateProposalTotal.test.ts` `apps/web/features/proposals/__tests__/schemas.test.ts` `apps/web/features/proposals/__tests__/proposalPricing.integration.test.ts` `apps/web/features/proposals/components/ProposalForm/__tests__/ProposalPricingSection.test.tsx` `apps/web/features/creditNotes/services/__tests__/calculateCreditNoteTotal.test.ts` `apps/web/features/creditNotes/__tests__/schemas.test.ts` `apps/web/features/creditNotes/__tests__/creditNotePricing.integration.test.ts` `apps/web/features/creditNotes/components/CreditNoteForm/__tests__/CreditNotePricingSection.test.tsx`
 
 ### Requirement: Displayed digits follow the table
 
@@ -235,8 +240,9 @@ credit note has no discount of its own, only those of its lines, and is priced i
 its invoice. A line's unit price is stored as an amount and reaches the calculator through
 `toMajorUnits`.
 
-A document too large to hold is refused by the action that saves it; a recurring schedule has no
-action to answer, so its job fails and raises no invoice.
+A document too large to hold is refused by the action that saves it. A job has no action to answer:
+that of a recurring schedule fails and raises no invoice, and the nightly sweep skips the invoice it
+cannot add a late fee to and logs it.
 
 The `unbilled-work` capability values time, expenses and the overage of a retainer with the same
 operations.
@@ -280,4 +286,4 @@ accepting it on a new record, which would start new business in a currency that 
 ## Known limits
 
 - GAP-8: Every amount is stored in hundredths, so a KWD amount whose third decimal is not zero
-  cannot be stored. Late fees do not use the core operations and round from floats.
+  cannot be stored.

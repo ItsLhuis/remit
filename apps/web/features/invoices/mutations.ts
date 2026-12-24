@@ -48,6 +48,7 @@ import {
 } from "./schemas"
 import {
   calculateInvoiceTotal,
+  calculateTotalWithLateFee,
   canTransitionInvoiceStatus,
   isInvoiceEditable,
   resolveInvoiceIssueDates,
@@ -461,7 +462,15 @@ export async function adjustInvoiceLateFee(input: unknown): Promise<AdjustInvoic
       }
 
       const previousCents = Number(existing.lateFeeCents)
-      const totalCents = Number(existing.totalCents) - previousCents + feeCents
+      const totalCents = calculateTotalWithLateFee(
+        { totalCents: Number(existing.totalCents), lateFeeCents: previousCents },
+        feeCents
+      )
+
+      if (totalCents === null) {
+        throw new ExpectedInvoiceError(t("invoices.errors.lateFeeTooLarge"))
+      }
+
       const amountPaidCents = Number(existing.amountPaidCents)
       const creditedCents = await readInvoiceCreditedCents(existing.id, transaction)
       const settlement = evaluateInvoiceSettlement({ amountPaidCents, totalCents, creditedCents })
