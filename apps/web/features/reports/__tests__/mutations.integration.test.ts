@@ -2,7 +2,15 @@ import { beforeEach, expect, test, vi } from "vitest"
 
 import { auditLogs } from "@/database/schema"
 
-import { makeClient, makeProject, makeUser } from "@/tests/factories"
+import {
+  makeClient,
+  makeInvoice,
+  makeLineItem,
+  makeProject,
+  makeSettings,
+  makeTaxRate,
+  makeUser
+} from "@/tests/factories"
 import { database } from "@/tests/integration/database"
 
 const mocks = vi.hoisted(() => ({
@@ -86,4 +94,38 @@ test("records a CSV export as the signed-in user with the filters that actually 
       }
     }
   })
+})
+
+// The rate is a label to read, and the amounts are values a spreadsheet sums.
+test("writes a tax rate in the instance's number format and amounts with a point", async () => {
+  await makeSettings({ defaultLocale: "de-DE" })
+
+  const taxRate = await makeTaxRate({ name: "QST", percentage: "9.975" })
+  const invoice = await makeInvoice({
+    status: "sent",
+    currency: "EUR",
+    issueDate: new Date("2026-03-15T00:00:00.000Z")
+  })
+  const { exportReportCsv } = await import("../mutations")
+
+  await makeLineItem({
+    invoiceId: invoice.id,
+    taxRateId: taxRate.id,
+    taxPercentageSnapshot: "9.975",
+    taxAmountCents: 998,
+    totalCents: 10_998
+  })
+
+  const result = await exportReportCsv({
+    report: "taxSummary",
+    from: null,
+    to: null,
+    clientId: null,
+    projectId: null,
+    taxRateId: null
+  })
+
+  if ("error" in result) throw new Error(result.error)
+
+  expect(result.data.csv).toContain('QST,"9,975%",EUR,100.00,9.98,0.00,0.00,9.98')
 })

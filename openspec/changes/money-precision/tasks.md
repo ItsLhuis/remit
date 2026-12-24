@@ -349,7 +349,7 @@ step or an upgrade note (`AGENTS.md`, owner decision 2).
       derives lines and totals with the core operations, and prints money with the core formatter.
       No rounding or division by 100 of its own remains.
     - Spec: `money`, the stored scale. Remove the GAP-8 row, and that limit from `money`,
-      `card-payments` and `unbilled-work`.
+      `card-payments`, `unbilled-work` and `document-pricing`.
   - Done when:
     - The scale agreement test passes unchanged.
     - An integration test stores a typed 500 JPY as `500`, 1.250 KWD as `1250` and 12.34 EUR as

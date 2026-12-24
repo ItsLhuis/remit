@@ -31,6 +31,14 @@ export function parseDecimal(
   return { units: BigInt(`${whole}${fraction.padEnd(scale, "0")}`), scale }
 }
 
+export function addDecimals(left: Decimal, right: Decimal): Decimal {
+  const scale = Math.max(left.scale, right.scale)
+  const leftUnits = left.units * powerOfTen(scale - left.scale)
+  const rightUnits = right.units * powerOfTen(scale - right.scale)
+
+  return { units: leftUnits + rightUnits, scale }
+}
+
 export function multiplyDecimals(left: Decimal, right: Decimal): Decimal {
   return { units: left.units * right.units, scale: left.scale + right.scale }
 }

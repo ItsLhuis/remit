@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest"
 
 import {
+  addDecimals,
   multiplyDecimals,
   normalizeDecimal,
   parseDecimal,
@@ -67,6 +68,19 @@ describe("parseDecimal", () => {
     "Infinity"
   ])("refuses %j because it is not a plain decimal", (value) => {
     expect(parseDecimal(value)).toBeNull()
+  })
+})
+
+describe("addDecimals", () => {
+  test("adds at the larger of the two scales without losing a decimal", () => {
+    expect(addDecimals({ units: 2675n, scale: 3 }, { units: 1n, scale: 2 })).toEqual({
+      units: 2685n,
+      scale: 3
+    })
+    expect(addDecimals({ units: 5n, scale: 0 }, { units: -25n, scale: 2 })).toEqual({
+      units: 475n,
+      scale: 2
+    })
   })
 })
 

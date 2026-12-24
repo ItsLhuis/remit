@@ -112,6 +112,7 @@ field. It SHALL NOT be rounded.
   to 100, with at most six decimals.
 - The markup of an expense SHALL be 0 or more and below 1000, with at most six decimals.
 - A form SHALL show a stored quantity or percentage without trailing zeros, in text it accepts back.
+- The buttons of a number field SHALL add and take off its step exactly, so 0.2 and 0.01 make 0.21.
 
 #### Scenario: Six decimals
 
@@ -140,7 +141,7 @@ field. It SHALL NOT be rounded.
 - THEN its form shows 23
 
 <!-- prettier-ignore -->
-Enforced by: `packages/core/__tests__/decimal.test.ts` `packages/core/__tests__/money.test.ts` `apps/web/database/__tests__/decimalColumns.test.ts` `apps/web/features/invoices/__tests__/schemas.test.ts` `apps/web/features/invoices/__tests__/invoiceDecimals.integration.test.ts` `apps/web/features/api/__tests__/routes.integration.test.ts` `apps/web/features/proposals/__tests__/schemas.test.ts` `apps/web/features/proposals/__tests__/proposalPricing.integration.test.ts` `apps/web/features/creditNotes/__tests__/schemas.test.ts` `apps/web/features/creditNotes/__tests__/creditNotePricing.integration.test.ts` `apps/web/features/expenses/__tests__/schemas.test.ts` `apps/web/features/expenses/__tests__/mutations.integration.test.ts` `apps/web/features/settings/tax-rates/__tests__/schemas.test.ts` `apps/web/features/settings/tax-rates/__tests__/mutations.integration.test.ts` `apps/web/features/settings/tax-rates/components/TaxRatesSettingsPage/__tests__/TaxRateFormDialog.test.tsx` `apps/web/features/settings/invoicing/__tests__/schemas.test.ts` `apps/web/features/settings/invoicing/__tests__/mutations.integration.test.ts`
+Enforced by: `packages/core/__tests__/decimal.test.ts` `packages/core/__tests__/money.test.ts` `apps/web/components/ui/__tests__/NumberInput.test.tsx` `apps/web/database/__tests__/decimalColumns.test.ts` `apps/web/features/invoices/__tests__/schemas.test.ts` `apps/web/features/invoices/__tests__/invoiceDecimals.integration.test.ts` `apps/web/features/api/__tests__/routes.integration.test.ts` `apps/web/features/proposals/__tests__/schemas.test.ts` `apps/web/features/proposals/__tests__/proposalPricing.integration.test.ts` `apps/web/features/creditNotes/__tests__/schemas.test.ts` `apps/web/features/creditNotes/__tests__/creditNotePricing.integration.test.ts` `apps/web/features/expenses/__tests__/schemas.test.ts` `apps/web/features/expenses/__tests__/mutations.integration.test.ts` `apps/web/features/settings/tax-rates/__tests__/schemas.test.ts` `apps/web/features/settings/tax-rates/__tests__/mutations.integration.test.ts` `apps/web/features/settings/tax-rates/components/TaxRatesSettingsPage/__tests__/TaxRateFormDialog.test.tsx` `apps/web/features/settings/invoicing/__tests__/schemas.test.ts` `apps/web/features/settings/invoicing/__tests__/mutations.integration.test.ts`
 
 ### Requirement: Displayed digits follow the table
 
@@ -149,6 +150,10 @@ currency, a unit price with at least those and at most ten, and a quantity or a 
 most six and no trailing zeros. They SHALL NOT use the decimals `Intl` has for a currency. The
 exception is the compact format, which SHALL show an amount of 10,000 major units or more, of either
 sign, in the compact notation of the locale with at most one decimal.
+
+In the CSV file of a report, amounts and hours SHALL have a point before their decimals whatever the
+locale, because they are values to sum. The tax rate of a row is a label, and SHALL read there as it
+does on the page, in the number format of the instance's locale.
 
 #### Scenario: Currencies for which Intl shows other decimals
 
@@ -180,8 +185,13 @@ sign, in the compact notation of the locale with at most one decimal.
 - WHEN a report whose rows are in JPY or KWD is exported to CSV
 - THEN an hour and a half reads 1.50, whatever the currency of the row
 
+#### Scenario: A tax rate in a report
+
+- WHEN an instance whose locale is German exports tax of 9.98 charged at 9.975 % to CSV
+- THEN the rate reads 9,975% and the tax 9.98
+
 <!-- prettier-ignore -->
-Enforced by: `packages/core/__tests__/format.test.ts` `packages/core/__tests__/money.test.ts` `apps/web/features/reports/services/__tests__/buildReportCsvRows.test.ts`
+Enforced by: `packages/core/__tests__/format.test.ts` `packages/core/__tests__/money.test.ts` `apps/web/features/reports/services/__tests__/buildReportCsvRows.test.ts` `apps/web/features/reports/__tests__/queries.integration.test.ts` `apps/web/features/reports/__tests__/mutations.integration.test.ts`
 
 ## How it works
 

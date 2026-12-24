@@ -7,6 +7,7 @@ import {
   makeInvoice,
   makeLineItem,
   makeProject,
+  makeSettings,
   makeTaxRate,
   makeTimeEntry
 } from "@/tests/factories"
@@ -182,6 +183,26 @@ describe("getReportsPageData: tax summary", () => {
       expect.objectContaining({ label: "Combined", sublabel: "9.123456%" })
     ])
     expect(data.filterOptions.taxRates).toEqual([{ id: taxRate.id, label: "Combined (9.123456%)" }])
+  })
+
+  test("names a rate in the number format of the instance", async () => {
+    await makeSettings({ defaultLocale: "de-DE" })
+
+    const taxRate = await makeTaxRate({ name: "QST", percentage: "9.975" })
+    const invoice = await makeIssuedInvoice()
+
+    await makeLineItem({
+      invoiceId: invoice.id,
+      taxRateId: taxRate.id,
+      taxPercentageSnapshot: "9.975"
+    })
+
+    const data = await getReportsPageData({ report: "taxSummary" })
+
+    expect(findGroup(data.result.groups, "EUR")?.rows).toEqual([
+      expect.objectContaining({ label: "QST", sublabel: "9,975%" })
+    ])
+    expect(data.filterOptions.taxRates).toEqual([{ id: taxRate.id, label: "QST (9,975%)" }])
   })
 
   test("subtracts a credit note's tax from the rate it was raised at", async () => {

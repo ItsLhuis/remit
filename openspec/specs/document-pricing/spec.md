@@ -77,6 +77,11 @@ note shows them. A discount SHALL be shown the way it was typed, as a percentage
 - WHEN a line of 1.234567 hours taxed at 9.975 % is on a document whose locale is English
 - THEN it reads 1.234567 and 9.975%
 
+#### Scenario: A line in another number format
+
+- WHEN the same line is on a document whose locale is German
+- THEN it reads 1,234567 and 9,975%
+
 #### Scenario: A line of whole numbers
 
 - WHEN a line of two units taxed at 23 % is on a document
@@ -89,7 +94,7 @@ note shows them. A discount SHALL be shown the way it was typed, as a percentage
 - THEN they read 12.5%, €5.00 and nothing
 
 <!-- prettier-ignore -->
-Enforced by: `apps/web/features/invoices/services/__tests__/invoiceRenderData.test.ts` `apps/web/features/invoices/__tests__/invoiceDecimals.integration.test.ts` `apps/web/features/proposals/services/__tests__/proposalRenderData.test.ts` `apps/web/features/proposals/__tests__/proposalPricing.integration.test.ts` `apps/web/features/creditNotes/services/__tests__/creditNoteRenderData.test.ts` `apps/web/features/creditNotes/__tests__/creditNotePricing.integration.test.ts`
+Enforced by: `apps/web/features/invoices/services/__tests__/invoiceRenderData.test.ts` `apps/web/features/invoices/components/__tests__/InvoiceLineItemsTable.test.tsx` `apps/web/features/invoices/__tests__/invoiceDecimals.integration.test.ts` `apps/web/features/proposals/services/__tests__/proposalRenderData.test.ts` `apps/web/features/proposals/__tests__/proposalPricing.integration.test.ts` `apps/web/features/creditNotes/services/__tests__/creditNoteRenderData.test.ts` `apps/web/features/creditNotes/__tests__/creditNotePricing.integration.test.ts`
 
 ## How it works
 
@@ -122,4 +127,6 @@ rule for credit notes could change the total of an invoice.
 
 ## Known limits
 
-None.
+- GAP-8: Every amount is stored in hundredths, so a line in a currency with no decimals can be worth
+  a fraction and be shown rounded: two lines of 333 JPY taxed at 10 % read 366 each, and their
+  total 733.
