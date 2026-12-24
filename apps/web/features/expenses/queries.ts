@@ -15,7 +15,7 @@ import {
   type SQL
 } from "drizzle-orm"
 
-import { formatCentsForInput } from "@remit/core"
+import { formatCentsForInput, normalizeDecimal } from "@remit/core"
 
 import { database } from "@/database"
 import { clients, expenses, projects, uploads } from "@/database/schema"
@@ -31,7 +31,11 @@ import {
   type ExpenseListQuery,
   type ExpenseSortField
 } from "./schemas"
-import { calculateRebillableCents, summarizeExpenses } from "./services"
+import {
+  calculateDisplayedRebillableCents,
+  calculateRebillableCents,
+  summarizeExpenses
+} from "./services"
 import {
   type ExpenseClientOption,
   type ExpenseFormData,
@@ -198,7 +202,7 @@ export async function getExpenseForEdit(input: unknown): Promise<ExpenseFormData
     category: expense.category,
     description: expense.description,
     rebillable: expense.rebillable,
-    markupPercentage: expense.markupPercentage === null ? "" : String(expense.markupPercentage),
+    markupPercentage: expense.markupPercentage ?? "",
     receipt: expense.receipt
       ? {
           objectKey: expense.receipt.path,
@@ -242,7 +246,7 @@ export async function listUnbilledExpenses(input: unknown): Promise<UnbilledExpe
 
   return rows.map((row) => {
     const amountCents = Number(row.amountCents)
-    const markupPercentage = row.markupPercentage === null ? null : Number(row.markupPercentage)
+    const markupPercentage = normalizeDecimal(row.markupPercentage)
 
     return {
       id: row.id,
@@ -304,7 +308,7 @@ async function getExpensesSummary(defaultCurrency: string): Promise<ExpensesSumm
       amountCents: Number(row.amountCents),
       currency: row.currency,
       rebillable: row.rebillable,
-      markupPercentage: toMarkupPercentage(row.markupPercentage),
+      markupPercentage: row.markupPercentage,
       invoicedInId: row.invoicedInId
     }))
   )
@@ -429,13 +433,9 @@ function getInvoicedCondition(values: ExpenseListQuery["invoiced"]): SQL | undef
   return values[0] === "unbilled" ? isNull(expenses.invoicedInId) : isNotNull(expenses.invoicedInId)
 }
 
-function toMarkupPercentage(value: string | null): number | null {
-  return value === null ? null : Number(value)
-}
-
 function toExpenseListItem(row: ExpenseRow, defaultCurrency: string): ExpenseListItem {
   const amountCents = Number(row.amountCents)
-  const markupPercentage = toMarkupPercentage(row.markupPercentage)
+  const markupPercentage = normalizeDecimal(row.markupPercentage)
   const currency = row.currency || defaultCurrency
 
   return {
@@ -451,7 +451,7 @@ function toExpenseListItem(row: ExpenseRow, defaultCurrency: string): ExpenseLis
     currency,
     rebillable: row.rebillable,
     markupPercentage,
-    rebillableCents: calculateRebillableCents({
+    rebillableCents: calculateDisplayedRebillableCents({
       amountCents,
       rebillable: row.rebillable,
       markupPercentage

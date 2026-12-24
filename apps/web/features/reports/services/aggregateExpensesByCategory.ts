@@ -1,6 +1,6 @@
 import { toReportResult, type ReportColumnId, type ReportResult } from "./reportTable"
 
-// `rebillableCents` is resolved by the caller through `calculateRebillableCents` from
+// `rebillableCents` is resolved by the caller through `calculateDisplayedRebillableCents` from
 // features/expenses, so the markup a report totals is the same arithmetic the expense list shows.
 export type ExpenseReportRow = {
   category: string

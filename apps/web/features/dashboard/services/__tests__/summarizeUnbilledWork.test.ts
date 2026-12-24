@@ -52,9 +52,31 @@ describe("summarizeUnbilledWork", () => {
   })
 
   test("applies the markup to a rebillable expense", () => {
-    const work = summarizeUnbilledWork([], [makeExpense({ markupPercentage: 15 })], "EUR")
+    const work = summarizeUnbilledWork([], [makeExpense({ markupPercentage: "15" })], "EUR")
 
     expect(work.expenseCents).toBe(5750)
+  })
+
+  // 2,934 seconds at 95.00 are 77.425 and 27.50 with 1.4 % on top is 27.885: both end in a half
+  // cent that floats round down.
+  test("values work to the cent the time and expense lists show", () => {
+    const work = summarizeUnbilledWork(
+      [makeTime({ durationSeconds: 2934, hourlyRateSnapshotCents: 9500 })],
+      [makeExpense({ amountCents: 2750, markupPercentage: "1.40" })],
+      "EUR"
+    )
+
+    expect(work).toMatchObject({ timeCents: 7743, expenseCents: 2789, totalCents: 10_532 })
+  })
+
+  test("counts work whose value is too large to hold as zero", () => {
+    const work = summarizeUnbilledWork(
+      [makeTime({ durationSeconds: 7200, hourlyRateSnapshotCents: 9_007_199_254_740_991 })],
+      [makeExpense({ amountCents: 9_007_199_254_740_991, markupPercentage: "10" })],
+      "EUR"
+    )
+
+    expect(work).toMatchObject({ timeEntryCount: 1, expenseCount: 1, totalCents: 0 })
   })
 
   test("bills an expense with no markup at cost", () => {

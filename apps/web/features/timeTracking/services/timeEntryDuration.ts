@@ -1,3 +1,5 @@
+import { prorateAmount, zeroIfTooLarge } from "@remit/core"
+
 export const SECONDS_PER_HOUR = 3600
 
 const MILLISECONDS_PER_SECOND = 1000
@@ -24,14 +26,18 @@ export function computeDurationSeconds(startedAt: Date, endedAt: Date): number |
   return Math.floor(elapsedMilliseconds / MILLISECONDS_PER_SECOND)
 }
 
-// The single place a duration becomes money. Every caller — the per-row amount a table cell shows,
-// the unbilled totals in `aggregateBillableHours` — goes through here, so the row a freelancer reads
-// and the total above it can never disagree about where the half-cent went.
+// The value of an entry, to the second. Every caller — the per-row amount a table cell shows, the
+// unbilled totals in `aggregateBillableHours`, the time report, the dashboard — goes through here,
+// so the row a freelancer reads and the total above it can never disagree about where the half-cent
+// went. All of them only show it: billing prices the hours of a line instead
+// (features/invoices/services/billableConversion.ts).
 export function calculateEntryAmountCents(
   durationSeconds: number | null,
   hourlyRateCents: number
 ): number {
-  return Math.round(((durationSeconds ?? 0) / SECONDS_PER_HOUR) * hourlyRateCents)
+  return zeroIfTooLarge(() =>
+    prorateAmount(hourlyRateCents, durationSeconds ?? 0, SECONDS_PER_HOUR)
+  )
 }
 
 export function toDurationParts(totalSeconds: number): DurationParts {

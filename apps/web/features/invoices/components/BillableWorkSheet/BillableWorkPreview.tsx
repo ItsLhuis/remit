@@ -5,7 +5,7 @@ import {
   getAmountDigits,
   priceLine,
   toMajorUnits,
-  UnsafeAmountError
+  zeroIfTooLarge
 } from "@remit/core"
 
 import { useTranslation } from "@/lib/i18n"
@@ -37,20 +37,14 @@ function toLineKey(line: BillableLineDraft): string {
   return source ?? `${line.description}|${line.unitPriceCents}`
 }
 
-// Priced by the operation the billing action uses, so the sheet shows what the invoice will say. An
-// amount too large to hold reads as zero, because letting the refusal through while React renders
-// would take the page down; the action refuses it with a message.
+// Priced by the operation the billing action uses, so the sheet shows what the invoice will say.
 function toLineCents({ quantity, unitPriceCents }: BillableLineDraft, currency: string): number {
-  try {
-    return priceLine(
-      { quantity: String(quantity), unitPrice: toMajorUnits(unitPriceCents, currency) },
+  return zeroIfTooLarge(() =>
+    priceLine(
+      { quantity, unitPrice: toMajorUnits(unitPriceCents, currency) },
       getAmountDigits(currency)
     )
-  } catch (error) {
-    if (!(error instanceof UnsafeAmountError)) throw error
-
-    return 0
-  }
+  )
 }
 
 type BillableWorkPreviewProps = {

@@ -1,6 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
 
-import { computeDurationSeconds, toDurationParts } from "../timeEntryDuration"
+import {
+  calculateEntryAmountCents,
+  computeDurationSeconds,
+  toDurationParts
+} from "../timeEntryDuration"
 
 describe("computeDurationSeconds", () => {
   beforeEach(() => {
@@ -84,6 +88,23 @@ describe("computeDurationSeconds", () => {
     const result = computeDurationSeconds(new Date("not a date"), new Date())
 
     expect(result).toBeNull()
+  })
+})
+
+describe("calculateEntryAmountCents", () => {
+  // 2,934 seconds at 95.00 are 77.425 and 522 seconds at 125.00 are 18.125. Floats give 77.42 and
+  // 18.12.
+  test("rounds an exact half cent up", () => {
+    expect(calculateEntryAmountCents(2934, 9500)).toBe(7743)
+    expect(calculateEntryAmountCents(522, 12_500)).toBe(1813)
+  })
+
+  test("prices an entry that is still running at zero", () => {
+    expect(calculateEntryAmountCents(null, 9500)).toBe(0)
+  })
+
+  test("shows zero for an amount too large to hold", () => {
+    expect(calculateEntryAmountCents(7200, 9_007_199_254_740_991)).toBe(0)
   })
 })
 

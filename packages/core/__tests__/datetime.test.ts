@@ -1,6 +1,20 @@
 import { describe, expect, test } from "vitest"
 
-import { fromDateTimeLocalValue, toDateTimeLocalValue } from "../datetime"
+import { fromDateTimeLocalValue, toDateTimeLocalValue, toHundredthHours } from "../datetime"
+
+// A hundredth of an hour is 36 seconds. 2,147,483,610 is the last half of one that an `integer`
+// column holds, and 522 is a half that a float loses when the seconds become hours first.
+test.each([
+  [0, 0],
+  [17, 0],
+  [18, 1],
+  [522, 15],
+  [3600, 100],
+  [2_147_483_609, 59_652_322],
+  [2_147_483_610, 59_652_323]
+])("rounds %d seconds to %d hundredths of an hour", (seconds, hundredths) => {
+  expect(toHundredthHours(seconds)).toBe(hundredths)
+})
 
 // Both helpers are defined in terms of the host's local zone, so assertions are written as
 // round-trips and as zone-independent invariants rather than against fixed wall-clock strings, which

@@ -168,7 +168,7 @@ export function toApiExpense(expense: ExpenseListItem): ApiExpense {
     amountCents: expense.amountCents,
     currency: expense.currency,
     rebillable: expense.rebillable,
-    markupPercentage: expense.markupPercentage,
+    markupPercentage: expense.markupPercentage === null ? null : Number(expense.markupPercentage),
     rebillableCents: expense.rebillableCents,
     invoiceId: expense.invoicedInId,
     hasReceipt: expense.receipt !== null

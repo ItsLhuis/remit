@@ -19,7 +19,8 @@ import {
   rescaleAmount,
   toMajorUnits,
   toSafeAmount,
-  UnsafeAmountError
+  UnsafeAmountError,
+  zeroIfTooLarge
 } from "../money"
 
 describe("getAmountDigits", () => {
@@ -438,6 +439,20 @@ describe("prorateAmount", () => {
   test("throws when the amount or the result is beyond the safe integer range", () => {
     expect(() => prorateAmount(2 ** 53, 0, 1)).toThrow("safe integer")
     expect(() => prorateAmount(9007199254740991, 2, 1)).toThrow("safe integer")
+  })
+})
+
+describe("zeroIfTooLarge", () => {
+  test("returns the amount that was calculated", () => {
+    expect(zeroIfTooLarge(() => prorateAmount(9500, 2934, 3600))).toBe(7743)
+  })
+
+  test("returns zero for an amount too large to hold", () => {
+    expect(zeroIfTooLarge(() => prorateAmount(Number.MAX_SAFE_INTEGER, 7200, 3600))).toBe(0)
+  })
+
+  test("lets any other failure through", () => {
+    expect(() => zeroIfTooLarge(() => calculatePercentage(1000, "ten"))).toThrow(/plain decimal/)
   })
 })
 

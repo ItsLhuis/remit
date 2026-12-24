@@ -72,7 +72,7 @@ function toEditFormData(expense: ExpenseListItem | null): ExpenseFormData | null
     category: expense.category,
     description: expense.description,
     rebillable: expense.rebillable,
-    markupPercentage: expense.markupPercentage === null ? "" : String(expense.markupPercentage),
+    markupPercentage: expense.markupPercentage ?? "",
     receipt: expense.receipt
       ? {
           objectKey: expense.receipt.path,
@@ -319,7 +319,7 @@ const ExpensesListPage = ({ data }: ExpensesListPageProps) => {
           expenses={billExpenses.map((expense) =>
             toBillableExpense(
               expense,
-              expense.markupPercentage === null || expense.markupPercentage === 0
+              expense.markupPercentage === null || expense.markupPercentage === "0"
                 ? null
                 : t("invoices.billable.markupSuffix", { percentage: expense.markupPercentage })
             )

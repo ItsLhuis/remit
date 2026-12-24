@@ -158,6 +158,19 @@ export function toSafeAmount(value: bigint | number | string): number {
   return amount
 }
 
+// For an amount that is only shown. The refusal of one too large to hold would take down the whole
+// page, report or API answer that shows it, so that amount reads as zero there. A write calls the
+// operation itself, so that its action can answer the refusal with a message.
+export function zeroIfTooLarge(calculate: () => number): number {
+  try {
+    return calculate()
+  } catch (error) {
+    if (!(error instanceof UnsafeAmountError)) throw error
+
+    return 0
+  }
+}
+
 // The unit price is in major units and `digits` is the number of decimals of the amount returned.
 // The product is exact, so this is the only rounding between what was typed and the amount.
 export function priceLine(

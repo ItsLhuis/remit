@@ -236,6 +236,50 @@ describe("getReportsPageData: time and expenses", () => {
     expect(getTotal(group, 2)).toBe(15_000)
   })
 
+  // Each entry is worth 77.425, so rounding the entries gives 154.86 where rounding their sum would
+  // give 154.85. Floats round each one down.
+  test("adds up the value the time list shows for each entry", async () => {
+    const project = await makeProject({ currency: "EUR" })
+
+    await makeTimeEntry({
+      projectId: project.id,
+      durationSeconds: 2934,
+      hourlyRateSnapshotCents: 9500
+    })
+    await makeTimeEntry({
+      projectId: project.id,
+      durationSeconds: 2934,
+      hourlyRateSnapshotCents: 9500
+    })
+
+    const data = await getReportsPageData({ report: "timeByProject" })
+
+    expect(getTotal(findGroup(data.result.groups, "EUR"), 2)).toBe(15_486)
+  })
+
+  test("still reports work whose value is too large to hold", async () => {
+    const project = await makeProject({ currency: "EUR" })
+
+    await makeTimeEntry({
+      projectId: project.id,
+      durationSeconds: 7200,
+      hourlyRateSnapshotCents: 9_007_199_254_740_991
+    })
+    await makeExpense({
+      amountCents: 9_007_199_254_740_991,
+      rebillable: true,
+      markupPercentage: "10"
+    })
+
+    const time = await getReportsPageData({ report: "timeByProject" })
+    const spending = await getReportsPageData({ report: "expensesByCategory" })
+
+    expect(getTotal(findGroup(time.result.groups, "EUR"), 1)).toBe(7200)
+    expect(getTotal(findGroup(time.result.groups, "EUR"), 2)).toBe(0)
+    expect(getTotal(findGroup(spending.result.groups, "EUR"), 1)).toBe(9_007_199_254_740_991)
+    expect(getTotal(findGroup(spending.result.groups, "EUR"), 2)).toBe(0)
+  })
+
   test("prices a project with no currency of its own in the instance default", async () => {
     const client = await makeClient({ currency: null })
     const project = await makeProject({ clientId: client.id, currency: null })

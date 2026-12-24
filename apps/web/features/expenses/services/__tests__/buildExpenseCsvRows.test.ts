@@ -55,7 +55,7 @@ describe("buildExpenseCsvRows", () => {
 
   test("writes the marked-up amount rather than the raw cost when a markup applies", () => {
     const [, row] = buildExpenseCsvRows({
-      expenses: [expense({ markupPercentage: 10 })],
+      expenses: [expense({ markupPercentage: "10" })],
       headers,
       booleans
     })
@@ -72,6 +72,16 @@ describe("buildExpenseCsvRows", () => {
     })
 
     expect(row?.[7]).toBe("No")
+    expect(row?.[9]).toBe("0.00")
+  })
+
+  test("writes a zero rebillable amount when the marked-up one is too large to hold", () => {
+    const [, row] = buildExpenseCsvRows({
+      expenses: [expense({ amountCents: 9_007_199_254_740_991, markupPercentage: "10" })],
+      headers,
+      booleans
+    })
+
     expect(row?.[9]).toBe("0.00")
   })
 

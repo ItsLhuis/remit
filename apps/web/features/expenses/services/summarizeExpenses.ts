@@ -1,10 +1,10 @@
-import { calculateRebillableCents } from "./expenseRebilling"
+import { calculateDisplayedRebillableCents } from "./expenseRebilling"
 
 export type ExpenseAggregateRow = {
   amountCents: number
   currency: string
   rebillable: boolean
-  markupPercentage: number | null
+  markupPercentage: string | null
   invoicedInId: string | null
 }
 
@@ -26,7 +26,7 @@ export function summarizeExpenses(rows: ExpenseAggregateRow[]): ExpensesAggregat
   }
 
   for (const row of rows) {
-    const rebillableCents = calculateRebillableCents(row)
+    const rebillableCents = calculateDisplayedRebillableCents(row)
 
     aggregate.totalCentsByCurrency[row.currency] =
       (aggregate.totalCentsByCurrency[row.currency] ?? 0) + row.amountCents

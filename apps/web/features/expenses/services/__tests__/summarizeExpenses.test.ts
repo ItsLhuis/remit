@@ -29,11 +29,21 @@ describe("summarizeExpenses", () => {
 
   test("counts only rebillable expenses towards the rebillable total, with markup applied", () => {
     const result = summarizeExpenses([
-      row({ markupPercentage: 20 }),
+      row({ markupPercentage: "20" }),
       row({ rebillable: false, amountCents: 5000 })
     ])
 
     expect(result.rebillableCentsByCurrency.EUR).toBe(12_000)
+  })
+
+  test("counts a marked-up amount too large to hold as zero", () => {
+    const result = summarizeExpenses([
+      row({ amountCents: 9_007_199_254_740_991, markupPercentage: "10" }),
+      row({ markupPercentage: "20" })
+    ])
+
+    expect(result.rebillableCentsByCurrency.EUR).toBe(12_000)
+    expect(result.unbilledRebillableCentsByCurrency.EUR).toBe(12_000)
   })
 
   test("excludes an already invoiced expense from the unbilled total", () => {

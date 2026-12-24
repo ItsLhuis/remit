@@ -1,3 +1,5 @@
+import { formatHundredthHours, toHundredthHours, toPlainDecimal } from "@remit/core"
+
 export type BillableGrouping = "entry" | "task" | "project"
 
 export type BillableTimeEntryRow = {
@@ -41,7 +43,7 @@ export type BillableConversionInput = {
 export type BillableLineDraft = {
   description: string
   unit: string | null
-  quantity: number
+  quantity: string
   unitPriceCents: number
   sourceTimeEntryId: string | null
   sourceExpenseId: string | null
@@ -62,20 +64,10 @@ export type BillableConversionPlan =
       unbillableTimeEntryIds: string[]
     }
 
-const SECONDS_PER_HOUR = 3600
-
-// `line_items.quantity` is numeric(10,2), so the hundredth of an hour is the finest unit that
-// survives the write. Rounding coarser — to the quarter hour, say — is a billing policy nobody has
-// agreed to here, and inventing one would move a client's total.
-const HOURS_SCALE = 100
-
-// Not imported from features/timeTracking: a pure service reaching a feature's client-safe barrel
-// would drag that feature's component graph in and cost this file the millisecond tests a pure
-// service exists for. 3600 is a fact rather than a shared contract.
-function toBilledHours(totalSeconds: number): number {
-  return Math.round((totalSeconds / SECONDS_PER_HOUR) * HOURS_SCALE) / HOURS_SCALE
-}
-
+// Time is billed in hundredths of an hour. `line_items.quantity` is numeric(10,2), so that is the
+// finest unit that survives the write. Rounding coarser — to the quarter hour, say — is a billing
+// policy nobody has agreed to here, and inventing one would move a client's total.
+//
 // Time is summed first and rounded once per line, never rounded per entry and then summed: a line
 // carries exactly one quantity, so there is exactly one number to round, and rounding n times before
 // adding would drift by up to n half-hundredths of an hour against the seconds actually worked.
@@ -102,7 +94,7 @@ export function planBillableConversion({
   const unbillableTimeEntryIds: string[] = []
 
   for (const group of groupTimeEntries(timeEntries, grouping)) {
-    if (toBilledHours(group.totalSeconds) > 0) {
+    if (toHundredthHours(group.totalSeconds) > 0) {
       billableGroups.push(group)
 
       continue
@@ -232,11 +224,13 @@ function toGroupDescription(row: BillableTimeEntryRow, grouping: BillableGroupin
 // grouped line would assert of that line a fact true of only part of it, and
 // `time_entries.invoiced_in_id` already carries the complete "billed on that invoice" answer for
 // every entry in the group (ARCHITECTURE.md, "Data model principles").
+//
+// The quantity has no trailing zeros because the billing sheet prints it as it is.
 function toTimeLineDraft(group: TimeEntryGroup, hourUnit: string): BillableLineDraft {
   return {
     description: group.description,
     unit: hourUnit,
-    quantity: toBilledHours(group.totalSeconds),
+    quantity: toPlainDecimal(formatHundredthHours(toHundredthHours(group.totalSeconds))),
     unitPriceCents: group.hourlyRateSnapshotCents,
     sourceTimeEntryId: group.entryIds.length === 1 ? (group.entryIds[0] ?? null) : null,
     sourceExpenseId: null
@@ -253,7 +247,7 @@ function toExpenseLineDraft(expense: BillableExpenseRow): BillableLineDraft {
       ? `${expense.description} ${expense.descriptionSuffix}`
       : expense.description,
     unit: null,
-    quantity: 1,
+    quantity: "1",
     unitPriceCents: expense.rebillableCents,
     sourceTimeEntryId: null,
     sourceExpenseId: expense.id

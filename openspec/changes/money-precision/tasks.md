@@ -130,7 +130,7 @@ step or an upgrade note (`AGENTS.md`, owner decision 2).
   - Verify: `pnpm exec vitest run apps/web/features/proposals apps/web/features/creditNotes` and
     `IT features/proposals features/creditNotes features/invoices`
 
-- [ ] 8. Price time, expenses and retainers with exact arithmetic
+- [x] 8. Price time, expenses and retainers with exact arithmetic
   - Do:
     - `timeEntryDuration.ts`, `expenseRebilling.ts`, `billableConversion.ts` and `retainerPool.ts`
       use the core operations. The dashboard and reports read markup as a decimal string.

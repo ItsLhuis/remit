@@ -34,7 +34,6 @@ export {
   computeNextRunDate,
   shouldGenerateInvoice,
   toBlueprintLines,
-  toConsumedHours,
   toRetainerTerms,
   toUtcDay,
   type NextRunDateInput,

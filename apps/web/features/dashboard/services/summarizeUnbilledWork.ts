@@ -1,4 +1,6 @@
-const SECONDS_PER_HOUR = 3600
+import { calculateDisplayedRebillableCents } from "@/features/expenses/services"
+
+import { calculateEntryAmountCents } from "@/features/timeTracking/services"
 
 export type UnbilledTimeRow = {
   currency: string
@@ -9,7 +11,7 @@ export type UnbilledTimeRow = {
 export type UnbilledExpenseRow = {
   currency: string
   amountCents: number
-  markupPercentage: number | null
+  markupPercentage: string | null
 }
 
 export type UnbilledWork = {
@@ -41,7 +43,7 @@ export function summarizeUnbilledWork(
   for (const row of timeRows) {
     if (row.currency !== currency || row.durationSeconds <= 0) continue
 
-    timeCents += Math.round((row.durationSeconds / SECONDS_PER_HOUR) * row.hourlyRateSnapshotCents)
+    timeCents += calculateEntryAmountCents(row.durationSeconds, row.hourlyRateSnapshotCents)
     timeSeconds += row.durationSeconds
     timeEntryCount += 1
   }
@@ -52,9 +54,11 @@ export function summarizeUnbilledWork(
   for (const row of expenseRows) {
     if (row.currency !== currency) continue
 
-    const markup = row.markupPercentage ?? 0
-
-    expenseCents += row.amountCents + Math.round((row.amountCents * markup) / 100)
+    expenseCents += calculateDisplayedRebillableCents({
+      amountCents: row.amountCents,
+      rebillable: true,
+      markupPercentage: row.markupPercentage
+    })
     expenseCount += 1
   }
 

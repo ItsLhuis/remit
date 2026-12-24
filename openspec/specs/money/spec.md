@@ -238,6 +238,9 @@ its invoice. A line's unit price is stored as an amount and reaches the calculat
 A document too large to hold is refused by the action that saves it; a recurring schedule has no
 action to answer, so its job fails and raises no invoice.
 
+The `unbilled-work` capability values time, expenses and the overage of a retainer with the same
+operations.
+
 The average on the credit notes page is the mean of the notes in the currency with the largest sum,
 rounded once (`summarizeCreditNotes.ts`).
 
@@ -277,5 +280,4 @@ accepting it on a new record, which would start new business in a currency that 
 ## Known limits
 
 - GAP-8: Every amount is stored in hundredths, so a KWD amount whose third decimal is not zero
-  cannot be stored. Late fees, time, expenses and retainers do not use the core operations and round
-  from floats.
+  cannot be stored. Late fees do not use the core operations and round from floats.

@@ -1,15 +1,18 @@
 import { describe, expect, test } from "vitest"
 
-import { calculateRetainerUsage, toConsumedHours, toRetainerTerms } from "../retainerPool"
+import { UnsafeAmountError } from "@remit/core"
+
+import { calculateRetainerUsage, toRetainerTerms } from "../retainerPool"
 
 const terms = { includedHours: 10, overageRateCents: 8500 }
 
 describe("within the pool", () => {
   test("bills nothing and reports the remaining hours", () => {
-    const usage = calculateRetainerUsage(terms, 6)
+    const usage = calculateRetainerUsage(terms, 21_600)
 
+    expect(usage.consumedHours).toBe(6)
     expect(usage.remainingHours).toBe(4)
-    expect(usage.overageHours).toBe(0)
+    expect(usage.overageHundredthHours).toBe(0)
     expect(usage.overageCents).toBe(0)
     expect(usage.exhausted).toBe(false)
   })
@@ -22,7 +25,7 @@ describe("within the pool", () => {
   })
 
   test("clamps a negative consumption to zero", () => {
-    const usage = calculateRetainerUsage(terms, -3)
+    const usage = calculateRetainerUsage(terms, -60)
 
     expect(usage.consumedHours).toBe(0)
     expect(usage.remainingHours).toBe(10)
@@ -31,7 +34,7 @@ describe("within the pool", () => {
 
 describe("exhaustion", () => {
   test("reports exhaustion when the pool is consumed exactly", () => {
-    const usage = calculateRetainerUsage(terms, 10)
+    const usage = calculateRetainerUsage(terms, 36_000)
 
     expect(usage.exhausted).toBe(true)
     expect(usage.remainingHours).toBe(0)
@@ -39,7 +42,7 @@ describe("exhaustion", () => {
   })
 
   test("reports exhaustion once consumption passes the pool", () => {
-    const usage = calculateRetainerUsage(terms, 10.25)
+    const usage = calculateRetainerUsage(terms, 36_001)
 
     expect(usage.exhausted).toBe(true)
   })
@@ -53,32 +56,50 @@ describe("exhaustion", () => {
 
 describe("overage", () => {
   test("bills only the hours beyond the pool", () => {
-    const usage = calculateRetainerUsage(terms, 12.5)
+    const usage = calculateRetainerUsage(terms, 45_000)
 
-    expect(usage.overageHours).toBe(2.5)
+    expect(usage.overageHundredthHours).toBe(250)
     expect(usage.overageCents).toBe(21_250)
     expect(usage.remainingHours).toBe(0)
   })
 
-  test("rounds the amount to whole cents rather than the hours", () => {
-    const usage = calculateRetainerUsage({ includedHours: 0, overageRateCents: 10_000 }, 1 / 3)
+  // Twenty minutes are 0.33 of an hour on the line, so the amount is 0.33 × 85.00 and not a third
+  // of 85.00: a client who multiplies the line has to arrive at its total.
+  test("prices the hours that the line shows", () => {
+    const usage = calculateRetainerUsage({ includedHours: 0, overageRateCents: 8500 }, 1200)
 
-    expect(usage.overageCents).toBe(3333)
+    expect(usage.overageHundredthHours).toBe(33)
+    expect(usage.overageCents).toBe(2805)
   })
 
-  // Rounding once at the end is the point: rounding each quarter-hour to cents first and summing
-  // would drift, and this asserts the whole-pool figure rather than a per-entry one.
-  test("does not accumulate rounding error across fractional hours", () => {
-    const usage = calculateRetainerUsage({ includedHours: 0, overageRateCents: 3333 }, 0.25 * 7)
+  // 1.75 × 33.33 is 58.3275.
+  test("rounds an amount that is no whole number of cents", () => {
+    const usage = calculateRetainerUsage({ includedHours: 0, overageRateCents: 3333 }, 6300)
 
+    expect(usage.overageHundredthHours).toBe(175)
     expect(usage.overageCents).toBe(5833)
   })
 
-  test("bills nothing when the overage rate is zero", () => {
-    const usage = calculateRetainerUsage({ includedHours: 2, overageRateCents: 0 }, 9)
+  // Half a hundredth of an hour is 18 seconds.
+  test("bills nothing for less than half a hundredth of an hour", () => {
+    const below = calculateRetainerUsage(terms, 36_017)
+    const half = calculateRetainerUsage(terms, 36_018)
 
-    expect(usage.overageHours).toBe(7)
+    expect(below).toMatchObject({ overageHundredthHours: 0, overageCents: 0, exhausted: true })
+    expect(half).toMatchObject({ overageHundredthHours: 1, overageCents: 85 })
+  })
+
+  test("bills nothing when the overage rate is zero", () => {
+    const usage = calculateRetainerUsage({ includedHours: 2, overageRateCents: 0 }, 32_400)
+
+    expect(usage.overageHundredthHours).toBe(700)
     expect(usage.overageCents).toBe(0)
+  })
+
+  test("refuses an amount too large to hold", () => {
+    const priceless = { includedHours: 0, overageRateCents: 9_007_199_254_740_991 }
+
+    expect(() => calculateRetainerUsage(priceless, 7200)).toThrow(UnsafeAmountError)
   })
 })
 
@@ -96,15 +117,5 @@ describe("toRetainerTerms", () => {
     { includedHours: null, overageRateCents: 8500 }
   ])("returns null for the half-configured pair %j", (schedule) => {
     expect(toRetainerTerms(schedule)).toBeNull()
-  })
-})
-
-describe("toConsumedHours", () => {
-  test("converts whole seconds to fractional hours", () => {
-    expect(toConsumedHours(5400)).toBe(1.5)
-  })
-
-  test("clamps a negative duration to zero", () => {
-    expect(toConsumedHours(-60)).toBe(0)
   })
 })

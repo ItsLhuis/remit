@@ -153,6 +153,39 @@ describe("time entry filters", () => {
     expect(result.rows[0]?.amountCents).toBe(18_000)
   })
 
+  // 2,934 seconds at 95.00 are 77.425, which floats round down.
+  test("rounds an exact half cent up", async () => {
+    await makeTimeEntry({ durationSeconds: 2934, hourlyRateSnapshotCents: 9500 })
+
+    const result = await listWith({})
+
+    expect(result.rows[0]?.amountCents).toBe(7743)
+  })
+
+  test("still lists every entry when the value of one is too large to hold", async () => {
+    const { getTimeTrackingPageData } = await import("../queries")
+
+    const project = await makeProject({ currency: "EUR" })
+
+    await makeTimeEntry({
+      projectId: project.id,
+      durationSeconds: 7200,
+      hourlyRateSnapshotCents: 9_007_199_254_740_991
+    })
+    await makeTimeEntry({ projectId: project.id, hourlyRateSnapshotCents: 9500 })
+
+    const data = await getTimeTrackingPageData({})
+
+    expect(data.entries).toHaveLength(2)
+    expect(data.entries).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ durationSeconds: 7200, amountCents: 0 }),
+        expect.objectContaining({ durationSeconds: 3600, amountCents: 9500 })
+      ])
+    )
+    expect(data.summary.unbilledAmountCents).toBe(9500)
+  })
+
   test("combines filters rather than widening the result set", async () => {
     const project = await makeProject()
     const task = await makeTask({ projectId: project.id })

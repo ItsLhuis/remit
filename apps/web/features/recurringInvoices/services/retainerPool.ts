@@ -1,3 +1,5 @@
+import { prorateAmount, toHundredthHours } from "@remit/core"
+
 export type RetainerTerms = {
   includedHours: number
   overageRateCents: number
@@ -7,7 +9,7 @@ export type RetainerUsage = {
   includedHours: number
   consumedHours: number
   remainingHours: number
-  overageHours: number
+  overageHundredthHours: number
   overageCents: number
   exhausted: boolean
 }
@@ -17,23 +19,28 @@ const SECONDS_PER_HOUR = 3600
 // A retainer is a pool of hours sold up front. Hours worked inside the pool are already paid for and
 // add nothing to the invoice; hours beyond it bill at `overage_rate_cents`.
 //
-// Rounding happens exactly once, at the end, on the money: hours stay fractional through the
-// subtraction so a pool consumed in quarter-hours does not accumulate a rounding error per entry,
-// and only the resulting amount is forced back to integer cents (money-and-dates.md).
+// The pool is counted in seconds, which is what a time entry stores, so nothing is rounded before
+// the overage is known. The overage is then rounded once, to hundredths of an hour, and that figure
+// is the quantity of the invoice line and the one priced here. Pricing the seconds instead would
+// give a line whose quantity times its price is not its total.
 //
 // `exhausted` is deliberately `>=` rather than `>`: a pool consumed to exactly zero has none left,
 // and the freelancer wants to hear that before the next hour is worked rather than after.
-export function calculateRetainerUsage(terms: RetainerTerms, consumedHours: number): RetainerUsage {
-  const consumed = Math.max(consumedHours, 0)
-  const overageHours = Math.max(consumed - terms.includedHours, 0)
+export function calculateRetainerUsage(
+  terms: RetainerTerms,
+  consumedSeconds: number
+): RetainerUsage {
+  const poolSeconds = terms.includedHours * SECONDS_PER_HOUR
+  const usedSeconds = Math.max(consumedSeconds, 0)
+  const overageHundredthHours = toHundredthHours(Math.max(usedSeconds - poolSeconds, 0))
 
   return {
     includedHours: terms.includedHours,
-    consumedHours: consumed,
-    remainingHours: Math.max(terms.includedHours - consumed, 0),
-    overageHours,
-    overageCents: Math.round(overageHours * terms.overageRateCents),
-    exhausted: consumed >= terms.includedHours
+    consumedHours: usedSeconds / SECONDS_PER_HOUR,
+    remainingHours: Math.max(poolSeconds - usedSeconds, 0) / SECONDS_PER_HOUR,
+    overageHundredthHours,
+    overageCents: prorateAmount(terms.overageRateCents, overageHundredthHours, 100),
+    exhausted: usedSeconds >= poolSeconds
   }
 }
 
@@ -48,10 +55,4 @@ export function toRetainerTerms(schedule: {
   if (schedule.includedHours === null || schedule.overageRateCents === null) return null
 
   return { includedHours: schedule.includedHours, overageRateCents: schedule.overageRateCents }
-}
-
-// Time entries store whole seconds; hours are only ever derived, never stored, so that the division
-// happens in one place and no two callers disagree about the precision.
-export function toConsumedHours(durationSeconds: number): number {
-  return Math.max(durationSeconds, 0) / SECONDS_PER_HOUR
 }

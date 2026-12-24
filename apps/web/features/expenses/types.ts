@@ -24,7 +24,7 @@ export type ExpenseListItem = {
   amountCents: number
   currency: string
   rebillable: boolean
-  markupPercentage: number | null
+  markupPercentage: string | null
   rebillableCents: number
   invoicedInId: string | null
   receipt: ExpenseReceiptFile | null
@@ -83,6 +83,6 @@ export type UnbilledExpense = {
   description: string
   amountCents: number
   rebillableCents: number
-  markupPercentage: number | null
+  markupPercentage: string | null
   currency: string
 }

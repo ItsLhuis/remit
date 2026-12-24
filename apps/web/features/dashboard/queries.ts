@@ -410,7 +410,7 @@ async function listUnbilledTime(): Promise<UnbilledTimeReadRow[]> {
 type UnbilledExpenseReadRow = {
   currency: string
   amountCents: number
-  markupPercentage: number | null
+  markupPercentage: string | null
 }
 
 async function listUnbilledExpenses(): Promise<UnbilledExpenseReadRow[]> {
@@ -428,7 +428,7 @@ async function listUnbilledExpenses(): Promise<UnbilledExpenseReadRow[]> {
   return rows.map((row) => ({
     amountCents: Number(row.amountCents),
     currency: row.currency,
-    markupPercentage: row.markupPercentage === null ? null : Number(row.markupPercentage)
+    markupPercentage: row.markupPercentage
   }))
 }
 

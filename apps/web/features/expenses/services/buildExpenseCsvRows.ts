@@ -1,6 +1,6 @@
 import { formatCentsForInput } from "@remit/core"
 
-import { calculateRebillableCents } from "./expenseRebilling"
+import { calculateDisplayedRebillableCents } from "./expenseRebilling"
 
 export type ExpenseCsvRow = {
   spentAt: Date
@@ -11,7 +11,7 @@ export type ExpenseCsvRow = {
   amountCents: number
   currency: string
   rebillable: boolean
-  markupPercentage: number | null
+  markupPercentage: string | null
   invoicedInId: string | null
   receiptFilename: string | null
 }
@@ -76,8 +76,8 @@ export function buildExpenseCsvRows({
     formatCentsForInput(expense.amountCents),
     expense.currency,
     expense.rebillable ? booleans.yes : booleans.no,
-    expense.markupPercentage === null ? "" : String(expense.markupPercentage),
-    formatCentsForInput(calculateRebillableCents(expense)),
+    expense.markupPercentage ?? "",
+    formatCentsForInput(calculateDisplayedRebillableCents(expense)),
     expense.invoicedInId ? booleans.yes : booleans.no,
     expense.receiptFilename ?? ""
   ])

@@ -135,7 +135,7 @@ describe("rounding", () => {
     // 0.01 three times over and bill 0.03.
     expect(plan).toMatchObject({
       outcome: "billable",
-      lines: [expect.objectContaining({ quantity: 0.02 })]
+      lines: [expect.objectContaining({ quantity: "0.02" })]
     })
   })
 
@@ -149,7 +149,7 @@ describe("rounding", () => {
 
     expect(plan).toMatchObject({
       outcome: "billable",
-      lines: [expect.objectContaining({ quantity: 0.03 })]
+      lines: [expect.objectContaining({ quantity: "0.03" })]
     })
   })
 
@@ -163,7 +163,22 @@ describe("rounding", () => {
 
     expect(plan).toMatchObject({
       outcome: "billable",
-      lines: [expect.objectContaining({ quantity: 0.02 })]
+      lines: [expect.objectContaining({ quantity: "0.02" })]
+    })
+  })
+
+  // 522 seconds are 0.145 of an hour, which floats round to 0.14.
+  test("rounds up a half hundredth that floats lose", () => {
+    const plan = planBillableConversion({
+      timeEntries: [makeTimeEntry({ durationSeconds: 522 })],
+      expenses: [],
+      grouping: "entry",
+      hourUnit: HOUR_UNIT
+    })
+
+    expect(plan).toMatchObject({
+      outcome: "billable",
+      lines: [expect.objectContaining({ quantity: "0.15" })]
     })
   })
 
@@ -227,7 +242,7 @@ describe("rate", () => {
 
     expect(plan).toMatchObject({
       outcome: "billable",
-      lines: [expect.objectContaining({ unitPriceCents: 0, quantity: 1 })]
+      lines: [expect.objectContaining({ unitPriceCents: 0, quantity: "1" })]
     })
   })
 })
@@ -270,7 +285,7 @@ describe("grouping", () => {
 
     expect(plan).toMatchObject({
       outcome: "billable",
-      lines: [expect.objectContaining({ description: "Homepage", quantity: 1.5 })]
+      lines: [expect.objectContaining({ description: "Homepage", quantity: "1.5" })]
     })
   })
 
@@ -350,7 +365,7 @@ describe("expenses", () => {
 
     expect(plan).toMatchObject({
       outcome: "billable",
-      lines: [expect.objectContaining({ quantity: 1, unitPriceCents: 11_500, unit: null })]
+      lines: [expect.objectContaining({ quantity: "1", unitPriceCents: 11_500, unit: null })]
     })
   })
 

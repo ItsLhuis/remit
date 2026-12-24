@@ -290,7 +290,32 @@ describe("billing unbilled work", () => {
         sourceExpenseId: expense.id
       })
     )
-    expect(lines[0]?.description).toContain("15")
+    expect(lines[0]?.description).toBe("Stock photography (incl. 15% markup)")
+  })
+
+  test("says nothing of a markup of zero on the line", async () => {
+    const { convertBillableWork } = await import("../billing")
+
+    const project = await makeProject({ currency: "EUR" })
+    const expense = await makeExpense({
+      projectId: project.id,
+      markupPercentage: "0.00",
+      rebillable: true,
+      description: "Stock photography"
+    })
+
+    const created = await convertBillableWork({
+      timeEntryIds: [],
+      expenseIds: [expense.id],
+      grouping: "entry",
+      targetInvoiceId: null
+    })
+
+    if ("error" in created) throw new Error(created.error)
+
+    const lines = await listInvoiceLines(created.data.invoice.id)
+
+    expect(lines[0]?.description).toBe("Stock photography")
   })
 
   test("snapshots the instance default tax rate onto every converted line", async () => {

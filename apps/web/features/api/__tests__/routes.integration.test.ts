@@ -11,9 +11,11 @@ import { apiTokens, auditLogs, members } from "@/database/schema"
 import {
   makeApiToken,
   makeClient,
+  makeExpense,
   makeInvoice,
   makeMember,
   makeOrganization,
+  makeTimeEntry,
   makeUser
 } from "@/tests/factories"
 import { database } from "@/tests/integration/database"
@@ -62,8 +64,10 @@ beforeAll(async () => {
     import("@/app/api/v1/clients/route"),
     import("@/app/api/v1/clients/[id]/route"),
     import("@/app/api/v1/invoices/route"),
+    import("@/app/api/v1/expenses/route"),
     import("@/app/api/v1/invoices/[id]/route"),
-    import("@/app/api/v1/openapi.json/route")
+    import("@/app/api/v1/openapi.json/route"),
+    import("@/app/api/v1/time-entries/route")
   ])
 }, 180_000)
 
@@ -122,6 +126,23 @@ describe("public API reads", () => {
     expect(response.status).toBe(200)
     expect(JSON.parse(text).data.lineItems).toEqual([])
     expect(text).not.toContain(String(invoice.publicToken))
+  })
+
+  test("values time and expenses to the cent their lists show", async () => {
+    const { token } = await makeCaller("owner", ["time_entries:read", "expenses:read"])
+    const { GET: getTimeEntries } = await import("@/app/api/v1/time-entries/route")
+    const { GET: getExpenses } = await import("@/app/api/v1/expenses/route")
+
+    await makeTimeEntry({ durationSeconds: 2934, hourlyRateSnapshotCents: 9500 })
+    await makeExpense({ amountCents: 90, rebillable: true, markupPercentage: "15.00" })
+
+    const time = await getTimeEntries(apiRequest("/api/v1/time-entries", token.token))
+    const spending = await getExpenses(apiRequest("/api/v1/expenses", token.token))
+
+    expect(await time.json()).toMatchObject({ data: [{ amountCents: 7743 }] })
+    expect(await spending.json()).toMatchObject({
+      data: [{ markupPercentage: 15, rebillableCents: 104 }]
+    })
   })
 
   test("answers a malformed id and an unknown id with the same not-found", async () => {

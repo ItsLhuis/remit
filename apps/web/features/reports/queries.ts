@@ -20,7 +20,7 @@ import {
 
 import { isExportArtifactExpired } from "@/features/dataExport/services"
 
-import { calculateRebillableCents } from "@/features/expenses"
+import { calculateDisplayedRebillableCents } from "@/features/expenses"
 
 import { calculateEntryAmountCents } from "@/features/timeTracking"
 
@@ -476,16 +476,15 @@ async function listExpenseRows(query: ReportQuery) {
 
   return rows.map((row) => {
     const amountCents = Number(row.amountCents)
-    const markupPercentage = row.markupPercentage === null ? null : Number(row.markupPercentage)
 
     return {
       category: row.category,
       currency: row.currency,
       amountCents,
-      rebillableCents: calculateRebillableCents({
+      rebillableCents: calculateDisplayedRebillableCents({
         amountCents,
         rebillable: row.rebillable,
-        markupPercentage
+        markupPercentage: row.markupPercentage
       })
     }
   })

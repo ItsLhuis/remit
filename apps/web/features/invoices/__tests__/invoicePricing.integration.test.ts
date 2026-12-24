@@ -2,9 +2,10 @@ import { asc, eq, type SQL } from "drizzle-orm"
 
 import { beforeEach, describe, expect, test, vi } from "vitest"
 
-import { invoices, lineItems, proposals, settings, timeEntries } from "@/database/schema"
+import { expenses, invoices, lineItems, proposals, settings, timeEntries } from "@/database/schema"
 
 import {
+  makeExpense,
   makeInvoice,
   makeLineItem,
   makeProject,
@@ -311,6 +312,30 @@ describe("the amounts of an invoice", () => {
     expect(mocks.loggerError).not.toHaveBeenCalled()
   })
 
+  // Worth 77.43 to the second, but the client reads 0.82 hours at 95.00 and has to arrive at the
+  // total of the line.
+  test("bills time in hundredths of an hour", async () => {
+    const { convertBillableWork } = await import("../billing")
+
+    const project = await makeProject({ currency: "EUR" })
+    const entry = await makeTimeEntry({
+      projectId: project.id,
+      durationSeconds: 2934,
+      hourlyRateSnapshotCents: 9500
+    })
+
+    await convertBillableWork({
+      timeEntryIds: [entry.id],
+      expenseIds: [],
+      grouping: "entry",
+      targetInvoiceId: null
+    })
+
+    const [line] = await database.select().from(lineItems)
+
+    expect(line).toMatchObject({ quantity: "0.82", unitPriceCents: 9500, totalCents: 7790 })
+  })
+
   test("refuses work whose amount is too large to hold without billing anything", async () => {
     const { convertBillableWork } = await import("../billing")
 
@@ -333,6 +358,30 @@ describe("the amounts of an invoice", () => {
     expect(await database.select().from(invoices)).toEqual([])
     expect(stored?.invoicedInId).toBeNull()
     expect(mocks.loggerError).not.toHaveBeenCalled()
+  })
+
+  test("refuses an expense whose marked-up amount is too large to hold", async () => {
+    const { convertBillableWork } = await import("../billing")
+
+    const project = await makeProject({ currency: "EUR" })
+    const expense = await makeExpense({
+      projectId: project.id,
+      amountCents: 9_007_199_254_740_991,
+      rebillable: true,
+      markupPercentage: "10.00"
+    })
+
+    const result = await convertBillableWork({
+      timeEntryIds: [],
+      expenseIds: [expense.id],
+      grouping: "entry",
+      targetInvoiceId: null
+    })
+    const [stored] = await database.select().from(expenses)
+
+    expect(result).toEqual({ error: TOO_LARGE })
+    expect(await database.select().from(invoices)).toEqual([])
+    expect(stored?.invoicedInId).toBeNull()
   })
 
   // The three lines weigh 1:1:10, so a discount of 25.00 leaves 2.08⅓, 2.08⅓ and 20.83⅓. The cent

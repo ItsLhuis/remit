@@ -4,6 +4,8 @@ import { revalidatePath } from "next/cache"
 
 import { and, eq, inArray, isNotNull, isNull } from "drizzle-orm"
 
+import { normalizeDecimal } from "@remit/core"
+
 import { t } from "@/lib/i18n/server"
 
 import { writeAuditEntry } from "@/lib/audit"
@@ -191,7 +193,7 @@ async function confirmPlan(
       taskTitle: row.taskTitle,
       description: row.description ?? "",
       durationSeconds: row.durationSeconds ?? 0,
-      hourlyRateSnapshotCents: Number(row.hourlyRateSnapshotCents),
+      hourlyRateSnapshotCents: row.hourlyRateSnapshotCents,
       currency: row.currency ?? defaultCurrency
     })),
     expenses: expenseRows.map(toBillableExpenseRow),
@@ -434,7 +436,7 @@ function toLineItemRow(
     taxRateId: defaultTaxRate?.id ?? null,
     description: line.description,
     unit: line.unit,
-    quantity: String(line.quantity),
+    quantity: line.quantity,
     unitPriceCents: line.unitPriceCents,
     discount: { discountType: null, discountPercentage: null, discountAmountCents: null },
     taxPercentage: defaultTaxRate?.percentage ?? "0",
@@ -448,8 +450,8 @@ type RebillableExpenseRow = {
   clientId: string
   projectId: string | null
   description: string
-  amountCents: number | string
-  markupPercentage: number | string | null
+  amountCents: number
+  markupPercentage: string | null
   currency: string
 }
 
@@ -457,9 +459,7 @@ type RebillableExpenseRow = {
 // implementations of one money rule is how the invoice line and the expense list start disagreeing
 // about what the client owes.
 function toBillableExpenseRow(expense: RebillableExpenseRow): BillableExpenseRow {
-  const amountCents = Number(expense.amountCents)
-  const markupPercentage =
-    expense.markupPercentage === null ? null : Number(expense.markupPercentage)
+  const markupPercentage = normalizeDecimal(expense.markupPercentage)
 
   return {
     id: expense.id,
@@ -467,12 +467,12 @@ function toBillableExpenseRow(expense: RebillableExpenseRow): BillableExpenseRow
     projectId: expense.projectId,
     description: expense.description,
     rebillableCents: calculateRebillableCents({
-      amountCents,
+      amountCents: expense.amountCents,
       rebillable: true,
       markupPercentage
     }),
     descriptionSuffix:
-      markupPercentage === null || markupPercentage === 0
+      markupPercentage === null || markupPercentage === "0"
         ? null
         : t("invoices.billable.markupSuffix", { percentage: markupPercentage }),
     currency: expense.currency

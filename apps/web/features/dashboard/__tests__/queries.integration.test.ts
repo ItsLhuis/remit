@@ -331,6 +331,22 @@ describe("getDashboardPageData", () => {
     expect(data.unbilled.totalCents).toBe(40_000)
   })
 
+  // 77.425 and 27.885, whose half cents floats round down.
+  test("values unbilled work to the cent the time and expense lists show", async () => {
+    const project = await makeProject({ currency: "EUR" })
+
+    await makeTimeEntry({
+      projectId: project.id,
+      durationSeconds: 2934,
+      hourlyRateSnapshotCents: 9500
+    })
+    await makeExpense({ amountCents: 2750, rebillable: true, markupPercentage: "1.40" })
+
+    const data = await getDashboardPageData({})
+
+    expect(data.unbilled).toMatchObject({ timeCents: 7743, expenseCents: 2789 })
+  })
+
   test("leaves already invoiced work out of what is ready to bill", async () => {
     const project = await makeProject({ currency: "EUR" })
     const invoice = await makeInvoice({ status: "sent", totalCents: 10_000 })

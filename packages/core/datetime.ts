@@ -4,6 +4,9 @@ const SECONDS_PER_HOUR = 3600
 
 // Hundredths of an hour as an integer, so a duration that has to be totalled — a report column, a
 // CSV cell an accountant sums — is rounded once here rather than once per consumer's own float.
+//
+// The division is a float and still rounds correctly: an exact half is always 18 seconds past a
+// multiple of 36, whose quotient a float holds exactly.
 export function toHundredthHours(seconds: number): number {
   return Math.round((seconds * 100) / SECONDS_PER_HOUR)
 }

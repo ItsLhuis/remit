@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, test, vi } from "vitest"
 
 import { UnsafeAmountError } from "@remit/core"
 
-import { auditLogs, invoices, lineItems, recurringInvoices } from "@/database/schema"
+import { auditLogs, invoices, lineItems, recurringInvoices, timeEntries } from "@/database/schema"
 
 import {
   makeClient,
@@ -453,7 +453,7 @@ describe("retainer", () => {
     expect(invoice?.totalCents).toBe(150_000)
   })
 
-  test("bills the hours beyond the pool when they are no whole number of decimals", async () => {
+  test("bills the hours beyond the pool at the quantity the line shows", async () => {
     const client = await makeClient()
     const project = await makeProject({ clientId: client.id })
 
@@ -474,11 +474,45 @@ describe("retainer", () => {
     await generate({ recurringInvoiceId: schedule.id, occurrenceKey: "2026-08-05" })
 
     const lines = await database.select().from(lineItems).orderBy(asc(lineItems.position))
+    const [invoice] = await database.select().from(invoices)
 
     expect(lines).toEqual([
       expect.objectContaining({ description: "Monthly retainer" }),
-      expect.objectContaining({ quantity: "0.33", unitPriceCents: 8500 })
+      expect.objectContaining({ quantity: "0.33", unitPriceCents: 8500, totalCents: 2805 })
     ])
+    expect(invoice?.totalCents).toBe(152_805)
+  })
+
+  test("adds no line when the pool is exceeded by less than the quantity can show", async () => {
+    const project = await makeProject()
+
+    await makeTimeEntry({ projectId: project.id, durationSeconds: 3600 })
+
+    const entry = await makeTimeEntry({ projectId: project.id, durationSeconds: 10 })
+    const schedule = await makeRecurringInvoice({
+      clientId: project.clientId,
+      projectId: project.id,
+      nextRunAt: new Date(Date.UTC(2026, 7, 5)),
+      includedHours: 1,
+      overageRateCents: 8500,
+      lineItemsBlueprint: BLUEPRINT
+    })
+
+    const generate = await getGenerateHandler()
+
+    await generate({ recurringInvoiceId: schedule.id, occurrenceKey: "2026-08-05" })
+
+    const lines = await database.select().from(lineItems)
+    const [invoice] = await database.select().from(invoices)
+    const [stamped] = await database.select().from(timeEntries).where(eq(timeEntries.id, entry.id))
+
+    expect(lines).toEqual([expect.objectContaining({ description: "Monthly retainer" })])
+    expect(invoice?.totalCents).toBe(150_000)
+    expect(stamped?.invoicedInId).toBe(invoice?.id)
+    expect(mocks.emit).toHaveBeenCalledWith(
+      "retainer.pool_exhausted",
+      expect.objectContaining({ includedHours: 1, consumedHours: expect.closeTo(1.00278, 5) })
+    )
   })
 
   test("emits retainer.pool_exhausted when the pool is used up", async () => {

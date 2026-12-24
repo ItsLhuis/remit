@@ -1,6 +1,6 @@
 import { and, eq, isNull, sum } from "drizzle-orm"
 
-import { QUANTITY_DECIMALS } from "@remit/core"
+import { formatHundredthHours, toSafeAmount } from "@remit/core"
 
 import { t } from "@/lib/i18n/server"
 
@@ -25,7 +25,6 @@ import {
   calculateRetainerUsage,
   computeNextRunDate,
   shouldGenerateInvoice,
-  toConsumedHours,
   toRetainerTerms,
   type RetainerUsage
 } from "./services"
@@ -275,16 +274,20 @@ async function resolveRetainerUsage(
       )
     )
 
-  return calculateRetainerUsage(terms, toConsumedHours(Number(row?.durationSeconds ?? 0)))
+  // Seconds, not an amount, but the sum arrives as text just the same, and this reads it exactly or
+  // fails.
+  return calculateRetainerUsage(terms, toSafeAmount(row?.durationSeconds ?? 0))
 }
 
 // Only the hours beyond the pool are billed, as one line. The hours inside it were paid for by the
 // retainer fee that the blueprint already carries, so adding them again would double-charge.
+// Overage too short for the quantity to show adds no line, because `chk_line_items_quantity` refuses
+// a quantity of zero.
 function toOverageLineItems(
   retainer: RetainerUsage | null,
   overageRateCents: number | null
 ): InvoiceLineItemRow[] {
-  if (!retainer || retainer.overageHours <= 0 || overageRateCents === null) return []
+  if (!retainer || retainer.overageHundredthHours === 0 || overageRateCents === null) return []
 
   return [
     {
@@ -293,8 +296,7 @@ function toOverageLineItems(
         includedHours: retainer.includedHours
       }),
       unit: t("recurringInvoices.overage.lineUnit"),
-      // The hours are a float quotient of seconds, with more decimals than the calculator takes.
-      quantity: retainer.overageHours.toFixed(QUANTITY_DECIMALS),
+      quantity: formatHundredthHours(retainer.overageHundredthHours),
       unitPriceCents: overageRateCents,
       discount: { discountType: null, discountPercentage: null, discountAmountCents: null },
       taxPercentage: "0"
