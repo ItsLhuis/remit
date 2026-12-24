@@ -256,6 +256,9 @@ would pass the 300-line limit, and task 9 `currency-inheritance`, each as `draft
     - Projects, tasks, time entries, payments, credit notes, the late-fee adjustment and the
       invoicing settings convert in the action, with the currency read from the row's owner.
     - CSV exports and reports pass each row's currency.
+    - A timer whose value is refused when it stops gets a message of its own: an owner deletes it
+      and the time is logged by hand. Today it says to lower the rate, which a running entry does
+      not allow.
     - Make `currency` required on `parseAmountToCents`, `isValidAmount` and `formatCentsForInput`,
       and delete the path without it.
   - Done when: `pnpm typecheck` passes with the argument required, and a form that claims another
@@ -322,10 +325,11 @@ would pass the 300-line limit, and task 9 `currency-inheritance`, each as `draft
 
 - [ ] 20. Refuse amounts beyond the safe integer range where they are read
   - Do: `amountColumn` in `database/schema/helpers.ts` for every `*_cents` column, and
-    `toSafeAmount` around every SQL sum of amounts, as design "Safe integers" states. Totals added
-    in JavaScript get the same check. An action must not answer a stored amount that is out of range
-    with the message about what was typed: that one is a fault, and is logged. Spec: `money`,
-    amounts outside the safe integer range are refused.
+    `toSafeAmount` around every SQL sum of amounts, as design "Safe integers" states. A total that
+    JavaScript adds only to show it stays as the specs say, because valid values can pass the range
+    together. An action must not answer a stored amount that is out of range with the message about
+    what was typed: that one is a fault, and is logged. Spec: `money`, amounts outside the safe
+    integer range are refused.
   - Done when: `pnpm database:generate` reports no change; reading an amount or a sum above
     9,007,199,254,740,991 throws; a test fails if a `_cents` column uses another builder; an action
     that meets such a row logs it and gives the generic error.
