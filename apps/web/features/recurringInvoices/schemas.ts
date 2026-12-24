@@ -6,7 +6,6 @@ import {
   isPercentage,
   isQuantity,
   isUnitPrice,
-  normalizeDecimal,
   PERCENTAGE_DECIMALS,
   QUANTITY_DECIMALS,
   QUANTITY_WHOLE_DIGITS,
@@ -142,15 +141,21 @@ const unitPriceSchema = z
   })
   .transform(toPlainDecimal)
 
-const optionalPercentageSchema = z
+// Neither value of a discount is refused here, because whether it is checked depends on the kind of
+// the discount (`refineDiscountShape`).
+const discountPercentageSchema = z
   .string()
   .trim()
-  .refine((value) => value === "" || isPercentage(value), {
-    message: i18n.t("recurringInvoices.validation.percentageInvalid", {
-      decimals: PERCENTAGE_DECIMALS
-    })
+  .transform((value) => {
+    if (value === "") return null
+
+    return isPercentage(value) ? toPlainDecimal(value) : value
   })
-  .transform(normalizeDecimal)
+
+const discountAmountSchema = z
+  .string()
+  .trim()
+  .transform((value) => (value === "" ? null : value))
 
 const optionalDaySchema = z
   .string()
@@ -160,26 +165,67 @@ const optionalDaySchema = z
   })
   .transform((value) => (value === "" ? null : Number(value)))
 
-export const recurringInvoiceLineItemSchema = z.object({
-  description: z
-    .string()
-    .trim()
-    .min(1, i18n.t("recurringInvoices.validation.descriptionRequired"))
-    .max(
-      RECURRING_INVOICE_DESCRIPTION_MAX_LENGTH,
-      i18n.t("recurringInvoices.validation.descriptionTooLong")
-    ),
-  unit: z
-    .string()
-    .trim()
-    .max(RECURRING_INVOICE_UNIT_MAX_LENGTH, i18n.t("recurringInvoices.validation.unitTooLong")),
-  quantity: quantitySchema,
-  unitPrice: unitPriceSchema,
-  taxRateId: optionalUuidSchema,
-  discountKind: z.enum(RECURRING_INVOICE_DISCOUNT_KINDS),
-  discountPercentage: optionalPercentageSchema,
-  discountAmount: optionalAmountSchema
-})
+// Only the value of the chosen kind is checked: the other is not on screen, so refusing one left
+// behind would block the form with nothing to correct. The blueprint is a jsonb column with no
+// CHECK of its own, and an incomplete discount stored in it would bill every invoice at its full
+// price.
+function refineDiscountShape(
+  values: {
+    discountKind: RecurringInvoiceDiscountKind
+    discountPercentage: string | null
+    discountAmount: string | null
+  },
+  context: z.RefinementCtx
+): void {
+  const { discountKind, discountPercentage, discountAmount } = values
+
+  if (discountKind === "percentage" && !isPercentage(discountPercentage ?? "")) {
+    context.addIssue({
+      code: "custom",
+      path: ["discountPercentage"],
+      message:
+        discountPercentage === null
+          ? i18n.t("recurringInvoices.validation.discountPercentageRequired")
+          : i18n.t("recurringInvoices.validation.percentageInvalid", {
+              decimals: PERCENTAGE_DECIMALS
+            })
+    })
+  }
+
+  if (discountKind === "fixed" && !isAmountText(discountAmount ?? "")) {
+    context.addIssue({
+      code: "custom",
+      path: ["discountAmount"],
+      message:
+        discountAmount === null
+          ? i18n.t("recurringInvoices.validation.discountAmountRequired")
+          : i18n.t("recurringInvoices.validation.amountInvalid")
+    })
+  }
+}
+
+export const recurringInvoiceLineItemSchema = z
+  .object({
+    description: z
+      .string()
+      .trim()
+      .min(1, i18n.t("recurringInvoices.validation.descriptionRequired"))
+      .max(
+        RECURRING_INVOICE_DESCRIPTION_MAX_LENGTH,
+        i18n.t("recurringInvoices.validation.descriptionTooLong")
+      ),
+    unit: z
+      .string()
+      .trim()
+      .max(RECURRING_INVOICE_UNIT_MAX_LENGTH, i18n.t("recurringInvoices.validation.unitTooLong")),
+    quantity: quantitySchema,
+    unitPrice: unitPriceSchema,
+    taxRateId: optionalUuidSchema,
+    discountKind: z.enum(RECURRING_INVOICE_DISCOUNT_KINDS),
+    discountPercentage: discountPercentageSchema,
+    discountAmount: discountAmountSchema
+  })
+  .superRefine(refineDiscountShape)
 
 export type RecurringInvoiceLineItemInputValues = z.input<typeof recurringInvoiceLineItemSchema>
 export type RecurringInvoiceLineItemValues = z.infer<typeof recurringInvoiceLineItemSchema>
@@ -255,10 +301,9 @@ type RecurringInvoiceFieldValues = {
   lineItems: Pick<RecurringInvoiceLineItemValues, "discountKind" | "discountAmount">[]
 }
 
-// Three of the refinements below are a database CHECK restated at the trust boundary. The schema
-// owns the other two alone: the decimals and the size of an amount, and `cadence_day`, which has no
-// CHECK constraint at all, so 31 is storable against a weekly cadence and nothing but this would
-// stop it.
+// Only the refinement of the retainer pair restates a database CHECK. The others have none behind
+// them: `cadence_day`, for one, can hold 31 for a weekly cadence, and nothing but this would stop
+// it.
 function refineRecurringInvoiceFields(
   values: RecurringInvoiceFieldValues,
   context: z.RefinementCtx
@@ -308,8 +353,6 @@ function refineRecurringInvoiceFields(
     })
   }
 
-  // A discount amount left behind by another kind is neither read nor on screen, so refusing it
-  // would block the form with nothing to correct.
   const discountAmounts = values.lineItems.map((item, index) => ({
     path: ["lineItems", index, "discountAmount"],
     value: item.discountKind === "fixed" ? item.discountAmount : null

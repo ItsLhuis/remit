@@ -3047,6 +3047,8 @@ export type Translations = {
       amountRequired: string
       amountInvalid: string
       percentageInvalid: string
+      discountPercentageRequired: string
+      discountAmountRequired: string
     }
     overage: {
       lineDescription: string

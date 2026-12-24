@@ -30,7 +30,7 @@ type ProposalDetailsFieldsProps = {
   templates: ProposalTemplateOption[]
   storedCurrency: string | null
   disabled: boolean
-  onCurrencyChange: () => void
+  onDiscountTermsChange: () => void
 }
 
 const ProposalDetailsFields = ({
@@ -38,7 +38,7 @@ const ProposalDetailsFields = ({
   templates,
   storedCurrency,
   disabled,
-  onCurrencyChange
+  onDiscountTermsChange
 }: ProposalDetailsFieldsProps) => {
   const { t } = useTranslation()
 
@@ -61,7 +61,7 @@ const ProposalDetailsFields = ({
               storedCode={storedCurrency}
               onValueChangeAction={(currency) => {
                 field.onChange(currency)
-                onCurrencyChange()
+                onDiscountTermsChange()
               }}
               valid={!fieldState.invalid}
               disabled={disabled}
@@ -111,7 +111,14 @@ const ProposalDetailsFields = ({
         render={({ field, fieldState }) => (
           <Field data-invalid={fieldState.invalid}>
             <FieldLabel htmlFor={field.name}>{t("proposals.fields.discountType")}</FieldLabel>
-            <Select value={field.value} onValueChange={field.onChange} disabled={disabled}>
+            <Select
+              value={field.value}
+              onValueChange={(kind) => {
+                field.onChange(kind)
+                onDiscountTermsChange()
+              }}
+              disabled={disabled}
+            >
               <SelectTrigger id={field.name} aria-invalid={fieldState.invalid}>
                 <SelectValue />
               </SelectTrigger>

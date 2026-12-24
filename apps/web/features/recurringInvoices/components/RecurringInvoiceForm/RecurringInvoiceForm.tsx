@@ -1,6 +1,6 @@
 "use client"
 
-import { useMemo, useState, useTransition } from "react"
+import { useCallback, useMemo, useState, useTransition } from "react"
 
 import { useRouter } from "next/navigation"
 
@@ -181,12 +181,22 @@ const RecurringInvoiceForm = ({ data }: RecurringInvoiceFormProps) => {
     form.setValue("projectId", "", { shouldDirty: true, shouldValidate: true })
   }
 
-  const handleCurrencyChange = () => {
-    const lineAmounts = form
+  // What a discount may hold follows the currency and its own kind. Memoised because every
+  // line-item row takes it, and those rows are memo'd.
+  const handleDiscountTermsChange = useCallback(() => {
+    const lineDiscounts = form
       .getValues("lineItems")
-      .map((_, index) => `lineItems.${index}.discountAmount` as const)
+      .flatMap(
+        (_, index) =>
+          [`lineItems.${index}.discountPercentage`, `lineItems.${index}.discountAmount`] as const
+      )
 
-    revalidateAmounts(form, ["overageRate", ...lineAmounts])
+    revalidateAmounts(form, lineDiscounts)
+  }, [form])
+
+  const handleCurrencyChange = () => {
+    revalidateAmounts(form, ["overageRate"])
+    handleDiscountTermsChange()
   }
 
   const onSubmit = (values: RecurringInvoiceFormInputValues) => {
@@ -366,6 +376,7 @@ const RecurringInvoiceForm = ({ data }: RecurringInvoiceFormProps) => {
           taxRates={data.taxRateOptions}
           errorMessage={form.formState.errors.lineItems?.message}
           disabled={isSaving}
+          onDiscountTermsChange={handleDiscountTermsChange}
         />
       </FormSection>
       <Separator />

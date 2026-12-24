@@ -21,6 +21,7 @@ type ProposalLineItemsFieldProps = {
   discountKinds: string[]
   errorMessage?: string
   disabled: boolean
+  onDiscountTermsChange: () => void
 }
 
 const ProposalLineItemsField = ({
@@ -31,7 +32,8 @@ const ProposalLineItemsField = ({
   lineTotalsCents,
   discountKinds,
   errorMessage,
-  disabled
+  disabled,
+  onDiscountTermsChange
 }: ProposalLineItemsFieldProps) => {
   const { t } = useTranslation()
 
@@ -56,6 +58,7 @@ const ProposalLineItemsField = ({
           discountKind={discountKinds[index] ?? "none"}
           canRemove={fields.length > 1}
           disabled={disabled}
+          onDiscountTermsChange={onDiscountTermsChange}
           onRemove={remove}
         />
       ))}

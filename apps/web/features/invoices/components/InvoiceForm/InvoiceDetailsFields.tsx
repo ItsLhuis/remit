@@ -30,7 +30,7 @@ type InvoiceDetailsFieldsProps = {
   templates: InvoiceTemplateOption[]
   storedCurrency: string | null
   disabled: boolean
-  onCurrencyChange: () => void
+  onDiscountTermsChange: () => void
 }
 
 const InvoiceDetailsFields = ({
@@ -38,7 +38,7 @@ const InvoiceDetailsFields = ({
   templates,
   storedCurrency,
   disabled,
-  onCurrencyChange
+  onDiscountTermsChange
 }: InvoiceDetailsFieldsProps) => {
   const { t } = useTranslation()
 
@@ -61,7 +61,7 @@ const InvoiceDetailsFields = ({
               storedCode={storedCurrency}
               onValueChangeAction={(currency) => {
                 field.onChange(currency)
-                onCurrencyChange()
+                onDiscountTermsChange()
               }}
               valid={!fieldState.invalid}
               disabled={disabled}
@@ -117,7 +117,14 @@ const InvoiceDetailsFields = ({
         render={({ field, fieldState }) => (
           <Field data-invalid={fieldState.invalid}>
             <FieldLabel htmlFor={field.name}>{t("invoices.fields.discountType")}</FieldLabel>
-            <Select value={field.value} onValueChange={field.onChange} disabled={disabled}>
+            <Select
+              value={field.value}
+              onValueChange={(kind) => {
+                field.onChange(kind)
+                onDiscountTermsChange()
+              }}
+              disabled={disabled}
+            >
               <SelectTrigger id={field.name} aria-invalid={fieldState.invalid}>
                 <SelectValue />
               </SelectTrigger>

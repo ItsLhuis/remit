@@ -66,6 +66,7 @@ const PricingHarness = ({ values }: { values: Partial<ProposalFormInputValues> }
       defaultCurrency="EUR"
       locale="en"
       disabled={false}
+      onDiscountTermsChange={() => {}}
     />
   )
 }

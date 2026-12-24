@@ -1,6 +1,6 @@
 "use client"
 
-import { useMemo, useState, useTransition } from "react"
+import { useCallback, useMemo, useState, useTransition } from "react"
 
 import { useRouter } from "next/navigation"
 
@@ -84,13 +84,18 @@ const InvoiceForm = ({ editor, invoice }: InvoiceFormProps) => {
 
   const submitDisabled = isSaving || !isValid || (isEdit && !isDirty)
 
-  const handleCurrencyChange = () => {
-    const lineAmounts = form
+  // What a discount may hold follows the currency and its own kind. Memoised because every
+  // line-item row takes it, and those rows are memo'd.
+  const handleDiscountTermsChange = useCallback(() => {
+    const lineDiscounts = form
       .getValues("lineItems")
-      .map((_, index) => `lineItems.${index}.discountAmount` as const)
+      .flatMap(
+        (_, index) =>
+          [`lineItems.${index}.discountPercentage`, `lineItems.${index}.discountAmount`] as const
+      )
 
-    revalidateAmounts(form, ["discountAmount", ...lineAmounts])
-  }
+    revalidateAmounts(form, ["discountPercentage", "discountAmount", ...lineDiscounts])
+  }, [form])
 
   const onSubmit = (values: InvoiceFormInputValues) => {
     if (submitDisabled) return
@@ -128,7 +133,7 @@ const InvoiceForm = ({ editor, invoice }: InvoiceFormProps) => {
           templates={editor.templates}
           storedCurrency={invoice?.currency ?? null}
           disabled={isSaving}
-          onCurrencyChange={handleCurrencyChange}
+          onDiscountTermsChange={handleDiscountTermsChange}
         />
       </FormSection>
       <Separator />
@@ -143,6 +148,7 @@ const InvoiceForm = ({ editor, invoice }: InvoiceFormProps) => {
           locale={editor.defaults.defaultLocale}
           errorMessage={form.formState.errors.lineItems?.message}
           disabled={isSaving}
+          onDiscountTermsChange={handleDiscountTermsChange}
         />
       </FormSection>
       <Separator />

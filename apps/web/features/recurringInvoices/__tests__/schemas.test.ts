@@ -139,6 +139,38 @@ describe("line decimals", () => {
       ])
     }
   )
+
+  // Saved, such a line would bill every invoice of the schedule at its full price.
+  test.each([
+    {
+      discount: { discountKind: "percentage", discountAmount: "5.00" },
+      path: "lineItems.0.discountPercentage",
+      message: "Discount percentage is required"
+    },
+    {
+      discount: { discountKind: "fixed", discountPercentage: "10" },
+      path: "lineItems.0.discountAmount",
+      message: "Discount amount is required"
+    }
+  ] as const)("refuses $discount, which has no value", ({ discount, path, message }) => {
+    const issues = parseLine(discount).error?.issues
+
+    expect(
+      issues?.map((issue) => ({ path: issue.path.join("."), message: issue.message }))
+    ).toEqual([{ path, message }])
+  })
+
+  // Only the value of the chosen kind is on screen, so a message on another one would leave nothing
+  // to correct.
+  test.each([
+    { discountKind: "none", discountAmount: "10,00" },
+    { discountKind: "none", discountAmount: "12.345" },
+    { discountKind: "none", discountPercentage: "200" },
+    { discountKind: "percentage", discountPercentage: "10", discountAmount: "10,00" },
+    { discountKind: "fixed", discountPercentage: "abc", discountAmount: "5.00" }
+  ] as const)("does not check the discount value left behind in %j", (discount) => {
+    expect(parseLine(discount).error?.issues).toBeUndefined()
+  })
 })
 
 describe("cadence day", () => {

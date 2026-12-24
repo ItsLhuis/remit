@@ -46,6 +46,15 @@ const line = {
   discountAmountCents: null
 } as const
 
+const fixedLine = {
+  ...line,
+  quantity: "1.234567",
+  unitPrice: "95",
+  discountType: "fixed",
+  discountPercentage: null,
+  discountAmountCents: 500
+} as const
+
 const schedule: RecurringInvoiceDetail = {
   id: "00000000-0000-4000-8000-000000000a11",
   name: "Metered usage",
@@ -67,17 +76,7 @@ const schedule: RecurringInvoiceDetail = {
   includedHours: null,
   overageRateCents: null,
   notes: "",
-  lineItems: [
-    line,
-    {
-      ...line,
-      quantity: "1.234567",
-      unitPrice: "95",
-      discountType: "fixed",
-      discountPercentage: null,
-      discountAmountCents: 500
-    }
-  ],
+  lineItems: [line, fixedLine],
   invoices: []
 }
 
@@ -109,6 +108,15 @@ function getAmounts(): HTMLElement[] {
 async function chooseCurrency(code: string): Promise<void> {
   await userEvent.click(screen.getByRole("combobox", { name: "recurringInvoices.fields.currency" }))
   await userEvent.click(screen.getByRole("option", { name: new RegExp(`^${code}`) }))
+}
+
+function getKind(): HTMLElement {
+  return screen.getByRole("combobox", { name: "invoices.lineItems.discountColumn" })
+}
+
+async function chooseKind(kind: string): Promise<void> {
+  await userEvent.click(getKind())
+  await userEvent.click(screen.getByRole("option", { name: `invoices.discount.${kind}` }))
 }
 
 beforeEach(() => {
@@ -215,6 +223,38 @@ test("checks the amounts again when the currency changes and leaves them as type
     expect(screen.queryByText("Amounts in JPY cannot have decimals")).not.toBeInTheDocument()
   })
   expect(getAmounts().map((field) => field.getAttribute("value"))).toEqual(["85.00", "5.00"])
+})
+
+// The field is off screen while the currency changes, so it learns what that did only on its
+// return.
+test("says why a discount cannot be saved when its kind is chosen again", async () => {
+  renderForm({ lineItems: [fixedLine] })
+
+  await chooseKind("none")
+  await chooseCurrency("JPY")
+  await chooseKind("fixed")
+
+  expect(await screen.findByText("Amounts in JPY cannot have decimals")).toBeInTheDocument()
+  expect(screen.getByLabelText("invoices.fields.discountAmount")).toBeInvalid()
+  expect(screen.getByRole("button", { name: /recurringInvoices.form.submitEdit/ })).toBeDisabled()
+})
+
+test("can be saved when a malformed discount gives way to none", async () => {
+  renderForm({ lineItems: [fixedLine] })
+
+  const discount = screen.getByLabelText("invoices.fields.discountAmount")
+
+  await userEvent.clear(discount)
+  await userEvent.click(discount)
+  await userEvent.paste("10,00")
+
+  expect(await screen.findByText("Amount is not valid")).toBeInTheDocument()
+
+  await chooseKind("none")
+
+  await waitFor(() => {
+    expect(screen.getByRole("button", { name: /recurringInvoices.form.submitEdit/ })).toBeEnabled()
+  })
 })
 
 test("keeps the withdrawn currency of a schedule on offer after another is picked", async () => {

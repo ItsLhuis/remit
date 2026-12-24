@@ -6,7 +6,6 @@ import {
   isPercentage,
   isQuantity,
   isUnitPrice,
-  normalizeDecimal,
   PERCENTAGE_DECIMALS,
   QUANTITY_DECIMALS,
   QUANTITY_WHOLE_DIGITS,
@@ -45,14 +44,6 @@ export type ProposalDiscountKind = (typeof PROPOSAL_DISCOUNT_KINDS)[number]
 
 export const proposalStatusSchema = z.enum(PROPOSAL_STATUS_VALUES)
 
-const optionalAmountSchema = z
-  .string()
-  .trim()
-  .refine((value) => value === "" || isAmountText(value), {
-    message: i18n.t("proposals.validation.amountInvalid")
-  })
-  .transform((value) => (value === "" ? null : value))
-
 const quantitySchema = z
   .string()
   .trim()
@@ -76,13 +67,21 @@ const unitPriceSchema = z
   })
   .transform(toPlainDecimal)
 
-const optionalPercentageSchema = z
+// Neither value of a discount is refused here, because whether it is checked depends on the kind of
+// the discount (`refineDiscountShape`).
+const discountPercentageSchema = z
   .string()
   .trim()
-  .refine((value) => value === "" || isPercentage(value), {
-    message: i18n.t("proposals.validation.percentageInvalid", { decimals: PERCENTAGE_DECIMALS })
+  .transform((value) => {
+    if (value === "") return null
+
+    return isPercentage(value) ? toPlainDecimal(value) : value
   })
-  .transform(normalizeDecimal)
+
+const discountAmountSchema = z
+  .string()
+  .trim()
+  .transform((value) => (value === "" ? null : value))
 
 const optionalDateSchema = z
   .string()
@@ -113,9 +112,11 @@ const optionalParentIdSchema = z
 
 const discountKindSchema = z.enum(PROPOSAL_DISCOUNT_KINDS)
 
-// `chk_line_items_discount_shape` and `chk_proposals_discount_shape` demand that exactly the columns
-// matching the discount kind are populated. This refinement is that constraint restated at the trust
-// boundary, so an inconsistent shape is a field error rather than a database exception.
+// `chk_line_items_discount_shape` and `chk_proposals_discount_shape` demand that exactly the
+// columns matching the discount kind are populated. This refinement is that constraint restated at
+// the trust boundary, so an inconsistent shape is a field error rather than a database exception.
+// The value of another kind is not checked: it is not on screen, so refusing one left behind would
+// block the form with nothing to correct.
 function refineDiscountShape<
   TValues extends {
     discountKind: ProposalDiscountKind
@@ -123,19 +124,27 @@ function refineDiscountShape<
     discountAmount: string | null
   }
 >(values: TValues, context: z.RefinementCtx): void {
-  if (values.discountKind === "percentage" && values.discountPercentage === null) {
+  const { discountKind, discountPercentage, discountAmount } = values
+
+  if (discountKind === "percentage" && !isPercentage(discountPercentage ?? "")) {
     context.addIssue({
       code: "custom",
       path: ["discountPercentage"],
-      message: i18n.t("proposals.validation.discountPercentageRequired")
+      message:
+        discountPercentage === null
+          ? i18n.t("proposals.validation.discountPercentageRequired")
+          : i18n.t("proposals.validation.percentageInvalid", { decimals: PERCENTAGE_DECIMALS })
     })
   }
 
-  if (values.discountKind === "fixed" && values.discountAmount === null) {
+  if (discountKind === "fixed" && !isAmountText(discountAmount ?? "")) {
     context.addIssue({
       code: "custom",
       path: ["discountAmount"],
-      message: i18n.t("proposals.validation.discountAmountRequired")
+      message:
+        discountAmount === null
+          ? i18n.t("proposals.validation.discountAmountRequired")
+          : i18n.t("proposals.validation.amountInvalid")
     })
   }
 }
@@ -162,8 +171,8 @@ export const proposalLineItemSchema = z
     quantity: quantitySchema,
     unitPrice: unitPriceSchema,
     discountKind: discountKindSchema,
-    discountPercentage: optionalPercentageSchema,
-    discountAmount: optionalAmountSchema,
+    discountPercentage: discountPercentageSchema,
+    discountAmount: discountAmountSchema,
     taxRateId: optionalUuidSchema
   })
   .superRefine(refineDiscountShape)
@@ -193,8 +202,6 @@ type DiscountAmountValues = {
   discountAmount: string | null
 }
 
-// Only a fixed discount is read. An amount left behind by another kind is not on screen, so refusing
-// it would block the form with nothing to correct.
 function getFixedDiscountAmount(values: DiscountAmountValues): string | null {
   return values.discountKind === "fixed" ? values.discountAmount : null
 }
@@ -250,8 +257,8 @@ const proposalFieldsShape = {
       i18n.t("proposals.validation.notesTooLong", { count: PROPOSAL_NOTES_MAX_LENGTH })
     ),
   discountKind: discountKindSchema,
-  discountPercentage: optionalPercentageSchema,
-  discountAmount: optionalAmountSchema,
+  discountPercentage: discountPercentageSchema,
+  discountAmount: discountAmountSchema,
   lineItems: z
     .array(proposalLineItemSchema)
     .min(1, i18n.t("proposals.validation.lineItemsRequired"))

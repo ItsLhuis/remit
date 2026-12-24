@@ -116,9 +116,10 @@ stored exactly as it was typed or refused with a message on its field. It SHALL 
 - An amount on an invoice, a proposal, a recurring schedule, an expense or a client SHALL be 0 or
   more, inside the safe integer range and with at most the decimals of the currency the form names,
   trailing zeros included. The message SHALL say how many decimals can be stored.
-- Changing the currency SHALL check those amounts again and leave them as they were typed.
-- A form SHALL show a stored quantity or percentage without trailing zeros, and a stored unit price
-  with at least the decimals of its currency, in text it accepts back.
+- A discount SHALL have the value its kind names. One typed for another kind is not checked.
+- Changing the currency or a discount's kind SHALL check what was typed again and leave it as it is.
+- A form SHALL show a stored quantity or percentage without trailing zeros, a stored amount with the
+  decimals of its currency and a unit price with at least those, in text it accepts back.
 - The buttons of a number field SHALL add and take off its step exactly, so 0.2 and 0.01 make 0.21.
 
 #### Scenario: Six decimals
@@ -239,8 +240,7 @@ KWD and refuses 1.255. `toMajorUnits` goes the other way, and gives `Intl` a dec
 When a form names its currency, its schema keeps an amount as the text that was typed and checks it
 in that currency (`refineAmounts` in `apps/web/lib/utils/amounts.ts`), and the action converts it
 with `requireAmount`. The other forms and the exports name none. `parseAmountToCents`,
-`isValidAmount` and `formatCentsForInput` then read and write two decimals and check no range, so
-90071992547409.93 is read as 9,007,199,254,740,992.
+`isValidAmount` and `formatCentsForInput` then read and write two decimals and check no range.
 
 `formatCurrency` and `formatCompactCurrency` also show a number that is not an amount, such as the
 sum of many credit notes or of much unbilled work beyond the safe range, instead of failing the page
@@ -254,8 +254,8 @@ jsonb column with no limits of its own, so `recurringInvoiceBlueprintSchema` che
 whenever they are read.
 
 Every page, document, report and CSV file shows quantities and percentages without trailing zeros.
-The public API returns a percentage as a number, which holds every one. The archive of a data export
-holds the text of the column as it is.
+The public API returns a percentage as a number. A data export holds the text of the column as it
+is.
 
 ## Decisions
 

@@ -38,6 +38,7 @@ type RecurringInvoiceLineItemRowProps = {
   taxRates: RecurringInvoiceTaxRateOption[]
   canRemove: boolean
   disabled: boolean
+  onDiscountTermsChange: () => void
   onRemove: (index: number) => void
 }
 
@@ -50,6 +51,7 @@ const RecurringInvoiceLineItemRow = memo(function RecurringInvoiceLineItemRow({
   taxRates,
   canRemove,
   disabled,
+  onDiscountTermsChange,
   onRemove
 }: RecurringInvoiceLineItemRowProps) {
   const { t } = useTranslation()
@@ -195,7 +197,14 @@ const RecurringInvoiceLineItemRow = memo(function RecurringInvoiceLineItemRow({
                 <FieldLabel htmlFor={field.name}>
                   {t("invoices.lineItems.discountColumn")}
                 </FieldLabel>
-                <Select value={field.value} onValueChange={field.onChange} disabled={disabled}>
+                <Select
+                  value={field.value}
+                  onValueChange={(kind) => {
+                    field.onChange(kind)
+                    onDiscountTermsChange()
+                  }}
+                  disabled={disabled}
+                >
                   <SelectTrigger id={field.name} aria-invalid={fieldState.invalid}>
                     <SelectValue />
                   </SelectTrigger>

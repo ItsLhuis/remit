@@ -17,13 +17,15 @@ type RecurringInvoiceLineItemsFieldProps = {
   taxRates: RecurringInvoiceTaxRateOption[]
   errorMessage?: string
   disabled: boolean
+  onDiscountTermsChange: () => void
 }
 
 const RecurringInvoiceLineItemsField = ({
   control,
   taxRates,
   errorMessage,
-  disabled
+  disabled,
+  onDiscountTermsChange
 }: RecurringInvoiceLineItemsFieldProps) => {
   const { t } = useTranslation()
 
@@ -44,6 +46,7 @@ const RecurringInvoiceLineItemsField = ({
           taxRates={taxRates}
           canRemove={fields.length > 1}
           disabled={disabled}
+          onDiscountTermsChange={onDiscountTermsChange}
           onRemove={remove}
         />
       ))}

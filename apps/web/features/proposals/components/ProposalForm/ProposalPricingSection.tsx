@@ -95,6 +95,7 @@ type ProposalPricingSectionProps = {
   locale: string
   errorMessage?: string
   disabled: boolean
+  onDiscountTermsChange: () => void
 }
 
 const ProposalPricingSection = ({
@@ -103,7 +104,8 @@ const ProposalPricingSection = ({
   defaultCurrency,
   locale,
   errorMessage,
-  disabled
+  disabled,
+  onDiscountTermsChange
 }: ProposalPricingSectionProps) => {
   // Named fields, never the whole form: an unnamed useWatch subscribes to every field, so a
   // keystroke in the notes textarea would re-price the document and re-render every line-item row.
@@ -144,6 +146,7 @@ const ProposalPricingSection = ({
         discountKinds={(lineItems ?? []).map((item) => item?.discountKind ?? "none")}
         errorMessage={errorMessage}
         disabled={disabled}
+        onDiscountTermsChange={onDiscountTermsChange}
       />
       <ProposalTotalsPanel totals={totals} currency={resolvedCurrency} locale={locale} />
     </Fragment>

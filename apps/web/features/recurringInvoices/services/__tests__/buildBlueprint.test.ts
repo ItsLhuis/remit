@@ -116,9 +116,9 @@ describe("discount shape", () => {
     })
   })
 
-  // The schema refinement should stop this reaching here, but the mapper is the last thing before a
-  // write that `chk_line_items_discount_shape` will eventually judge, so a kind without its value
-  // degrades to no discount rather than to a half-populated row.
+  // `recurringInvoiceLineItemSchema` refuses an incomplete pair, so no action passes one here. The
+  // mapper gives it three nulls, the one shape without a value that `chk_line_items_discount_shape`
+  // will accept on the invoice.
   test.each([
     { discountKind: "percentage", discountPercentage: null },
     { discountKind: "fixed", discountAmount: null }

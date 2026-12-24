@@ -160,6 +160,15 @@ function renderForm(proposal: ProposalFormData | null) {
   )
 }
 
+async function chooseKind(
+  user: ReturnType<typeof userEvent.setup>,
+  field: string,
+  kind: string
+): Promise<void> {
+  await user.click(screen.getByRole("combobox", { name: field }))
+  await user.click(screen.getByRole("option", { name: `proposals.discount.${kind}` }))
+}
+
 describe("ProposalForm", () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -305,6 +314,48 @@ describe("ProposalForm", () => {
         .getAllByLabelText("proposals.fields.discountAmount")
         .map((field) => field.getAttribute("value"))
     ).toEqual(["10.00", "5.00"])
+  })
+
+  // The field is off screen while the currency changes, so it learns what that did only on its
+  // return.
+  test.each([
+    { part: "the document", field: "proposals.fields.discountType" },
+    { part: "a line", field: "proposals.lineItems.discountColumn" }
+  ])(
+    "says why the discount of $part cannot be saved when its kind is chosen again",
+    async ({ field }) => {
+      const user = userEvent.setup()
+
+      renderForm(discountedDraft)
+
+      await chooseKind(user, "proposals.fields.discountType", "none")
+      await chooseKind(user, "proposals.lineItems.discountColumn", "none")
+      await user.selectOptions(screen.getByLabelText("proposals.fields.currency"), "JPY")
+      await chooseKind(user, field, "fixed")
+
+      expect(await screen.findByText("Amounts in JPY cannot have decimals")).toBeInTheDocument()
+      expect(screen.getByLabelText("proposals.fields.discountAmount")).toBeInvalid()
+      expect(screen.getByRole("button", { name: /proposals.form.saveEdit/ })).toBeDisabled()
+    }
+  )
+
+  test("can be saved when a malformed discount percentage gives way to none", async () => {
+    const user = userEvent.setup()
+
+    renderForm({ ...draft, discountKind: "percentage", discountPercentage: "10" })
+
+    const percentage = screen.getByLabelText("proposals.fields.discountPercentage")
+
+    await user.clear(percentage)
+    await fillField(user, percentage, "200")
+
+    expect(percentage).toBeInvalid()
+
+    await chooseKind(user, "proposals.fields.discountType", "none")
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: /proposals.form.saveEdit/ })).toBeEnabled()
+    })
   })
 
   test("blocks submission while an existing draft is untouched", () => {

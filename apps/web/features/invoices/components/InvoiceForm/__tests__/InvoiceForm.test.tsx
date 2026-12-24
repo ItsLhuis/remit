@@ -95,6 +95,19 @@ async function chooseCurrency(code: string): Promise<void> {
   await userEvent.click(screen.getByRole("option", { name: new RegExp(`^${code}`) }))
 }
 
+function getDocumentKind(): HTMLElement {
+  return screen.getByRole("combobox", { name: "invoices.fields.discountType" })
+}
+
+function getLineKind(): HTMLElement {
+  return screen.getByRole("combobox", { name: "invoices.lineItems.discountColumn" })
+}
+
+async function chooseKind(field: HTMLElement, kind: string): Promise<void> {
+  await userEvent.click(field)
+  await userEvent.click(screen.getByRole("option", { name: `invoices.discount.${kind}` }))
+}
+
 beforeEach(() => {
   vi.clearAllMocks()
   mocks.updateInvoice.mockResolvedValue({ data: { invoice: draft } })
@@ -146,6 +159,56 @@ test("asks for no discount that is still empty when the currency changes", async
 
   expect(await screen.findByText("Amounts in JPY cannot have decimals")).toBeInTheDocument()
   expect(getDocumentDiscount()).toBeValid()
+})
+
+// The field is off screen while the currency changes, so it learns what that did only on its
+// return.
+test.each([
+  { part: "the document", getKind: getDocumentKind, getField: getDocumentDiscount },
+  { part: "a line", getKind: getLineKind, getField: getLineDiscount }
+])(
+  "says why the discount of $part cannot be saved when its kind is chosen again",
+  async ({ getKind, getField }) => {
+    renderForm(draft)
+
+    await chooseKind(getDocumentKind(), "none")
+    await chooseKind(getLineKind(), "none")
+    await chooseCurrency("JPY")
+    await chooseKind(getKind(), "fixed")
+
+    expect(await screen.findByText("Amounts in JPY cannot have decimals")).toBeInTheDocument()
+    expect(getField()).toBeInvalid()
+    expect(screen.getByRole("button", { name: /invoices.form.saveEdit/ })).toBeDisabled()
+  }
+)
+
+test.each([
+  { part: "the document", getKind: getDocumentKind, getField: getDocumentDiscount },
+  { part: "a line", getKind: getLineKind, getField: getLineDiscount }
+])(
+  "can be saved when a malformed discount of $part gives way to none",
+  async ({ getKind, getField }) => {
+    renderForm(draft)
+
+    await replaceValue(getField(), "10,00")
+
+    expect(await screen.findByText("Enter a valid amount")).toBeInTheDocument()
+
+    await chooseKind(getKind(), "none")
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: /invoices.form.saveEdit/ })).toBeEnabled()
+    })
+  }
+)
+
+test("asks for no discount as soon as its kind is chosen", async () => {
+  renderForm({ ...draft, discountKind: "none", discountAmount: "" })
+
+  await chooseKind(getDocumentKind(), "fixed")
+
+  expect(getDocumentDiscount()).toBeValid()
+  expect(screen.queryByText("Enter a discount amount")).not.toBeInTheDocument()
 })
 
 test("keeps the withdrawn currency of a draft on offer after another is picked", async () => {

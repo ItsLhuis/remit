@@ -3167,7 +3167,9 @@ export const english: Language = {
           "Unit price must be zero or more with at most {digits} digits before the decimal point and {decimals} after it",
         amountRequired: "Amount is required",
         amountInvalid: "Amount is not valid",
-        percentageInvalid: "Enter a percentage between 0 and 100 with at most {decimals} decimals"
+        percentageInvalid: "Enter a percentage between 0 and 100 with at most {decimals} decimals",
+        discountPercentageRequired: "Discount percentage is required",
+        discountAmountRequired: "Discount amount is required"
       },
       overage: {
         lineDescription:

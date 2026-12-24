@@ -214,10 +214,26 @@ describe("a fixed discount", () => {
   test("is judged only once the currency can be", () => {
     expect(listIssues("ZZZ", "12.345")?.map(({ path }) => path)).toEqual(["currency"])
   })
+})
 
-  test("is ignored when another kind of discount was chosen after it was typed", () => {
-    const result = proposalFormSchema.safeParse({ ...formInput, discountAmount: "12.345" })
+// Only the value of the chosen kind is on screen, so a message on another one would leave nothing
+// to correct.
+describe("a discount value left behind by another kind", () => {
+  const [lineItem] = formInput.lineItems
 
-    expect(result.success).toBe(true)
+  test.each([
+    { discountKind: "none", discountPercentage: "", discountAmount: "10,00" },
+    { discountKind: "none", discountPercentage: "", discountAmount: "12.345" },
+    { discountKind: "none", discountPercentage: "200", discountAmount: "" },
+    { discountKind: "percentage", discountPercentage: "10", discountAmount: "10,00" },
+    { discountKind: "fixed", discountPercentage: "abc", discountAmount: "5.00" }
+  ] as const)("is not checked in %j", (discount) => {
+    const result = proposalFormSchema.safeParse({
+      ...formInput,
+      ...discount,
+      lineItems: [{ ...lineItem, ...discount }]
+    })
+
+    expect(result.error?.issues).toBeUndefined()
   })
 })
