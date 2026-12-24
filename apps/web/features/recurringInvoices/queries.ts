@@ -331,7 +331,7 @@ async function listRecurringInvoiceTemplateOptions(): Promise<RecurringInvoiceTe
 }
 
 async function listRecurringInvoiceTaxRateOptions(): Promise<RecurringInvoiceTaxRateOption[]> {
-  const rows = await database
+  return database
     .select({
       id: taxRates.id,
       name: taxRates.name,
@@ -341,11 +341,4 @@ async function listRecurringInvoiceTaxRateOptions(): Promise<RecurringInvoiceTax
     .from(taxRates)
     .where(isNull(taxRates.deletedAt))
     .orderBy(desc(taxRates.isDefault), asc(taxRates.name))
-
-  return rows.map((row) => ({
-    id: row.id,
-    name: row.name,
-    percentage: Number(row.percentage),
-    isDefault: row.isDefault
-  }))
 }

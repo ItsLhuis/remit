@@ -1,3 +1,5 @@
+import { type RecurringInvoiceBlueprintLine } from "@/features/recurringInvoices"
+
 import { type ReseedCheckTableName, type SeededTableName } from "../domainData/inventory"
 
 import { type DEMO_SEED_SIZES } from "./inventory"
@@ -303,7 +305,7 @@ export type DemoRecurringInvoiceRow = {
   occurrencesGenerated: number
   autoSend: boolean
   currency: string
-  lineItemsBlueprint: { description: string; quantity: string; unitPriceCents: number }[]
+  lineItemsBlueprint: RecurringInvoiceBlueprintLine[]
   includedHours: number | null
   overageRateCents: number | null
   notes: string

@@ -20,10 +20,13 @@ percentages.
 - An invoice raised from a proposal SHALL start with the lines and totals of the proposal.
 - A write that prices the lines of a document, or charges or adjusts a late fee on an invoice, SHALL
   be refused when an amount on the document would be outside the safe integer range.
+- Saving a recurring schedule SHALL be refused when an amount on its invoice would be outside that
+  range. An invoice with a retainer SHALL count as one with a year of hours beyond it.
 
 #### Scenario: A price below a cent
 
-- WHEN 12,345 units at 0.0042 EUR are invoiced, proposed or credited
+- WHEN 12,345 units at 0.0042 EUR are proposed, credited or invoiced, by hand or by a recurring
+  schedule
 - THEN the document is 51.85, and an invoice raised from the proposal keeps the price of 0.0042
 
 #### Scenario: A document discount that does not divide evenly
@@ -52,6 +55,18 @@ percentages.
   9,007,199,254,740,991 minor units
 - THEN it is refused with a message, nothing is stored and no document number is used
 
+#### Scenario: A recurring schedule whose invoice is too large to hold
+
+- WHEN a recurring schedule is created or edited and an amount on its invoice would be above
+  9,007,199,254,740,991 minor units
+- THEN it is refused with the message an invoice gives, and no schedule is stored or changed
+
+#### Scenario: A retainer whose overage would be too large to hold
+
+- WHEN a recurring schedule whose lines are free is saved at 10,282,190,930.07 for each hour beyond
+  its retainer
+- THEN it is refused in the same way, and at 10,282,190,930.06 it is saved
+
 #### Scenario: A late fee that makes the total too large to hold
 
 - WHEN a late fee that is charged or adjusted would take the total of its invoice above
@@ -74,7 +89,7 @@ percentages.
 - THEN every live total reads zero, and the form stays usable
 
 <!-- prettier-ignore -->
-Enforced by: `apps/web/features/invoices/services/__tests__/calculateInvoiceTotal.test.ts` `apps/web/features/invoices/__tests__/schemas.test.ts` `apps/web/features/invoices/__tests__/invoicePricing.integration.test.ts` `apps/web/features/invoices/__tests__/invoiceDecimals.integration.test.ts` `apps/web/features/invoices/__tests__/lateFees.integration.test.ts` `apps/web/features/invoices/__tests__/lateFeeAdjustment.integration.test.ts` `apps/web/features/invoices/components/InvoiceForm/__tests__/InvoicePricingSection.test.tsx` `apps/web/features/recurringInvoices/__tests__/generation.integration.test.ts` `apps/web/features/proposals/services/__tests__/calculateProposalTotal.test.ts` `apps/web/features/proposals/__tests__/schemas.test.ts` `apps/web/features/proposals/__tests__/proposalPricing.integration.test.ts` `apps/web/features/proposals/components/ProposalForm/__tests__/ProposalPricingSection.test.tsx` `apps/web/features/creditNotes/services/__tests__/calculateCreditNoteTotal.test.ts` `apps/web/features/creditNotes/__tests__/schemas.test.ts` `apps/web/features/creditNotes/__tests__/creditNotePricing.integration.test.ts` `apps/web/features/creditNotes/components/CreditNoteForm/__tests__/CreditNotePricingSection.test.tsx`
+Enforced by: `apps/web/features/invoices/services/__tests__/calculateInvoiceTotal.test.ts` `apps/web/features/invoices/__tests__/schemas.test.ts` `apps/web/features/invoices/__tests__/invoicePricing.integration.test.ts` `apps/web/features/invoices/__tests__/invoiceDecimals.integration.test.ts` `apps/web/features/invoices/__tests__/lateFees.integration.test.ts` `apps/web/features/invoices/__tests__/lateFeeAdjustment.integration.test.ts` `apps/web/features/invoices/components/InvoiceForm/__tests__/InvoicePricingSection.test.tsx` `apps/web/features/recurringInvoices/services/__tests__/refuseUnsafeInvoice.test.ts` `apps/web/features/recurringInvoices/__tests__/mutations.integration.test.ts` `apps/web/features/recurringInvoices/__tests__/generation.integration.test.ts` `apps/web/features/proposals/services/__tests__/calculateProposalTotal.test.ts` `apps/web/features/proposals/__tests__/schemas.test.ts` `apps/web/features/proposals/__tests__/proposalPricing.integration.test.ts` `apps/web/features/proposals/components/ProposalForm/__tests__/ProposalPricingSection.test.tsx` `apps/web/features/creditNotes/services/__tests__/calculateCreditNoteTotal.test.ts` `apps/web/features/creditNotes/__tests__/schemas.test.ts` `apps/web/features/creditNotes/__tests__/creditNotePricing.integration.test.ts` `apps/web/features/creditNotes/components/CreditNoteForm/__tests__/CreditNotePricingSection.test.tsx`
 
 ### Requirement: A line shows the numbers it was priced from
 
@@ -143,13 +158,15 @@ recurring schedule. A credit note has no discount of its own, only those of its 
 in the currency of its invoice.
 
 `line_items.unit_price` holds the price of a line as a decimal in major units, and the calculators
-read it as it is. A price that starts as an amount becomes such a decimal through `toMajorUnits`: an
-hourly rate or a marked-up expense in `billableConversion.ts`, and the lines and the overage rate of
-a recurring schedule in the `jobs.ts` of its feature.
+read it as it is. A recurring schedule keeps the prices of its lines the same way. A price that
+starts as an amount becomes such a decimal through `toMajorUnits`: an hourly rate or a marked-up
+expense in `billableConversion.ts`, and the overage rate of a recurring schedule in the `jobs.ts` of
+its feature.
 
-A document too large to hold is refused by the action that saves it. A job has no action to answer:
-that of a recurring schedule fails and raises no invoice, and the nightly sweep skips the invoice it
-cannot add a late fee to and logs it.
+A document too large to hold is refused by the action that saves it, and a recurring schedule by
+`refuseUnsafeInvoice.ts`, which its actions call. A job has no action to answer: that of a schedule
+fails and raises no invoice if the hours beyond its retainer still make it too large, and the
+nightly sweep skips the invoice it cannot add a late fee to and logs it.
 
 The average on the credit notes page is the mean of the notes in the currency with the largest sum,
 rounded once (`summarizeCreditNotes.ts`).
@@ -171,6 +188,14 @@ rule for credit notes could change the total of an invoice.
 What is metered, such as a request or a message, can cost less than a cent, and the line is rounded
 once, after the price is multiplied. Rejected: a price in minor units, which cannot be below one; an
 integer at a finer scale, which every reader of the API would have to know to read a price.
+
+### D3: Price a recurring schedule when it is saved
+
+The job that raises its invoice runs with nobody there to lower a price, and would fail again on
+every run. How many hours will be worked beyond a retainer is not known when it is saved, so they
+count as a year of them, which is also how the rate of a timer is checked (`unbilled-work`).
+Rejected: checking the lines alone, which lets a mistyped overage rate through until the first hour
+beyond the retainer.
 
 ## Known limits
 

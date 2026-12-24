@@ -1,6 +1,20 @@
 import { z } from "zod"
 
-import { hasCurrencyDigits, isValidAmount, parseAmountToCents } from "@remit/core"
+import {
+  hasCurrencyDigits,
+  isPercentage,
+  isQuantity,
+  isUnitPrice,
+  isValidAmount,
+  normalizeDecimal,
+  parseAmountToCents,
+  PERCENTAGE_DECIMALS,
+  QUANTITY_DECIMALS,
+  QUANTITY_WHOLE_DIGITS,
+  toPlainDecimal,
+  UNIT_PRICE_DECIMALS,
+  UNIT_PRICE_WHOLE_DIGITS
+} from "@remit/core"
 
 import i18n from "@/lib/i18n/i18n"
 
@@ -21,8 +35,6 @@ const MAX_DAY_OF_MONTH = 31
 const MAX_DAY_OF_WEEK = 7
 const MAX_INCLUDED_HOURS = 10_000
 const MAX_OCCURRENCE_COUNT = 1_000
-const QUANTITY_PATTERN = /^\d+(\.\d{1,2})?$/
-const PERCENTAGE_PATTERN = /^\d+(\.\d{1,2})?$/
 
 export const RECURRING_INVOICE_CADENCE_VALUES = [
   "weekly",
@@ -107,30 +119,38 @@ const optionalAmountSchema = z
   })
   .transform((value) => (value === "" ? null : (parseAmountToCents(value) ?? null)))
 
-const requiredAmountSchema = z
-  .string()
-  .trim()
-  .min(1, i18n.t("recurringInvoices.validation.amountRequired"))
-  .refine((value) => isValidAmount(value), {
-    message: i18n.t("recurringInvoices.validation.amountInvalid")
-  })
-  .transform((value) => parseAmountToCents(value) ?? 0)
-
 const quantitySchema = z
   .string()
   .trim()
-  .refine((value) => QUANTITY_PATTERN.test(value) && Number(value) > 0, {
-    message: i18n.t("recurringInvoices.validation.quantityInvalid")
+  .refine(isQuantity, {
+    message: i18n.t("recurringInvoices.validation.quantityInvalid", {
+      digits: QUANTITY_WHOLE_DIGITS,
+      decimals: QUANTITY_DECIMALS
+    })
   })
-  .transform((value) => Number(value))
+  .transform(toPlainDecimal)
+
+const unitPriceSchema = z
+  .string()
+  .trim()
+  .min(1, i18n.t("recurringInvoices.validation.amountRequired"))
+  .refine(isUnitPrice, {
+    message: i18n.t("recurringInvoices.validation.unitPriceInvalid", {
+      digits: UNIT_PRICE_WHOLE_DIGITS,
+      decimals: UNIT_PRICE_DECIMALS
+    })
+  })
+  .transform(toPlainDecimal)
 
 const optionalPercentageSchema = z
   .string()
   .trim()
-  .refine((value) => value === "" || (PERCENTAGE_PATTERN.test(value) && Number(value) <= 100), {
-    message: i18n.t("recurringInvoices.validation.percentageInvalid")
+  .refine((value) => value === "" || isPercentage(value), {
+    message: i18n.t("recurringInvoices.validation.percentageInvalid", {
+      decimals: PERCENTAGE_DECIMALS
+    })
   })
-  .transform((value) => (value === "" ? null : Number(value)))
+  .transform(normalizeDecimal)
 
 const optionalDaySchema = z
   .string()
@@ -154,7 +174,7 @@ export const recurringInvoiceLineItemSchema = z.object({
     .trim()
     .max(RECURRING_INVOICE_UNIT_MAX_LENGTH, i18n.t("recurringInvoices.validation.unitTooLong")),
   quantity: quantitySchema,
-  unitPrice: requiredAmountSchema,
+  unitPrice: unitPriceSchema,
   taxRateId: optionalUuidSchema,
   discountKind: z.enum(RECURRING_INVOICE_DISCOUNT_KINDS),
   discountPercentage: optionalPercentageSchema,
@@ -165,10 +185,11 @@ export type RecurringInvoiceLineItemInputValues = z.input<typeof recurringInvoic
 export type RecurringInvoiceLineItemValues = z.infer<typeof recurringInvoiceLineItemSchema>
 
 // The persisted shape of `recurring_invoices.line_items_blueprint`, distinct from the form shape
-// above: the column stores already-parsed cents and numbers, while the form holds the strings the
-// controls carry. It is a jsonb column with no database-level shape at all, so this schema is the
-// only thing standing between a hand-edited row and the generation job — every read validates
-// through it (`remit/validate-before-io`, security.md).
+// above. The unit price is a decimal in major units, and it, the quantity and the percentages are
+// the text their `line_items` columns will hold; the fixed discount is an amount. It is a jsonb
+// column with no database-level shape at all, so this schema is the only thing standing between a
+// hand-edited row and the generation job — every read validates through it
+// (`remit/validate-before-io`, security.md).
 //
 // `taxPercentage` is snapshotted here rather than joined from `tax_rates` at generation time, for
 // the same reason `conversion.ts` copies the proposal's snapshot: a rate edited between authoring
@@ -176,12 +197,12 @@ export type RecurringInvoiceLineItemValues = z.infer<typeof recurringInvoiceLine
 export const recurringInvoiceBlueprintLineSchema = z.object({
   description: z.string().min(1).max(RECURRING_INVOICE_DESCRIPTION_MAX_LENGTH),
   unit: z.string().max(RECURRING_INVOICE_UNIT_MAX_LENGTH).nullable(),
-  quantity: z.number().positive(),
-  unitPriceCents: z.number().int().nonnegative(),
+  quantity: z.string().refine(isQuantity),
+  unitPrice: z.string().refine(isUnitPrice),
   taxRateId: z.uuid().nullable(),
-  taxPercentage: z.number().min(0).max(100),
+  taxPercentage: z.string().refine(isPercentage),
   discountType: z.enum(["percentage", "fixed"]).nullable(),
-  discountPercentage: z.number().min(0).max(100).nullable(),
+  discountPercentage: z.string().refine(isPercentage).nullable(),
   discountAmountCents: z.number().int().nonnegative().nullable()
 })
 

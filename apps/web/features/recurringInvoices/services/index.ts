@@ -1,5 +1,6 @@
 export * from "./buildBlueprint"
 export * from "./canTransitionRecurringInvoiceStatus"
 export * from "./computeNextRunDate"
+export * from "./refuseUnsafeInvoice"
 export * from "./retainerPool"
 export * from "./shouldGenerateInvoice"

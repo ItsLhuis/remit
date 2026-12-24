@@ -3158,10 +3158,13 @@ export const english: Language = {
         descriptionRequired: "Description is required",
         descriptionTooLong: "Description is too long",
         unitTooLong: "Unit is too long",
-        quantityInvalid: "Quantity must be greater than zero",
+        quantityInvalid:
+          "Quantity must be a positive number with at most {digits} digits before the decimal point and {decimals} after it",
+        unitPriceInvalid:
+          "Unit price must be zero or more with at most {digits} digits before the decimal point and {decimals} after it",
         amountRequired: "Amount is required",
         amountInvalid: "Amount is not valid",
-        percentageInvalid: "Percentage must be between 0 and 100"
+        percentageInvalid: "Enter a percentage between 0 and 100 with at most {decimals} decimals"
       },
       overage: {
         lineDescription:

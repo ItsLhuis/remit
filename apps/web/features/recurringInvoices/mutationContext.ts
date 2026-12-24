@@ -2,6 +2,8 @@ import { revalidatePath } from "next/cache"
 
 import { headers } from "next/headers"
 
+import { UnsafeAmountError } from "@remit/core"
+
 import { t } from "@/lib/i18n/server"
 
 import { auth } from "@/lib/auth"
@@ -67,6 +69,10 @@ export function handleRecurringInvoiceActionError(
   { action, userId, recurringInvoiceId, fallbackMessage }: RecurringInvoiceActionErrorContext
 ): { error: string } {
   if (error instanceof ExpectedRecurringInvoiceError) return { error: error.message }
+
+  // From `refuseUnsafeInvoice`. The invoice's own message, because it is the invoice that would not
+  // hold the amount.
+  if (error instanceof UnsafeAmountError) return { error: t("invoices.errors.amountTooLarge") }
 
   logger.error(
     { action, userId, recurringInvoiceId, err: error },

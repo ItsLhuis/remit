@@ -10,8 +10,8 @@ const makeLine = (
 ): RecurringInvoiceLineItemValues => ({
   description: "Retainer",
   unit: "",
-  quantity: 1,
-  unitPrice: 150_000,
+  quantity: "1",
+  unitPrice: "1500",
   taxRateId: null,
   discountKind: "none",
   discountPercentage: null,
@@ -23,7 +23,7 @@ describe("field mapping", () => {
   test("carries the description, quantity and unit price across", () => {
     const [line] = toBlueprintLines([makeLine()], new Map())
 
-    expect(line).toMatchObject({ description: "Retainer", quantity: 1, unitPriceCents: 150_000 })
+    expect(line).toMatchObject({ description: "Retainer", quantity: "1", unitPrice: "1500" })
   })
 
   test("stores an empty unit as null", () => {
@@ -52,35 +52,35 @@ describe("tax snapshot", () => {
   test("freezes the percentage of the referenced rate", () => {
     const [line] = toBlueprintLines(
       [makeLine({ taxRateId: TAX_RATE_ID })],
-      new Map([[TAX_RATE_ID, 23]])
+      new Map([[TAX_RATE_ID, "23"]])
     )
 
-    expect(line).toMatchObject({ taxRateId: TAX_RATE_ID, taxPercentage: 23 })
+    expect(line).toMatchObject({ taxRateId: TAX_RATE_ID, taxPercentage: "23" })
   })
 
   test("treats a line with no tax rate as zero percent", () => {
-    const [line] = toBlueprintLines([makeLine({ taxRateId: null })], new Map([[TAX_RATE_ID, 23]]))
+    const [line] = toBlueprintLines([makeLine({ taxRateId: null })], new Map([[TAX_RATE_ID, "23"]]))
 
-    expect(line?.taxPercentage).toBe(0)
+    expect(line?.taxPercentage).toBe("0")
   })
 
   test("falls back to zero percent when the rate is missing from the lookup", () => {
     const [line] = toBlueprintLines([makeLine({ taxRateId: TAX_RATE_ID })], new Map())
 
-    expect(line?.taxPercentage).toBe(0)
+    expect(line?.taxPercentage).toBe("0")
   })
 })
 
 describe("discount shape", () => {
   test("populates only the percentage columns for a percentage discount", () => {
     const [line] = toBlueprintLines(
-      [makeLine({ discountKind: "percentage", discountPercentage: 10 })],
+      [makeLine({ discountKind: "percentage", discountPercentage: "10" })],
       new Map()
     )
 
     expect(line).toMatchObject({
       discountType: "percentage",
-      discountPercentage: 10,
+      discountPercentage: "10",
       discountAmountCents: null
     })
   })

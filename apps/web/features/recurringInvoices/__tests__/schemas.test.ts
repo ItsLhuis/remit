@@ -51,11 +51,9 @@ test("accepts the values RecurringInvoiceForm submits", () => {
   expect(result.success).toBe(true)
 })
 
-test("transforms the string inputs into cents, numbers and dates", () => {
+test("transforms the string inputs into numbers and dates", () => {
   const result = createRecurringInvoiceSchema.parse(formInput)
 
-  expect(result.lineItems[0]?.unitPrice).toBe(150_000)
-  expect(result.lineItems[0]?.quantity).toBe(1)
   expect(result.cadenceDay).toBe(5)
   expect(result.currency).toBe("EUR")
   expect(result.nextRunAt.toISOString()).toBe("2026-09-05T00:00:00.000Z")
@@ -68,6 +66,79 @@ test("parses empty optional selects to null rather than rejecting them", () => {
   expect(result.templateId).toBeNull()
   expect(result.includedHours).toBeNull()
   expect(result.overageRate).toBeNull()
+})
+
+// Exactly what an invoice accepts, because each line is copied onto one.
+describe("line decimals", () => {
+  const [lineItem] = formInput.lineItems
+
+  function parseLine(overrides: Partial<RecurringInvoiceFormInputValues["lineItems"][number]>) {
+    return recurringInvoiceFormSchema.safeParse({
+      ...formInput,
+      lineItems: [{ ...lineItem, ...overrides }]
+    })
+  }
+
+  test.each([
+    { typed: " 2.00 ", quantity: "2" },
+    { typed: "1.234567", quantity: "1.234567" },
+    { typed: "99999999999999.999999", quantity: "99999999999999.999999" }
+  ])("gives the quantity $typed back as $quantity", ({ typed, quantity }) => {
+    expect(parseLine({ quantity: typed }).data?.lineItems).toEqual([
+      expect.objectContaining({ quantity })
+    ])
+  })
+
+  test.each([
+    { typed: "1500.00", unitPrice: "1500" },
+    { typed: " 0.0042 ", unitPrice: "0.0042" },
+    { typed: "0", unitPrice: "0" },
+    { typed: "999999999999999999.9999999999", unitPrice: "999999999999999999.9999999999" }
+  ])("gives the unit price $typed back as $unitPrice", ({ typed, unitPrice }) => {
+    expect(parseLine({ unitPrice: typed }).data?.lineItems).toEqual([
+      expect.objectContaining({ unitPrice })
+    ])
+  })
+
+  test.each([
+    { typed: "9.975000", discountPercentage: "9.975" },
+    { typed: "100.00", discountPercentage: "100" }
+  ])("gives the discount $typed % back as $discountPercentage", (sample) => {
+    const result = parseLine({ discountKind: "percentage", discountPercentage: sample.typed })
+
+    expect(result.data?.lineItems).toEqual([
+      expect.objectContaining({ discountPercentage: sample.discountPercentage })
+    ])
+  })
+
+  test.each(["", "0", "0.00", "-1", "1.", "1.2345678", "100000000000000", "1,5", "1e3"])(
+    "refuses the quantity %j",
+    (quantity) => {
+      expect(parseLine({ quantity }).error?.issues.map(({ message }) => message)).toEqual([
+        "Quantity must be a positive number with at most 14 digits before the decimal point and 6 after it"
+      ])
+    }
+  )
+
+  test.each(["-1", "12.", "0.00000000001", "1000000000000000000", "1,5", "1e3"])(
+    "refuses the unit price %j",
+    (unitPrice) => {
+      expect(parseLine({ unitPrice }).error?.issues.map(({ message }) => message)).toEqual([
+        "Unit price must be zero or more with at most 18 digits before the decimal point and 10 after it"
+      ])
+    }
+  )
+
+  test.each(["-1", "100.000001", "9.1234567", "1,5"])(
+    "refuses the discount percentage %j",
+    (discountPercentage) => {
+      const result = parseLine({ discountKind: "percentage", discountPercentage })
+
+      expect(result.error?.issues.map(({ message }) => message)).toEqual([
+        "Enter a percentage between 0 and 100 with at most 6 decimals"
+      ])
+    }
+  )
 })
 
 describe("cadence day", () => {
@@ -145,32 +216,40 @@ describe("retainer pair", () => {
 })
 
 // `line_items_blueprint` is jsonb with no database-level shape, so this schema is the trust boundary
-// every read crosses. It validates the PERSISTED shape — cents and numbers — not the form's strings.
+// every read crosses, and the only limit on the decimals of a line before they reach an invoice.
 describe("blueprint", () => {
-  test("accepts a persisted line", () => {
-    const result = recurringInvoiceBlueprintSchema.safeParse([
-      {
-        description: "Retainer",
-        unit: null,
-        quantity: 1,
-        unitPriceCents: 150_000,
-        taxRateId: null,
-        taxPercentage: 23,
-        discountType: null,
-        discountPercentage: null,
-        discountAmountCents: null
-      }
-    ])
+  const line = {
+    description: "Retainer",
+    unit: null,
+    quantity: "1.234567",
+    unitPrice: "0.0042",
+    taxRateId: null,
+    taxPercentage: "9.975",
+    discountType: "percentage",
+    discountPercentage: "12.5",
+    discountAmountCents: null
+  }
 
-    expect(result.success).toBe(true)
+  test("accepts a persisted line", () => {
+    expect(recurringInvoiceBlueprintSchema.parse([line])).toEqual([line])
   })
 
-  test("rejects a line carrying the form's string values", () => {
-    const result = recurringInvoiceBlueprintSchema.safeParse([
-      { description: "Retainer", quantity: "1", unitPriceCents: "150000" }
-    ])
+  test.each([
+    { quantity: 1 },
+    { quantity: "0" },
+    { quantity: "1.2345678" },
+    { unitPrice: 1500 },
+    { unitPrice: "-1" },
+    { unitPrice: "0.00000000001" },
+    { taxPercentage: 23 },
+    { taxPercentage: "100.000001" },
+    { discountPercentage: 12.5 },
+    { discountPercentage: "9.1234567" },
+    { discountAmountCents: "500" }
+  ])("rejects a line with %j", (overrides) => {
+    const result = recurringInvoiceBlueprintSchema.safeParse([{ ...line, ...overrides }])
 
-    expect(result.success).toBe(false)
+    expect(result.error?.issues.map(({ path }) => path)).toEqual([[0, Object.keys(overrides)[0]]])
   })
 
   test("accepts an empty blueprint, which the generation job refuses separately", () => {

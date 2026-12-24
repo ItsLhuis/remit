@@ -4,13 +4,14 @@ import { beforeEach, expect, test, vi } from "vitest"
 
 import { auditLogs, recurringInvoices } from "@/database/schema"
 
-import { makeClient, makeRecurringInvoice, makeUser } from "@/tests/factories"
+import { makeClient, makeRecurringInvoice, makeTaxRate, makeUser } from "@/tests/factories"
 import { database } from "@/tests/integration/database"
 
 const mocks = vi.hoisted(() => ({
   getCurrentRole: vi.fn(),
   getSession: vi.fn(),
-  headers: vi.fn()
+  headers: vi.fn(),
+  loggerError: vi.fn()
 }))
 
 vi.mock("next/cache", () => ({
@@ -35,7 +36,7 @@ vi.mock("@/lib/auth/session", () => ({
 
 vi.mock("@/lib/logger", () => ({
   logger: {
-    error: vi.fn(),
+    error: mocks.loggerError,
     fatal: vi.fn(),
     info: vi.fn(),
     warn: vi.fn()
@@ -44,6 +45,22 @@ vi.mock("@/lib/logger", () => ({
 
 const userId = "00000000-0000-4000-8000-000000000f01"
 const sessionId = "session-recurringInvoices-user"
+
+const TOO_LARGE = "The amounts on this invoice are too large. Lower a quantity or a price"
+
+function makeLineItemInput(overrides?: Record<string, unknown>) {
+  return {
+    description: "Retainer",
+    unit: "",
+    quantity: "1",
+    unitPrice: "1500.00",
+    taxRateId: "",
+    discountKind: "none",
+    discountPercentage: "",
+    discountAmount: "",
+    ...overrides
+  }
+}
 
 function makeScheduleInput(overrides: Record<string, unknown>) {
   return {
@@ -61,18 +78,7 @@ function makeScheduleInput(overrides: Record<string, unknown>) {
     includedHours: "",
     overageRate: "",
     notes: "",
-    lineItems: [
-      {
-        description: "Retainer",
-        unit: "",
-        quantity: "1",
-        unitPrice: "1500.00",
-        taxRateId: "",
-        discountKind: "none",
-        discountPercentage: "",
-        discountAmount: ""
-      }
-    ],
+    lineItems: [makeLineItemInput()],
     ...overrides
   }
 }
@@ -184,4 +190,174 @@ test.each([
 
   expect(result).toEqual({ error: `${currency} is not available, select another currency` })
   expect(stored?.currency).toBe(held)
+})
+
+test("keeps the decimals of the lines as they were typed", async () => {
+  const { createRecurringInvoice } = await import("../mutations")
+  const { getRecurringInvoiceDetail } = await import("../queries")
+
+  const client = await makeClient()
+  const taxRate = await makeTaxRate({ percentage: "9.975" })
+
+  await createRecurringInvoice(
+    makeScheduleInput({
+      clientId: client.id,
+      lineItems: [
+        makeLineItemInput({
+          quantity: "12345",
+          unitPrice: "0.0042",
+          taxRateId: taxRate.id,
+          discountKind: "percentage",
+          discountPercentage: "7.50"
+        }),
+        makeLineItemInput({
+          quantity: "1.234567",
+          unitPrice: "95",
+          discountKind: "fixed",
+          discountAmount: "5.00"
+        })
+      ]
+    })
+  )
+
+  const [stored] = await database.select().from(recurringInvoices)
+  const detail = await getRecurringInvoiceDetail({ id: stored?.id })
+
+  const lines = [
+    {
+      description: "Retainer",
+      unit: null,
+      quantity: "12345",
+      unitPrice: "0.0042",
+      taxRateId: taxRate.id,
+      taxPercentage: "9.975",
+      discountType: "percentage",
+      discountPercentage: "7.5",
+      discountAmountCents: null
+    },
+    {
+      description: "Retainer",
+      unit: null,
+      quantity: "1.234567",
+      unitPrice: "95",
+      taxRateId: null,
+      taxPercentage: "0",
+      discountType: "fixed",
+      discountPercentage: null,
+      discountAmountCents: 500
+    }
+  ]
+
+  expect(stored?.lineItemsBlueprint).toEqual(lines)
+  expect(detail?.lineItems).toEqual(lines)
+})
+
+test("saves a schedule whose invoice is the largest amount there is", async () => {
+  const { createRecurringInvoice } = await import("../mutations")
+
+  const client = await makeClient()
+
+  const result = await createRecurringInvoice(
+    makeScheduleInput({
+      clientId: client.id,
+      lineItems: [makeLineItemInput({ unitPrice: "90071992547409.91" })]
+    })
+  )
+
+  expect("data" in result).toBe(true)
+})
+
+const oversized = [
+  {
+    part: "a line",
+    overrides: {
+      lineItems: [makeLineItemInput({ quantity: "2", unitPrice: "45035996273704.96" })]
+    }
+  },
+  {
+    part: "the sum of two lines",
+    overrides: {
+      lineItems: [
+        makeLineItemInput({ unitPrice: "90071992547409.91" }),
+        makeLineItemInput({ unitPrice: "0.01" })
+      ]
+    }
+  },
+  {
+    part: "a fixed discount",
+    overrides: {
+      lineItems: [
+        makeLineItemInput({ discountKind: "fixed", discountAmount: "99999999999999999999" })
+      ]
+    }
+  },
+  {
+    part: "a year of hours beyond the retainer",
+    overrides: {
+      includedHours: "10",
+      overageRate: "10282190930.07",
+      lineItems: [makeLineItemInput({ unitPrice: "0" })]
+    }
+  },
+  {
+    part: "the overage rate",
+    overrides: { includedHours: "10", overageRate: "99999999999999999999" }
+  }
+]
+
+test.each(oversized)("refuses a new schedule when $part is too large to hold", async (sample) => {
+  const { createRecurringInvoice } = await import("../mutations")
+
+  const client = await makeClient()
+
+  const result = await createRecurringInvoice(
+    makeScheduleInput({ clientId: client.id, ...sample.overrides })
+  )
+
+  expect(result).toEqual({ error: TOO_LARGE })
+  expect(await database.select().from(recurringInvoices)).toEqual([])
+  expect(await database.select().from(auditLogs)).toEqual([])
+  expect(mocks.loggerError).not.toHaveBeenCalled()
+})
+
+test.each(oversized)(
+  "keeps a schedule as it was when $part is too large to hold",
+  async (sample) => {
+    const { updateRecurringInvoice } = await import("../mutations")
+
+    await makeRecurringInvoice()
+
+    const [before] = await database.select().from(recurringInvoices)
+
+    const result = await updateRecurringInvoice({
+      id: before?.id,
+      ...makeScheduleInput({ clientId: before?.clientId, ...sample.overrides })
+    })
+    const [after] = await database.select().from(recurringInvoices)
+
+    expect(result).toEqual({ error: TOO_LARGE })
+    expect(after).toEqual(before)
+    expect(await database.select().from(auditLogs)).toEqual([])
+    expect(mocks.loggerError).not.toHaveBeenCalled()
+  }
+)
+
+// Its price is zero, so no amount is too large and only the quantity can be at fault.
+test("refuses a quantity an invoice cannot hold with a message about it", async () => {
+  const { createRecurringInvoice } = await import("../mutations")
+
+  const client = await makeClient()
+
+  const result = await createRecurringInvoice(
+    makeScheduleInput({
+      clientId: client.id,
+      lineItems: [makeLineItemInput({ quantity: "100000000000000", unitPrice: "0" })]
+    })
+  )
+
+  expect(result).toEqual({
+    error:
+      "Quantity must be a positive number with at most 14 digits before the decimal point and 6 after it"
+  })
+  expect(await database.select().from(recurringInvoices)).toEqual([])
 })

@@ -1,14 +1,17 @@
-import { count, eq } from "drizzle-orm"
+import { asc, count, eq } from "drizzle-orm"
 
-import { expect, test } from "vitest"
+import { afterEach, expect, test, vi } from "vitest"
 
 import * as schema from "@/database/schema"
 import {
   auditLogs,
   clients,
   contractSignatures,
+  invoices,
+  lineItems,
   members,
   organizations,
+  recurringInvoices,
   settings,
   taxRates,
   users
@@ -18,8 +21,28 @@ import { database } from "@/tests/integration/database"
 
 import { runSeedDemo } from "../runSeedDemo"
 
+type GenerateHandler = (payload: {
+  recurringInvoiceId: string
+  occurrenceKey: string
+}) => Promise<void>
+
+const mocks = vi.hoisted(() => ({
+  registerJobHandler: vi.fn()
+}))
+
+// The seed queues nothing. The queue is stubbed for the one test that raises an invoice, which
+// takes the job's handler from its registration instead of through a worker.
+vi.mock("@/lib/jobs", () => ({
+  enqueueJob: vi.fn(),
+  registerJobHandler: mocks.registerJobHandler
+}))
+
 const ownerUserId = "11111111-1111-4111-8111-111111111111"
 const organizationId = "22222222-2222-4222-8222-222222222222"
+
+afterEach(() => {
+  vi.useRealTimers()
+})
 
 test("makes no database writes when dry-run is used", async () => {
   await createOwner()
@@ -142,6 +165,77 @@ test("records the seed as the seed-demo command acting from the host", async () 
     }
   ])
 })
+
+// The first two active schedules of the medium seed are due on 26 February and 27 April 2026.
+test("seeds active schedules that raise their invoice when they are due", async () => {
+  await createOwner()
+
+  await runSeedDemo(database, schema, {
+    countOverrides: {},
+    dryRun: false,
+    help: false,
+    reseed: false,
+    seed: 42,
+    size: "medium",
+    yes: true
+  })
+
+  vi.useFakeTimers({ toFake: ["Date"] })
+  vi.setSystemTime(new Date("2026-05-01T09:00:00.000Z"))
+
+  const generate = await getGenerateHandler()
+  const schedules = await database
+    .select({ id: recurringInvoices.id })
+    .from(recurringInvoices)
+    .where(eq(recurringInvoices.status, "active"))
+    .orderBy(asc(recurringInvoices.nextRunAt))
+
+  for (const schedule of schedules) {
+    await generate({ recurringInvoiceId: schedule.id, occurrenceKey: "2026-05-01" })
+  }
+
+  const lines = await database
+    .select({
+      recurringInvoiceId: invoices.recurringInvoiceId,
+      description: lineItems.description,
+      quantity: lineItems.quantity,
+      unitPrice: lineItems.unitPrice,
+      invoiceTotalCents: invoices.totalCents
+    })
+    .from(lineItems)
+    .innerJoin(invoices, eq(invoices.id, lineItems.invoiceId))
+    .innerJoin(recurringInvoices, eq(recurringInvoices.id, invoices.recurringInvoiceId))
+    .orderBy(asc(invoices.totalCents))
+
+  expect(lines).toEqual([
+    {
+      recurringInvoiceId: schedules[0]?.id,
+      description: "Retainer services",
+      quantity: "1.000000",
+      unitPrice: "2400.0000000000",
+      invoiceTotalCents: 240_000
+    },
+    {
+      recurringInvoiceId: schedules[1]?.id,
+      description: "Retainer services",
+      quantity: "1.000000",
+      unitPrice: "3900.0000000000",
+      invoiceTotalCents: 390_000
+    }
+  ])
+})
+
+async function getGenerateHandler(): Promise<GenerateHandler> {
+  await import("@/features/recurringInvoices/jobs")
+
+  const call = mocks.registerJobHandler.mock.calls.find(
+    ([name]) => name === "recurring.invoice.generate"
+  )
+
+  if (!call) throw new Error("recurring.invoice.generate handler was not registered")
+
+  return call[1] as GenerateHandler
+}
 
 async function createOwner(): Promise<void> {
   await database.insert(users).values({

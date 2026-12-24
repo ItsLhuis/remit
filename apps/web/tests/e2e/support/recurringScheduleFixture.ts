@@ -13,7 +13,7 @@ type SeededRecurringSchedule = {
   invoicePrefix: string
 }
 
-const MONTHLY_FEE_CENTS = 250_000
+const MONTHLY_FEE = "2500"
 
 // Seeded through the database rather than the schedule form: this flow is about what the overnight
 // sweep does to a schedule that has come due, and the day it comes due is a column no form lets a
@@ -77,10 +77,10 @@ export async function seedDueRecurringSchedule(): Promise<SeededRecurringSchedul
         {
           description: lineDescription,
           unit: null,
-          quantity: 1,
-          unitPriceCents: MONTHLY_FEE_CENTS,
+          quantity: "1",
+          unitPrice: MONTHLY_FEE,
           taxRateId: null,
-          taxPercentage: 0,
+          taxPercentage: "0",
           discountType: null,
           discountPercentage: null,
           discountAmountCents: null

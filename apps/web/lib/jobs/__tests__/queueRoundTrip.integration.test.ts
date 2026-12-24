@@ -63,10 +63,10 @@ const BLUEPRINT = [
   {
     description: "Monthly retainer",
     unit: null,
-    quantity: 1,
-    unitPriceCents: 150_000,
+    quantity: "1",
+    unitPrice: "1500",
     taxRateId: null,
-    taxPercentage: 0,
+    taxPercentage: "0",
     discountType: null,
     discountPercentage: null,
     discountAmountCents: null

@@ -106,12 +106,12 @@ Enforced by: `packages/core/__tests__/decimal.test.ts` `packages/core/__tests__/
 A quantity, a unit price or a percentage SHALL be stored exactly as it was typed or refused with a
 message on its field. It SHALL NOT be rounded.
 
-- The quantity of a line of an invoice, a proposal or a credit note SHALL be above zero, with at
-  most 14 digits before the decimal point and six after it.
+- The quantity of a line of an invoice, a proposal, a credit note or a recurring schedule SHALL be
+  above zero, with at most 14 digits before the decimal point and six after it.
 - The unit price of such a line SHALL be 0 or more, with at most 18 digits before the decimal point
   and ten after it, whatever the currency.
-- The percentage of a tax rate, a late fee, or a discount on one of those documents SHALL be from 0
-  to 100, with at most six decimals.
+- The percentage of a tax rate, a late fee, or a discount on one of those four SHALL be from 0 to
+  100, with at most six decimals.
 - The markup of an expense SHALL be 0 or more and below 1000, with at most six decimals.
 - A form SHALL show a stored quantity or percentage without trailing zeros, and a stored unit price
   with at least the decimals of its currency, in text it accepts back.
@@ -125,7 +125,8 @@ message on its field. It SHALL NOT be rounded.
 
 #### Scenario: A price below a cent
 
-- WHEN a line at 0.0042 EUR is saved on an invoice or a proposal, and another at 95
+- WHEN a line at 0.0042 EUR is saved on an invoice, a proposal or a recurring schedule, and another
+  at 95
 - THEN its form shows 0.0042 and 95.00, and saving it again changes nothing
 
 #### Scenario: One decimal too many
@@ -149,7 +150,7 @@ message on its field. It SHALL NOT be rounded.
 - THEN its form shows 23
 
 <!-- prettier-ignore -->
-Enforced by: `packages/core/__tests__/decimal.test.ts` `packages/core/__tests__/money.test.ts` `apps/web/components/ui/__tests__/NumberInput.test.tsx` `apps/web/database/__tests__/decimalColumns.test.ts` `apps/web/features/invoices/__tests__/schemas.test.ts` `apps/web/features/invoices/__tests__/invoiceDecimals.integration.test.ts` `apps/web/features/api/__tests__/routes.integration.test.ts` `apps/web/features/proposals/__tests__/schemas.test.ts` `apps/web/features/proposals/__tests__/proposalPricing.integration.test.ts` `apps/web/features/creditNotes/__tests__/schemas.test.ts` `apps/web/features/creditNotes/__tests__/creditNotePricing.integration.test.ts` `apps/web/features/expenses/__tests__/schemas.test.ts` `apps/web/features/expenses/__tests__/mutations.integration.test.ts` `apps/web/features/settings/tax-rates/__tests__/schemas.test.ts` `apps/web/features/settings/tax-rates/__tests__/mutations.integration.test.ts` `apps/web/features/settings/tax-rates/components/TaxRatesSettingsPage/__tests__/TaxRateFormDialog.test.tsx` `apps/web/features/settings/invoicing/__tests__/schemas.test.ts` `apps/web/features/settings/invoicing/__tests__/mutations.integration.test.ts`
+Enforced by: `packages/core/__tests__/decimal.test.ts` `packages/core/__tests__/money.test.ts` `apps/web/components/ui/__tests__/NumberInput.test.tsx` `apps/web/database/__tests__/decimalColumns.test.ts` `apps/web/features/invoices/__tests__/schemas.test.ts` `apps/web/features/invoices/__tests__/invoiceDecimals.integration.test.ts` `apps/web/features/api/__tests__/routes.integration.test.ts` `apps/web/features/proposals/__tests__/schemas.test.ts` `apps/web/features/proposals/__tests__/proposalPricing.integration.test.ts` `apps/web/features/creditNotes/__tests__/schemas.test.ts` `apps/web/features/creditNotes/__tests__/creditNotePricing.integration.test.ts` `apps/web/features/recurringInvoices/__tests__/schemas.test.ts` `apps/web/features/recurringInvoices/__tests__/mutations.integration.test.ts` `apps/web/features/recurringInvoices/components/RecurringInvoiceForm/__tests__/RecurringInvoiceForm.test.tsx` `apps/web/features/expenses/__tests__/schemas.test.ts` `apps/web/features/expenses/__tests__/mutations.integration.test.ts` `apps/web/features/settings/tax-rates/__tests__/schemas.test.ts` `apps/web/features/settings/tax-rates/__tests__/mutations.integration.test.ts` `apps/web/features/settings/tax-rates/components/TaxRatesSettingsPage/__tests__/TaxRateFormDialog.test.tsx` `apps/web/features/settings/invoicing/__tests__/schemas.test.ts` `apps/web/features/settings/invoicing/__tests__/mutations.integration.test.ts`
 
 ### Requirement: Displayed digits follow the table
 
@@ -238,9 +239,9 @@ that shows it. The operations and `toMajorUnits` refuse such a number.
 A quantity, a unit price or a percentage is decimal text from the control to its column and from the
 column to the formatter. Its limits are those of the column, `QUANTITY_DECIMALS` and the constants
 beside it in `packages/core/money.ts`, and the length of the text is checked before its value. A
-column pads what it returns with zeros, which `toPlainDecimal` and the formatters drop. The line
-items of a recurring schedule are numbers instead, and its form checks them itself: it takes two
-decimals, and any number of digits before them.
+column pads what it returns with zeros, which `toPlainDecimal` and the formatters drop. The lines of
+a recurring schedule are the same text in a jsonb column, which has no limits of its own, so
+`recurringInvoiceBlueprintSchema` checks them again whenever they are read.
 
 Every page, document, report and CSV file shows quantities and percentages without trailing zeros.
 The public API returns a percentage as a number, which holds every one. The archive of a data export

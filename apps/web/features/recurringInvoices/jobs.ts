@@ -121,7 +121,7 @@ async function generateRecurringInvoice(payload: {
 
     const retainer = await resolveRetainerUsage(transaction, schedule)
     const lineItems = [
-      ...blueprint.data.map((line) => toInvoiceLineItemRow(line, schedule.currency)),
+      ...blueprint.data.map(toInvoiceLineItemRow),
       ...toOverageLineItems(retainer, schedule)
     ]
 
@@ -304,23 +304,11 @@ function toOverageLineItems(
   ]
 }
 
-// The blueprint is jsonb and holds numbers, its unit price an amount in minor units; the invoice is
-// priced and stored from decimal text.
-function toInvoiceLineItemRow(
-  line: RecurringInvoiceBlueprintLine,
-  currency: string
-): InvoiceLineItemRow {
-  return {
-    taxRateId: line.taxRateId,
-    description: line.description,
-    unit: line.unit,
-    quantity: String(line.quantity),
-    unitPrice: toMajorUnits(line.unitPriceCents, currency),
-    discount: {
-      discountType: line.discountType,
-      discountPercentage: line.discountPercentage === null ? null : String(line.discountPercentage),
-      discountAmountCents: line.discountAmountCents
-    },
-    taxPercentage: String(line.taxPercentage)
-  }
+function toInvoiceLineItemRow({
+  discountType,
+  discountPercentage,
+  discountAmountCents,
+  ...line
+}: RecurringInvoiceBlueprintLine): InvoiceLineItemRow {
+  return { ...line, discount: { discountType, discountPercentage, discountAmountCents } }
 }

@@ -48,10 +48,10 @@ const BLUEPRINT = [
   {
     description: "Monthly retainer",
     unit: null,
-    quantity: 1,
-    unitPriceCents: 150_000,
+    quantity: "1",
+    unitPrice: "1500",
     taxRateId: null,
-    taxPercentage: 0,
+    taxPercentage: "0",
     discountType: null,
     discountPercentage: null,
     discountAmountCents: null
@@ -177,18 +177,40 @@ describe("generation", () => {
     })
   })
 
-  test("prices the numbers of the blueprint without losing a cent", async () => {
+  // 0.0042 × 12,345 is 51.849.
+  test("invoices a price below a cent", async () => {
+    const schedule = await makeRecurringInvoice({
+      nextRunAt: new Date(Date.UTC(2026, 7, 5)),
+      lineItemsBlueprint: [{ ...BLUEPRINT[0], quantity: "12345", unitPrice: "0.0042" }]
+    })
+
+    const generate = await getGenerateHandler()
+
+    await generate({ recurringInvoiceId: schedule.id, occurrenceKey: "2026-08-05" })
+
+    const [invoice] = await database.select().from(invoices)
+    const [line] = await database.select().from(lineItems)
+
+    expect(invoice?.totalCents).toBe(5185)
+    expect(line).toMatchObject({
+      quantity: "12345.000000",
+      unitPrice: "0.0042000000",
+      totalCents: 5185
+    })
+  })
+
+  test("prices the decimals of the blueprint without losing a cent", async () => {
     const schedule = await makeRecurringInvoice({
       nextRunAt: new Date(Date.UTC(2026, 7, 5)),
       lineItemsBlueprint: [
-        { ...BLUEPRINT[0], quantity: 0.29, unitPriceCents: 50 },
+        { ...BLUEPRINT[0], quantity: "0.29", unitPrice: "0.50" },
         {
           ...BLUEPRINT[0],
-          quantity: 1.5,
-          unitPriceCents: 10_000,
-          taxPercentage: 5.5,
+          quantity: "1.5",
+          unitPrice: "100",
+          taxPercentage: "5.5",
           discountType: "percentage",
-          discountPercentage: 12.5
+          discountPercentage: "12.5"
         }
       ]
     })
@@ -219,12 +241,10 @@ describe("generation", () => {
     { currency: "JPY", price: "500", unitPrice: "500.0000000000" },
     { currency: "KWD", price: "1.250", unitPrice: "1.2500000000" }
   ])("prices a line at the $price $currency its schedule states", async (sample) => {
-    const amount = toStoredAmount(sample.price, sample.currency)
-
     const schedule = await makeRecurringInvoice({
       nextRunAt: new Date(Date.UTC(2026, 7, 5)),
       currency: sample.currency,
-      lineItemsBlueprint: [{ ...BLUEPRINT[0], unitPriceCents: amount }]
+      lineItemsBlueprint: [{ ...BLUEPRINT[0], unitPrice: sample.price }]
     })
 
     const generate = await getGenerateHandler()
@@ -233,13 +253,16 @@ describe("generation", () => {
 
     const [line] = await database.select().from(lineItems)
 
-    expect(line).toMatchObject({ unitPrice: sample.unitPrice, totalCents: amount })
+    expect(line).toMatchObject({
+      unitPrice: sample.unitPrice,
+      totalCents: toStoredAmount(sample.price, sample.currency)
+    })
   })
 
   test("writes nothing when the amounts are too large to hold", async () => {
     const schedule = await makeRecurringInvoice({
       nextRunAt: new Date(Date.UTC(2026, 7, 5)),
-      lineItemsBlueprint: [{ ...BLUEPRINT[0], quantity: 2, unitPriceCents: 9_007_199_254_740_991 }]
+      lineItemsBlueprint: [{ ...BLUEPRINT[0], quantity: "2", unitPrice: "90071992547409.91" }]
     })
 
     const generate = await getGenerateHandler()

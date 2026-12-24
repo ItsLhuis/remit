@@ -210,7 +210,7 @@ step or an upgrade note (`AGENTS.md`, owner decision 2).
   - Verify: `RESET`, `pnpm exec vitest run apps/web/features apps/web/scripts apps/web/database` and
     `IT database features/invoices features/proposals features/creditNotes features/recurringInvoices features/api features/mcp features/dataExport scripts/core/seedDemo`
 
-- [ ] 12. Store recurring lines as decimals
+- [x] 12. Store recurring lines as decimals
   - Do: the blueprint schema, the recurring form, `buildBlueprint.ts`, `jobs.ts`, the demo seed and
     the fixtures. A blueprint holds `unitPrice`, `quantity` and percentages as decimal strings; its
     fixed discount stays an amount. The column is jsonb, so there is no migration. Saving a schedule

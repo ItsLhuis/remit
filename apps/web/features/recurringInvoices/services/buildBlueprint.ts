@@ -11,15 +11,15 @@ import { type RecurringInvoiceBlueprintLine, type RecurringInvoiceLineItemValues
 // A line with no tax rate is 0%, matching `getTaxPercentage` on the invoice write path.
 export function toBlueprintLines(
   lineItems: RecurringInvoiceLineItemValues[],
-  taxPercentages: Map<string, number>
+  taxPercentages: Map<string, string>
 ): RecurringInvoiceBlueprintLine[] {
   return lineItems.map((item) => ({
     description: item.description,
     unit: item.unit.length > 0 ? item.unit : null,
     quantity: item.quantity,
-    unitPriceCents: item.unitPrice,
+    unitPrice: item.unitPrice,
     taxRateId: item.taxRateId,
-    taxPercentage: item.taxRateId === null ? 0 : (taxPercentages.get(item.taxRateId) ?? 0),
+    taxPercentage: item.taxRateId === null ? "0" : (taxPercentages.get(item.taxRateId) ?? "0"),
     ...toBlueprintDiscount(item)
   }))
 }

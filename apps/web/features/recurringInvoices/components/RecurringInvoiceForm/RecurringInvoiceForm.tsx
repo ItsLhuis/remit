@@ -7,7 +7,12 @@ import { useRouter } from "next/navigation"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { Controller, useForm, useWatch } from "react-hook-form"
 
-import { formatCentsForInput } from "@remit/core"
+import {
+  formatCentsForInput,
+  formatUnitPriceForInput,
+  normalizeDecimal,
+  toPlainDecimal
+} from "@remit/core"
 
 import { useTranslation } from "@/lib/i18n"
 
@@ -60,11 +65,11 @@ function toLineItemInputs(
   return schedule.lineItems.map((line) => ({
     description: line.description,
     unit: line.unit ?? "",
-    quantity: String(line.quantity),
-    unitPrice: formatCentsForInput(line.unitPriceCents),
+    quantity: toPlainDecimal(line.quantity),
+    unitPrice: formatUnitPriceForInput(line.unitPrice, schedule.currency),
     taxRateId: line.taxRateId ?? "",
     discountKind: line.discountType ?? "none",
-    discountPercentage: toNumberInput(line.discountPercentage),
+    discountPercentage: normalizeDecimal(line.discountPercentage) ?? "",
     discountAmount: formatCentsForInput(line.discountAmountCents)
   }))
 }

@@ -2,7 +2,7 @@
 
 import { and, eq, inArray, isNotNull, isNull } from "drizzle-orm"
 
-import { isSelectableCurrency } from "@remit/core"
+import { isSelectableCurrency, toPlainDecimal } from "@remit/core"
 
 import { t } from "@/lib/i18n/server"
 
@@ -32,7 +32,11 @@ import {
   type RecurringInvoiceStatus,
   type UpdateRecurringInvoiceValues
 } from "./schemas"
-import { canTransitionRecurringInvoiceStatus, toBlueprintLines } from "./services"
+import {
+  canTransitionRecurringInvoiceStatus,
+  refuseUnsafeInvoice,
+  toBlueprintLines
+} from "./services"
 import { type RecurringInvoiceMutationResult } from "./types"
 
 export async function createRecurringInvoice(
@@ -56,12 +60,18 @@ export async function createRecurringInvoice(
     await assertParentsExist(parsed.data)
 
     const taxPercentages = await getTaxPercentages(parsed.data)
+    const lineItemsBlueprint = toBlueprintLines(parsed.data.lineItems, taxPercentages)
+
+    refuseUnsafeInvoice(lineItemsBlueprint, {
+      currency: parsed.data.currency,
+      overageRateCents: parsed.data.overageRate
+    })
 
     const [created] = await database
       .insert(recurringInvoices)
       .values({
         ...toScheduleColumns(parsed.data),
-        lineItemsBlueprint: toBlueprintLines(parsed.data.lineItems, taxPercentages)
+        lineItemsBlueprint
       })
       .returning({ id: recurringInvoices.id })
 
@@ -122,12 +132,18 @@ export async function updateRecurringInvoice(
     await assertParentsExist(parsed.data)
 
     const taxPercentages = await getTaxPercentages(parsed.data)
+    const lineItemsBlueprint = toBlueprintLines(parsed.data.lineItems, taxPercentages)
+
+    refuseUnsafeInvoice(lineItemsBlueprint, {
+      currency: parsed.data.currency,
+      overageRateCents: parsed.data.overageRate
+    })
 
     const [updated] = await database
       .update(recurringInvoices)
       .set({
         ...toScheduleColumns(parsed.data),
-        lineItemsBlueprint: toBlueprintLines(parsed.data.lineItems, taxPercentages),
+        lineItemsBlueprint,
         updatedAt: new Date()
       })
       .where(and(eq(recurringInvoices.id, parsed.data.id), isNull(recurringInvoices.deletedAt)))
@@ -452,7 +468,7 @@ async function assertParentsExist(values: ScheduleWriteValues): Promise<void> {
   }
 }
 
-async function getTaxPercentages(values: ScheduleWriteValues): Promise<Map<string, number>> {
+async function getTaxPercentages(values: ScheduleWriteValues): Promise<Map<string, string>> {
   const ids = [
     ...new Set(
       values.lineItems.flatMap((item) => (item.taxRateId === null ? [] : [item.taxRateId]))
@@ -470,5 +486,5 @@ async function getTaxPercentages(values: ScheduleWriteValues): Promise<Map<strin
     throw new ExpectedRecurringInvoiceError(t("recurringInvoices.errors.taxRateInvalid"))
   }
 
-  return new Map(rows.map((row) => [row.id, Number(row.percentage)]))
+  return new Map(rows.map((row) => [row.id, toPlainDecimal(row.percentage)]))
 }

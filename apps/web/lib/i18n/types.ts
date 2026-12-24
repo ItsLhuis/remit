@@ -3041,6 +3041,7 @@ export type Translations = {
       descriptionTooLong: string
       unitTooLong: string
       quantityInvalid: string
+      unitPriceInvalid: string
       amountRequired: string
       amountInvalid: string
       percentageInvalid: string

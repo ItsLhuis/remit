@@ -30,7 +30,7 @@ export type RecurringInvoiceTemplateOption = {
 export type RecurringInvoiceTaxRateOption = {
   id: string
   name: string
-  percentage: number
+  percentage: string
   isDefault: boolean
 }
 

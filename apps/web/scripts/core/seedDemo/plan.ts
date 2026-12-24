@@ -910,8 +910,14 @@ function buildRecurringInvoices(
       lineItemsBlueprint: [
         {
           description: "Retainer services",
-          quantity: "1.00",
-          unitPriceCents: index === 0 ? 240_000 : 390_000
+          unit: null,
+          quantity: "1",
+          unitPrice: index === 0 ? "2400" : "3900",
+          taxRateId: null,
+          taxPercentage: "0",
+          discountType: null,
+          discountPercentage: null,
+          discountAmountCents: null
         }
       ],
       includedHours: index === 0 ? 12 : null,
