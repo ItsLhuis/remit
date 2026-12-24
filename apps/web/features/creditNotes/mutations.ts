@@ -2,8 +2,6 @@
 
 import { and, eq, inArray, isNotNull, isNull } from "drizzle-orm"
 
-import { toMajorUnits } from "@remit/core"
-
 import { t } from "@/lib/i18n/server"
 
 import { writeAuditEntry } from "@/lib/audit"
@@ -66,7 +64,7 @@ export async function createCreditNote(input: unknown): Promise<CreditNoteMutati
 
     const taxPercentages = await getTaxPercentages(parsed.data)
     const totals = calculateCreditNoteTotal(
-      toLineItemInputs(parsed.data, taxPercentages, invoice.currency),
+      toLineItemInputs(parsed.data, taxPercentages),
       invoice.currency
     )
 
@@ -296,7 +294,7 @@ async function writeCreditNoteLineItems(
   taxPercentages: Map<string, string>
 ): Promise<void> {
   const lineTotals = calculateCreditNoteLineTotals(
-    toLineItemInputs(values, taxPercentages, creditNote.currency),
+    toLineItemInputs(values, taxPercentages),
     creditNote.currency
   )
 
@@ -310,7 +308,7 @@ async function writeCreditNoteLineItems(
       description: item.description,
       unit: emptyToNull(item.unit),
       quantity: item.quantity,
-      unitPriceCents: item.unitPrice,
+      unitPrice: item.unitPrice,
       ...toCreditNoteDiscountColumns(item),
       // The percentage is copied onto the line, never joined at read time: editing the `tax_rates`
       // row later must not move the totals of a credit note already issued.
@@ -347,12 +345,11 @@ async function getTaxPercentages(values: CreateCreditNoteValues): Promise<Map<st
 
 function toLineItemInputs(
   values: CreateCreditNoteValues,
-  taxPercentages: Map<string, string>,
-  currency: string
+  taxPercentages: Map<string, string>
 ): CreditNoteLineItemInput[] {
   return values.lineItems.map((item) => ({
     quantity: item.quantity,
-    unitPrice: toMajorUnits(item.unitPrice, currency),
+    unitPrice: item.unitPrice,
     discount: toCreditNoteDiscount(item),
     taxPercentage: getTaxPercentage(item.taxRateId, taxPercentages)
   }))

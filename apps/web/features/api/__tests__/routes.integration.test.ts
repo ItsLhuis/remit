@@ -129,7 +129,7 @@ describe("public API reads", () => {
     expect(text).not.toContain(String(invoice.publicToken))
   })
 
-  test("returns every decimal of a quantity and of a percentage", async () => {
+  test("returns every decimal of a quantity, of a unit price and of a percentage", async () => {
     const { token } = await makeCaller("owner", ["invoices:read", "expenses:read"])
     const { GET: getInvoice } = await import("@/app/api/v1/invoices/[id]/route")
     const { GET: getExpenses } = await import("@/app/api/v1/expenses/route")
@@ -138,7 +138,8 @@ describe("public API reads", () => {
 
     await makeLineItem({
       invoiceId: invoice.id,
-      quantity: "1.234567",
+      quantity: "99999999999999.999999",
+      unitPrice: "0.0042",
       discountType: "percentage",
       discountPercentage: "0.000001",
       taxPercentageSnapshot: "9.975"
@@ -152,7 +153,14 @@ describe("public API reads", () => {
 
     expect(await document.json()).toMatchObject({
       data: {
-        lineItems: [{ quantity: 1.234567, discountPercentage: 0.000001, taxPercentage: 9.975 }]
+        lineItems: [
+          {
+            quantity: "99999999999999.999999",
+            unitPrice: "0.0042",
+            discountPercentage: 0.000001,
+            taxPercentage: 9.975
+          }
+        ]
       }
     })
     expect(await spending.json()).toMatchObject({ data: [{ markupPercentage: 999.999999 }] })

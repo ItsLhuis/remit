@@ -312,11 +312,7 @@ async function createBillingInvoice(
   rows: InvoiceLineItemRow[]
 ): Promise<string> {
   const number = await claimInvoiceNumber(transaction)
-  const totals = calculateInvoiceTotal(
-    toInvoiceLineItemInputs(rows, plan.currency),
-    plan.currency,
-    null
-  )
+  const totals = calculateInvoiceTotal(toInvoiceLineItemInputs(rows), plan.currency, null)
 
   const [created] = await transaction
     .insert(invoices)
@@ -447,7 +443,7 @@ function toLineItemRow(
     description: line.description,
     unit: line.unit,
     quantity: line.quantity,
-    unitPriceCents: line.unitPriceCents,
+    unitPrice: line.unitPrice,
     discount: { discountType: null, discountPercentage: null, discountAmountCents: null },
     taxPercentage: defaultTaxRate?.percentage ?? "0",
     sourceTimeEntryId: line.sourceTimeEntryId,

@@ -51,11 +51,11 @@ test("parses an empty tax-rate select to null rather than rejecting it", () => {
   })
 })
 
-test("transforms a decimal amount into integer cents and keeps the quantity as text", () => {
+test("transforms an amount into integer cents and keeps the price and the quantity as text", () => {
   const result = creditNoteFormSchema.parse(formInput)
 
   expect(result.lineItems[0]).toEqual(
-    expect.objectContaining({ unitPrice: 10000, discountAmount: 500, quantity: "1.5" })
+    expect.objectContaining({ unitPrice: "100", discountAmount: 500, quantity: "1.5" })
   )
 })
 
@@ -107,6 +107,39 @@ test.each(["", "0", "0.00", "-1", "1.", "1.2345678", "100000000000000", "1,5", "
 
     expect(result.error?.issues.map(({ message }) => message)).toEqual([
       "Quantity must be a positive number with at most 14 digits before the decimal point and 6 after it"
+    ])
+  }
+)
+
+test("gives unit prices back as decimal text without trailing zeros", () => {
+  const [lineItem] = formInput.lineItems
+
+  const result = creditNoteFormSchema.safeParse({
+    ...formInput,
+    lineItems: ["95.00", " 0.0042 ", "0", "999999999999999999.9999999999"].map((unitPrice) => ({
+      ...lineItem,
+      unitPrice
+    }))
+  })
+
+  expect(result.data?.lineItems.map(({ unitPrice }) => unitPrice)).toEqual([
+    "95",
+    "0.0042",
+    "0",
+    "999999999999999999.9999999999"
+  ])
+})
+
+test.each(["-1", "12.", "0.00000000001", "1000000000000000000", "1,5", "1e3"])(
+  "refuses the unit price %j",
+  (unitPrice) => {
+    const result = creditNoteFormSchema.safeParse({
+      ...formInput,
+      lineItems: [{ ...formInput.lineItems[0], unitPrice }]
+    })
+
+    expect(result.error?.issues.map(({ message }) => message)).toEqual([
+      "Unit price must be zero or more with at most 18 digits before the decimal point and 10 after it"
     ])
   }
 )

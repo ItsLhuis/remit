@@ -1,8 +1,18 @@
+import { eq } from "drizzle-orm"
+
 import { beforeEach, describe, expect, test, vi } from "vitest"
 
 import { invoices, lineItems, settings } from "@/database/schema"
 
-import { makeExpense, makeProject, makeSettings, makeTaxRate, makeUser } from "@/tests/factories"
+import {
+  makeExpense,
+  makeLineItem,
+  makeProject,
+  makeProposal,
+  makeSettings,
+  makeTaxRate,
+  makeUser
+} from "@/tests/factories"
 import { database } from "@/tests/integration/database"
 
 const mocks = vi.hoisted(() => ({
@@ -128,6 +138,93 @@ describe("the decimals of an invoice line", () => {
 
     expect(saved).toEqual({ data: { invoice: form } })
   })
+
+  // 0.0042 × 12,345 is 51.849.
+  test("carries a price below a cent from the form to the document and back", async () => {
+    const { createInvoice, updateInvoice } = await import("../mutations")
+    const { getInvoiceDetail, getInvoiceForEdit } = await import("../queries")
+    const { buildInvoiceDocumentData } = await import("../documentData")
+
+    const project = await makeProject()
+
+    await createInvoice({
+      projectId: project.id,
+      ...makeInvoiceInput({ quantity: "12345", unitPrice: "0.0042" })
+    })
+
+    const [stored] = await database.select().from(invoices)
+
+    if (!stored) throw new Error("no invoice stored")
+
+    const form = await getInvoiceForEdit({ id: stored.id })
+    const detail = await getInvoiceDetail({ id: stored.id })
+    const document = await buildInvoiceDocumentData(stored.id)
+
+    expect(stored.totalCents).toBe(5185)
+    expect(form?.lineItems).toEqual([expect.objectContaining({ unitPrice: "0.0042" })])
+    expect(detail?.lineItems).toEqual([expect.objectContaining({ unitPrice: "0.0042" })])
+    expect(document?.renderData.lineItems).toEqual([
+      expect.objectContaining({ "lineItem.unitPrice": "€0.0042", "lineItem.total": "€51.85" })
+    ])
+
+    const saved = await updateInvoice(form)
+    const [line] = await database.select().from(lineItems)
+
+    expect(saved).toEqual({ data: { invoice: form } })
+    expect(line).toMatchObject({ unitPrice: "0.0042000000", totalCents: 5185 })
+  })
+
+  test("keeps a proposal's price below a cent on the invoice raised from it", async () => {
+    const { createInvoiceFromProposal } = await import("../conversion")
+
+    const project = await makeProject()
+    const proposal = await makeProposal({
+      projectId: project.id,
+      status: "accepted",
+      issuedAt: new Date("2026-07-01T00:00:00.000Z"),
+      respondedAt: new Date("2026-07-05T00:00:00.000Z"),
+      respondedIp: "203.0.113.10",
+      currency: "EUR"
+    })
+
+    await makeLineItem({ proposalId: proposal.id, quantity: "12345", unitPrice: "0.0042" })
+
+    await createInvoiceFromProposal({ proposalId: proposal.id })
+
+    const [stored] = await database.select().from(invoices)
+    const lines = await database
+      .select()
+      .from(lineItems)
+      .where(eq(lineItems.invoiceId, stored?.id ?? ""))
+
+    expect(stored?.totalCents).toBe(5185)
+    expect(lines).toEqual([
+      expect.objectContaining({ unitPrice: "0.0042000000", totalCents: 5185 })
+    ])
+  })
+
+  // The quantity is a millionth, so both prices are worth amounts an invoice can hold and only the
+  // digits of the price can be at fault.
+  test.each(["1000000000000000000", "0.00000000001"])(
+    "refuses the unit price %s, which its column cannot hold, with a message about it",
+    async (unitPrice) => {
+      const { createInvoice } = await import("../mutations")
+
+      const project = await makeProject()
+
+      const result = await createInvoice({
+        projectId: project.id,
+        ...makeInvoiceInput({ quantity: "0.000001", unitPrice })
+      })
+
+      expect(result).toEqual({
+        error:
+          "Unit price must be zero or more with at most 18 digits before the decimal point and 10 after it"
+      })
+      expect(await database.select().from(invoices)).toEqual([])
+      expect(mocks.loggerError).not.toHaveBeenCalled()
+    }
+  )
 
   // Its price is zero, so no amount is too large and only the quantity can be at fault.
   test("refuses a quantity its column cannot hold with a message about it", async () => {

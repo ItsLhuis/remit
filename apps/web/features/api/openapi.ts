@@ -56,7 +56,7 @@ function buildOpenApiDocument(): OpenApiDocument {
       version: pkg.version,
       license: { name: "MIT", identifier: "MIT" },
       description:
-        "Read-only access to one Remit instance. Every request carries `Authorization: Bearer <token>` with a token minted in Settings → API. Money is integer minor units of the record's currency; instants are ISO 8601 in UTC."
+        "Read-only access to one Remit instance. Every request carries `Authorization: Bearer <token>` with a token minted in Settings → API. Money is integer minor units of the record's currency, except the unit price of an invoice line, a decimal string in major units; instants are ISO 8601 in UTC."
     },
     servers: [{ url: "/" }],
     security: [{ bearerAuth: [] }],

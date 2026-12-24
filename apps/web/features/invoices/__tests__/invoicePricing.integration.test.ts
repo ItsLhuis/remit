@@ -210,7 +210,7 @@ describe("the amounts of an invoice", () => {
     const [line] = await database.select().from(lineItems)
 
     expect(stored?.totalCents).toBe(15)
-    expect(line).toMatchObject({ quantity: "0.290000", unitPriceCents: 50, totalCents: 15 })
+    expect(line).toMatchObject({ quantity: "0.290000", unitPrice: "0.5000000000", totalCents: 15 })
   })
 
   test("gives the edit form the numbers that were typed, without trailing zeros", async () => {
@@ -272,8 +272,7 @@ describe("the amounts of an invoice", () => {
 
   test.each([
     { part: "a line", lineItem: { quantity: "99999999.99", unitPrice: "90071992547409.91" } },
-    { part: "a unit price", lineItem: { unitPrice: "99999999999999999999" } },
-    { part: "a unit price of 400 digits", lineItem: { unitPrice: "9".repeat(400) } }
+    { part: "a unit price", lineItem: { unitPrice: "999999999999999999" } }
   ])("refuses a new invoice when $part is too large to hold", async ({ lineItem }) => {
     const { createInvoice } = await import("../mutations")
 
@@ -333,7 +332,11 @@ describe("the amounts of an invoice", () => {
 
     const [line] = await database.select().from(lineItems)
 
-    expect(line).toMatchObject({ quantity: "0.820000", unitPriceCents: 9500, totalCents: 7790 })
+    expect(line).toMatchObject({
+      quantity: "0.820000",
+      unitPrice: "95.0000000000",
+      totalCents: 7790
+    })
   })
 
   test("refuses entries that are too large to hold on one line and bills neither", async () => {
@@ -423,7 +426,7 @@ describe("the amounts of an invoice", () => {
       discountAmountCents: 2500
     })
 
-    await makeLineItem({ invoiceId: invoice.id, position: 0, unitPriceCents: 1000 })
+    await makeLineItem({ invoiceId: invoice.id, position: 0, unitPrice: "10" })
 
     const small = await makeTimeEntry({ projectId: project.id, hourlyRateSnapshotCents: 1000 })
     const large = await makeTimeEntry({ projectId: project.id, hourlyRateSnapshotCents: 10_000 })
@@ -437,11 +440,11 @@ describe("the amounts of an invoice", () => {
     const [stored] = await database.select().from(invoices)
     const lines = await listInvoiceLineItems(invoice.id)
 
-    const totals = new Map(lines.map((line) => [line.unitPriceCents, line.totalCents]))
+    const totals = new Map(lines.map((line) => [line.unitPrice, line.totalCents]))
 
     expect("data" in result).toBe(true)
     expect(lines[0]?.totalCents).toBe(791)
-    expect(totals.get(10_000)).toBe(7917)
+    expect(totals.get("100.0000000000")).toBe(7917)
     expect(stored?.totalCents).toBe(9500)
   })
 
@@ -460,14 +463,14 @@ describe("the amounts of an invoice", () => {
     await makeLineItem({
       invoiceId: invoice.id,
       position: 0,
-      unitPriceCents: 10_000,
+      unitPrice: "100",
       discountType: "percentage",
       discountPercentage: "10"
     })
     await makeLineItem({
       invoiceId: invoice.id,
       position: 1,
-      unitPriceCents: 10_000,
+      unitPrice: "100",
       discountType: "fixed",
       discountAmountCents: 500
     })

@@ -40,6 +40,16 @@ test("gives every seeded client its contacts, one of them primary", () => {
   }
 })
 
+// The first proposal is worth 1,800.00 before tax, 55 % of it on its first line.
+test("prices the lines of the documents in major units", () => {
+  const plan = buildDemoSeedPlan(42, OWNER_ID)
+
+  const [proposal] = plan.proposals
+  const lines = plan.lineItems.filter((line) => line.proposalId === proposal?.id)
+
+  expect(lines.map((line) => line.unitPrice)).toEqual(["990.00", "810.00"])
+})
+
 test("scales deterministic plans when a larger seed size is used", () => {
   const medium = buildDemoSeedPlan(42, OWNER_ID, "medium")
   const large = buildDemoSeedPlan(42, OWNER_ID, "large")

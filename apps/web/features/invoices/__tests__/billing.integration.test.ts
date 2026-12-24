@@ -195,7 +195,7 @@ describe("billing unbilled work", () => {
     expect(lines[0]).toEqual(
       expect.objectContaining({
         quantity: "1.500000",
-        unitPriceCents: 10_000,
+        unitPrice: "100.0000000000",
         totalCents: 15_000
       })
     )
@@ -287,7 +287,7 @@ describe("billing unbilled work", () => {
 
     expect(lines[0]).toEqual(
       expect.objectContaining({
-        unitPriceCents: 11_500,
+        unitPrice: "115.0000000000",
         quantity: "1.000000",
         sourceExpenseId: expense.id
       })

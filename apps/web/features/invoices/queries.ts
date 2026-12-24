@@ -1,6 +1,11 @@
 import { and, asc, desc, eq, isNull, sql, type SQL } from "drizzle-orm"
 
-import { formatCentsForInput, normalizeDecimal, toPlainDecimal } from "@remit/core"
+import {
+  formatCentsForInput,
+  formatUnitPriceForInput,
+  normalizeDecimal,
+  toPlainDecimal
+} from "@remit/core"
 
 import { database } from "@/database"
 import {
@@ -290,7 +295,7 @@ export async function getInvoiceForEdit(input: unknown): Promise<InvoiceFormData
       description: row.description,
       unit: row.unit ?? "",
       quantity: toPlainDecimal(row.quantity),
-      unitPrice: formatCentsForInput(row.unitPriceCents),
+      unitPrice: formatUnitPriceForInput(row.unitPrice, invoice.currency),
       discountKind: toDiscountKind(row.discountType),
       discountPercentage: normalizeDecimal(row.discountPercentage) ?? "",
       discountAmount: formatCentsForInput(row.discountAmountCents),
@@ -403,7 +408,7 @@ export async function getProposalInvoiceSnapshot(
       description: row.description,
       unit: row.unit,
       quantity: row.quantity,
-      unitPriceCents: row.unitPriceCents,
+      unitPrice: row.unitPrice,
       discountType: row.discountType,
       discountPercentage: row.discountPercentage,
       discountAmountCents:
@@ -525,7 +530,7 @@ export function toInvoiceDetailLineItem(row: LineItemRow): InvoiceDetailLineItem
     description: row.description,
     unit: row.unit ?? "",
     quantity: toPlainDecimal(row.quantity),
-    unitPriceCents: row.unitPriceCents,
+    unitPrice: toPlainDecimal(row.unitPrice),
     discountPercentage: normalizeDecimal(row.discountPercentage),
     discountAmountCents: row.discountAmountCents === null ? null : Number(row.discountAmountCents),
     taxPercentage: toPlainDecimal(row.taxPercentageSnapshot),

@@ -53,7 +53,7 @@ function makeLineItem(overrides: Partial<CreditNoteRenderLineItem> = {}): Credit
     description: "Cancelled sprint",
     unit: "day",
     quantity: "2.000000",
-    unitPriceCents: 25_000,
+    unitPrice: "250.0000000000",
     discountType: null,
     discountPercentage: null,
     discountAmountCents: null,
@@ -92,6 +92,19 @@ describe("buildCreditNoteRenderData", () => {
     const values = buildCreditNoteRenderData(makeInput()).values
 
     expect(values["creditNote.total"]).toBe("€615.00")
+  })
+
+  test("prints every decimal of a unit price, and at least those of the currency", () => {
+    const data = buildCreditNoteRenderData(
+      makeInput({
+        lineItems: [
+          makeLineItem({ unitPrice: "95.0000000000" }),
+          makeLineItem({ unitPrice: "0.0042000000" })
+        ]
+      })
+    )
+
+    expect(data.lineItems?.map((item) => item["lineItem.unitPrice"])).toEqual(["€95.00", "€0.0042"])
   })
 
   test("prints the quantity and the percentages of a line without trailing zeros", () => {

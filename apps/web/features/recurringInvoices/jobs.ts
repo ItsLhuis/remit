@@ -1,6 +1,6 @@
 import { and, eq, isNull, sum } from "drizzle-orm"
 
-import { formatHundredthHours, toSafeAmount } from "@remit/core"
+import { formatHundredthHours, toMajorUnits, toSafeAmount } from "@remit/core"
 
 import { t } from "@/lib/i18n/server"
 
@@ -121,8 +121,8 @@ async function generateRecurringInvoice(payload: {
 
     const retainer = await resolveRetainerUsage(transaction, schedule)
     const lineItems = [
-      ...blueprint.data.map(toInvoiceLineItemRow),
-      ...toOverageLineItems(retainer, schedule.overageRateCents)
+      ...blueprint.data.map((line) => toInvoiceLineItemRow(line, schedule.currency)),
+      ...toOverageLineItems(retainer, schedule)
     ]
 
     const invoice = await writeSystemInvoice({
@@ -285,7 +285,7 @@ async function resolveRetainerUsage(
 // a quantity of zero.
 function toOverageLineItems(
   retainer: RetainerUsage | null,
-  overageRateCents: number | null
+  { overageRateCents, currency }: typeof recurringInvoices.$inferSelect
 ): InvoiceLineItemRow[] {
   if (!retainer || retainer.overageHundredthHours === 0 || overageRateCents === null) return []
 
@@ -297,22 +297,25 @@ function toOverageLineItems(
       }),
       unit: t("recurringInvoices.overage.lineUnit"),
       quantity: formatHundredthHours(retainer.overageHundredthHours),
-      unitPriceCents: overageRateCents,
+      unitPrice: toMajorUnits(overageRateCents, currency),
       discount: { discountType: null, discountPercentage: null, discountAmountCents: null },
       taxPercentage: "0"
     }
   ]
 }
 
-// The blueprint is jsonb and holds its quantities and percentages as numbers; the invoice is priced
-// and stored from decimal text.
-function toInvoiceLineItemRow(line: RecurringInvoiceBlueprintLine): InvoiceLineItemRow {
+// The blueprint is jsonb and holds numbers, its unit price an amount in minor units; the invoice is
+// priced and stored from decimal text.
+function toInvoiceLineItemRow(
+  line: RecurringInvoiceBlueprintLine,
+  currency: string
+): InvoiceLineItemRow {
   return {
     taxRateId: line.taxRateId,
     description: line.description,
     unit: line.unit,
     quantity: String(line.quantity),
-    unitPriceCents: line.unitPriceCents,
+    unitPrice: toMajorUnits(line.unitPriceCents, currency),
     discount: {
       discountType: line.discountType,
       discountPercentage: line.discountPercentage === null ? null : String(line.discountPercentage),

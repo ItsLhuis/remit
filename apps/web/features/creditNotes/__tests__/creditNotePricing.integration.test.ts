@@ -125,9 +125,39 @@ describe("the amounts of a credit note", () => {
 
     expect(creditNote.totalCents).toBe(15)
     expect(lines).toEqual([
-      expect.objectContaining({ quantity: "0.290000", unitPriceCents: 50, totalCents: 15 })
+      expect.objectContaining({
+        quantity: "0.290000",
+        unitPrice: "0.5000000000",
+        totalCents: 15
+      })
     ])
     expect(settled?.status).toBe("paid")
+  })
+
+  // 0.0042 × 12,345 is 51.849.
+  test("credits a price below a cent", async () => {
+    const { createCreditNote } = await import("../mutations")
+    const { buildCreditNotePdfDocument } = await import("../pdfDocument")
+    const { getCreditNoteDetail } = await import("../queries")
+
+    const invoice = await makeInvoice({ status: "sent", currency: "EUR", totalCents: 30_000 })
+
+    await createCreditNote({
+      invoiceId: invoice.id,
+      reason: "",
+      lineItems: [makeLineItemInput({ quantity: "12345", unitPrice: "0.0042" })]
+    })
+
+    const { creditNote, lines } = await readCreditNote()
+    const detail = await getCreditNoteDetail({ id: creditNote.id })
+    const document = await buildCreditNotePdfDocument(creditNote.id)
+
+    expect(creditNote.totalCents).toBe(5185)
+    expect(lines).toEqual([
+      expect.objectContaining({ unitPrice: "0.0042000000", totalCents: 5185 })
+    ])
+    expect(detail?.lineItems).toEqual([expect.objectContaining({ unitPrice: "0.0042" })])
+    expect(document?.html).toContain("€0.0042")
   })
 
   // 100.00 less 10 % is 90.00 and 23 % of that is 20.70. 100.00 less 5.00 is 95.00.
@@ -286,11 +316,7 @@ describe("the amounts of a credit note", () => {
       part: "a line",
       lines: [makeLineItemInput({ quantity: "99999999.99", unitPrice: "90071992547409.91" })]
     },
-    { part: "a unit price", lines: [makeLineItemInput({ unitPrice: "99999999999999999999" })] },
-    {
-      part: "a unit price of 400 digits",
-      lines: [makeLineItemInput({ unitPrice: "9".repeat(400) })]
-    },
+    { part: "a unit price", lines: [makeLineItemInput({ unitPrice: "999999999999999999" })] },
     {
       part: "the sum of two lines",
       lines: [

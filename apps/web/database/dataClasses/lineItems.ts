@@ -16,7 +16,7 @@ export const lineItemsDataClasses = {
       description: { sensitivity: "normal", freeText: true },
       unit: { sensitivity: "normal", freeText: true },
       quantity: { sensitivity: "normal", freeText: false },
-      unitPriceCents: { sensitivity: "normal", freeText: false },
+      unitPrice: { sensitivity: "normal", freeText: false },
       discountType: { sensitivity: "normal", freeText: false },
       discountPercentage: { sensitivity: "normal", freeText: false },
       discountAmountCents: { sensitivity: "normal", freeText: false },

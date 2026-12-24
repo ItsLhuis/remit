@@ -3,9 +3,9 @@
 import {
   formatCurrency,
   formatQuantity,
+  formatUnitPrice,
   getAmountDigits,
   priceLine,
-  toMajorUnits,
   UnsafeAmountError
 } from "@remit/core"
 
@@ -35,19 +35,16 @@ import { type BillableConversionPlan, type BillableLineDraft } from "../../servi
 function toLineKey(line: BillableLineDraft): string {
   const source = line.sourceTimeEntryId ?? line.sourceExpenseId
 
-  return source ?? `${line.description}|${line.unitPriceCents}`
+  return source ?? `${line.description}|${line.unitPrice}`
 }
 
 // Priced by the operation the billing action uses, so the sheet shows what the invoice will say.
 // Entries that each fit can be too large to hold on one line. Such a line reads as zero, because
 // letting the refusal through while React renders would take the page down; the action refuses it
 // with a message.
-function toLineCents({ quantity, unitPriceCents }: BillableLineDraft, currency: string): number {
+function toLineCents(line: BillableLineDraft, currency: string): number {
   try {
-    return priceLine(
-      { quantity, unitPrice: toMajorUnits(unitPriceCents, currency) },
-      getAmountDigits(currency)
-    )
+    return priceLine(line, getAmountDigits(currency))
   } catch (error) {
     if (!(error instanceof UnsafeAmountError)) throw error
 
@@ -113,7 +110,7 @@ const BillableWorkPreview = ({ plan, locale }: BillableWorkPreviewProps) => {
                   {line.unit ? ` ${line.unit}` : ""}
                 </TableCell>
                 <TableCell className="text-right tabular-nums">
-                  {formatCurrency(line.unitPriceCents, plan.currency, locale)}
+                  {formatUnitPrice(line.unitPrice, plan.currency, locale)}
                 </TableCell>
                 <TableCell className="text-right tabular-nums">
                   {formatCurrency(toLineCents(line, plan.currency), plan.currency, locale)}

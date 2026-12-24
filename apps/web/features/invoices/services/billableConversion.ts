@@ -1,4 +1,4 @@
-import { formatHundredthHours, toHundredthHours, toPlainDecimal } from "@remit/core"
+import { formatHundredthHours, toHundredthHours, toMajorUnits, toPlainDecimal } from "@remit/core"
 
 export type BillableGrouping = "entry" | "task" | "project"
 
@@ -44,7 +44,7 @@ export type BillableLineDraft = {
   description: string
   unit: string | null
   quantity: string
-  unitPriceCents: number
+  unitPrice: string
   sourceTimeEntryId: string | null
   sourceExpenseId: string | null
 }
@@ -103,8 +103,8 @@ export function planBillableConversion({
     unbillableTimeEntryIds.push(...group.entryIds)
   }
 
-  const timeLines = billableGroups.map((group) => toTimeLineDraft(group, hourUnit))
-  const expenseLines = expenses.map(toExpenseLineDraft)
+  const timeLines = billableGroups.map((group) => toTimeLineDraft(group, scope.currency, hourUnit))
+  const expenseLines = expenses.map((expense) => toExpenseLineDraft(expense, scope.currency))
   const lines = [...timeLines, ...expenseLines]
 
   if (lines.length === 0) return { outcome: "nothingBillable" }
@@ -169,7 +169,7 @@ type TimeEntryGroup = {
 }
 
 // The rate is part of every grouping key, whichever dimension was chosen: a line carries one
-// `unit_price_cents`, so two entries billed at different rates cannot share one however they are
+// `unit_price`, so two entries billed at different rates cannot share one however they are
 // grouped, and blending them into an average would produce a unit price nobody agreed to.
 function groupTimeEntries(
   rows: BillableTimeEntryRow[],
@@ -224,12 +224,16 @@ function toGroupDescription(row: BillableTimeEntryRow, grouping: BillableGroupin
 // grouped line would assert of that line a fact true of only part of it, and
 // `time_entries.invoiced_in_id` already carries the complete "billed on that invoice" answer for
 // every entry in the group (ARCHITECTURE.md, "Data model principles").
-function toTimeLineDraft(group: TimeEntryGroup, hourUnit: string): BillableLineDraft {
+function toTimeLineDraft(
+  group: TimeEntryGroup,
+  currency: string,
+  hourUnit: string
+): BillableLineDraft {
   return {
     description: group.description,
     unit: hourUnit,
     quantity: toPlainDecimal(formatHundredthHours(toHundredthHours(group.totalSeconds))),
-    unitPriceCents: group.hourlyRateSnapshotCents,
+    unitPrice: toMajorUnits(group.hourlyRateSnapshotCents, currency),
     sourceTimeEntryId: group.entryIds.length === 1 ? (group.entryIds[0] ?? null) : null,
     sourceExpenseId: null
   }
@@ -239,14 +243,14 @@ function toTimeLineDraft(group: TimeEntryGroup, hourUnit: string): BillableLineD
 // markup, and merging two of them would destroy exactly what the client needs in order to check the
 // charge. That is also why `source_expense_id` is always populated where a grouped time line's is
 // not.
-function toExpenseLineDraft(expense: BillableExpenseRow): BillableLineDraft {
+function toExpenseLineDraft(expense: BillableExpenseRow, currency: string): BillableLineDraft {
   return {
     description: expense.descriptionSuffix
       ? `${expense.description} ${expense.descriptionSuffix}`
       : expense.description,
     unit: null,
     quantity: "1",
-    unitPriceCents: expense.rebillableCents,
+    unitPrice: toMajorUnits(expense.rebillableCents, currency),
     sourceTimeEntryId: null,
     sourceExpenseId: expense.id
   }

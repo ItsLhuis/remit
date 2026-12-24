@@ -1,5 +1,7 @@
 import { describe, expect, test } from "vitest"
 
+import { toStoredAmount } from "@/tests/support/storedAmount"
+
 import {
   planBillableConversion,
   type BillableExpenseRow,
@@ -226,10 +228,26 @@ describe("rate", () => {
     expect(plan).toMatchObject({
       outcome: "billable",
       lines: [
-        expect.objectContaining({ unitPriceCents: 10_000 }),
-        expect.objectContaining({ unitPriceCents: 12_000 })
+        expect.objectContaining({ unitPrice: "100.00" }),
+        expect.objectContaining({ unitPrice: "120.00" })
       ]
     })
+  })
+
+  test.each([
+    { currency: "JPY", rate: "500" },
+    { currency: "KWD", rate: "1.250" }
+  ])("prices an hour and an expense at $rate in $currency", ({ currency, rate }) => {
+    const amount = toStoredAmount(rate, currency)
+
+    const plan = planBillableConversion({
+      timeEntries: [makeTimeEntry({ currency, hourlyRateSnapshotCents: amount })],
+      expenses: [makeExpense({ currency, rebillableCents: amount })],
+      grouping: "entry",
+      hourUnit: HOUR_UNIT
+    })
+
+    expect(plan).toMatchObject({ lines: [{ unitPrice: rate }, { unitPrice: rate }] })
   })
 
   test("bills an entry that resolved to no rate as a zero-cent line rather than refusing it", () => {
@@ -242,7 +260,7 @@ describe("rate", () => {
 
     expect(plan).toMatchObject({
       outcome: "billable",
-      lines: [expect.objectContaining({ unitPriceCents: 0, quantity: "1" })]
+      lines: [expect.objectContaining({ unitPrice: "0.00", quantity: "1" })]
     })
   })
 })
@@ -365,7 +383,7 @@ describe("expenses", () => {
 
     expect(plan).toMatchObject({
       outcome: "billable",
-      lines: [expect.objectContaining({ quantity: "1", unitPriceCents: 11_500, unit: null })]
+      lines: [expect.objectContaining({ quantity: "1", unitPrice: "115.00", unit: null })]
     })
   })
 

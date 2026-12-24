@@ -97,7 +97,7 @@ export type InvoiceDetailLineItem = {
   description: string
   unit: string
   quantity: string
-  unitPriceCents: number
+  unitPrice: string
   discountPercentage: string | null
   discountAmountCents: number | null
   taxPercentage: string
@@ -260,7 +260,7 @@ export type ProposalInvoiceSnapshotLine = {
   description: string
   unit: string | null
   quantity: string
-  unitPriceCents: number
+  unitPrice: string
   discountType: "percentage" | "fixed" | null
   discountPercentage: string | null
   discountAmountCents: number | null

@@ -1,6 +1,6 @@
 "use client"
 
-import { formatCurrency, formatPercentage, formatQuantity } from "@remit/core"
+import { formatCurrency, formatPercentage, formatQuantity, formatUnitPrice } from "@remit/core"
 
 import { useTranslation } from "@/lib/i18n"
 
@@ -63,7 +63,7 @@ const InvoiceLineItemsTable = ({ lineItems, currency, locale }: InvoiceLineItems
                 {formatQuantity(lineItem.quantity, locale)}
               </TableCell>
               <TableCell className="py-2.5 text-right font-mono text-sm tabular-nums">
-                {formatCurrency(lineItem.unitPriceCents, currency, locale)}
+                {formatUnitPrice(lineItem.unitPrice, currency, locale)}
               </TableCell>
               <TableCell className="text-muted-foreground py-2.5 text-right font-mono text-sm tabular-nums">
                 {formatPercentage(lineItem.taxPercentage, locale)}%

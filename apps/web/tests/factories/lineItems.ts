@@ -19,7 +19,7 @@ export async function makeLineItem(overrides?: Partial<InferInsertModel<typeof l
       position: 0,
       description: faker.lorem.words(4),
       quantity: "1",
-      unitPriceCents: 10000,
+      unitPrice: "100",
       taxPercentageSnapshot: "0",
       subtotalCents: 10000,
       taxAmountCents: 0,

@@ -2071,6 +2071,8 @@ export const english: Language = {
           "Description must be {count, plural, one {# character} other {# characters}} or fewer.",
         quantityInvalid:
           "Enter a quantity greater than zero with at most {digits} digits before the decimal point and {decimals} after it.",
+        unitPriceInvalid:
+          "Enter a unit price of zero or more with at most {digits} digits before the decimal point and {decimals} after it.",
         amountInvalid: "Enter a valid amount such as 1500 or 1500.00.",
         amountRequired: "Enter an amount.",
         percentageInvalid: "Enter a percentage between 0 and 100 with at most {decimals} decimals.",
@@ -2705,6 +2707,8 @@ export const english: Language = {
         descriptionTooLong: "Description must be {count} characters or fewer",
         quantityInvalid:
           "Quantity must be a positive number with at most {digits} digits before the decimal point and {decimals} after it",
+        unitPriceInvalid:
+          "Unit price must be zero or more with at most {digits} digits before the decimal point and {decimals} after it",
         amountInvalid: "Enter a valid amount",
         amountRequired: "Amount is required",
         percentageInvalid: "Enter a percentage between 0 and 100 with at most {decimals} decimals",
@@ -2964,6 +2968,8 @@ export const english: Language = {
         unitTooLong: "Unit must be {count} characters or fewer",
         quantityInvalid:
           "Quantity must be a positive number with at most {digits} digits before the decimal point and {decimals} after it",
+        unitPriceInvalid:
+          "Unit price must be zero or more with at most {digits} digits before the decimal point and {decimals} after it",
         amountRequired: "Amount is required",
         amountInvalid: "Enter a valid amount",
         percentageInvalid: "Enter a percentage between 0 and 100 with at most {decimals} decimals",

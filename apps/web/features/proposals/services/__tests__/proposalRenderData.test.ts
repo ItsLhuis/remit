@@ -49,7 +49,7 @@ function makeLineItem(overrides: Partial<ProposalRenderLineItem> = {}): Proposal
     description: "Discovery workshop",
     unit: "day",
     quantity: "2.000000",
-    unitPriceCents: 50_000,
+    unitPrice: "500.0000000000",
     discountType: null,
     discountPercentage: null,
     discountAmountCents: null,
@@ -86,6 +86,19 @@ describe("buildProposalRenderData", () => {
 
     expect(values["proposal.discount"]).toBe("€100.00")
     expect(values["proposal.validUntil"]).not.toBe("")
+  })
+
+  test("prints every decimal of a unit price, and at least those of the currency", () => {
+    const data = buildProposalRenderData(
+      makeInput({
+        lineItems: [
+          makeLineItem({ unitPrice: "95.0000000000" }),
+          makeLineItem({ unitPrice: "0.0042000000" })
+        ]
+      })
+    )
+
+    expect(data.lineItems?.map((item) => item["lineItem.unitPrice"])).toEqual(["€95.00", "€0.0042"])
   })
 
   test("prints the quantity and the percentages of a line without trailing zeros", () => {

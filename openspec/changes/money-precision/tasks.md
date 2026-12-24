@@ -191,7 +191,7 @@ step or an upgrade note (`AGENTS.md`, owner decision 2).
     `pnpm exec vitest run apps/web/features/invoices apps/web/features/proposals apps/web/features/creditNotes apps/web/features/expenses apps/web/features/settings apps/web/database`
     and `IT features/invoices features/proposals features/creditNotes features/settings`
 
-- [ ] 11. Store a line's unit price as a major-unit decimal
+- [x] 11. Store a line's unit price as a major-unit decimal
   - Do:
     - The two generated migrations of design "Numeric columns". Never hand-edit generated output.
     - Move every reader and writer of `line_items` to `unitPrice`, a decimal string: the documents,

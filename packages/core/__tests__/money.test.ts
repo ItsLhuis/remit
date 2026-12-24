@@ -6,10 +6,12 @@ import {
   calculatePercentage,
   compareAmounts,
   formatCentsForInput,
+  formatUnitPriceForInput,
   getAmountDigits,
   isMarkup,
   isPercentage,
   isQuantity,
+  isUnitPrice,
   isValidAmount,
   parseAmountToCents,
   priceLine,
@@ -159,6 +161,26 @@ describe("isQuantity", () => {
   })
 })
 
+describe("isUnitPrice", () => {
+  test.each(["0", "0.00", "95.00", "0.0042", "0.0000000001", "999999999999999999.9999999999"])(
+    "accepts %j",
+    (value) => {
+      expect(isUnitPrice(value)).toBe(true)
+    }
+  )
+
+  test.each(["", "-0.01", "12.", ".5", "1,5", "1e3", " 1"])("refuses %j", (value) => {
+    expect(isUnitPrice(value)).toBe(false)
+  })
+
+  test("refuses more digits than are stored on either side of the point", () => {
+    expect(isUnitPrice("0.00000000001")).toBe(false)
+    expect(isUnitPrice("2.00000000000")).toBe(false)
+    expect(isUnitPrice("1000000000000000000")).toBe(false)
+    expect(isUnitPrice("9".repeat(900_000))).toBe(false)
+  })
+})
+
 describe("isPercentage", () => {
   test.each(["0", "7.5", "9.975", "99.999999", "100", "100.000000"])("accepts %j", (value) => {
     expect(isPercentage(value)).toBe(true)
@@ -209,11 +231,14 @@ describe("values read while they are typed", () => {
 
   test.each([
     { typed: " 12.3 ", read: "12.3" },
+    { typed: "12.", read: "12" },
     { typed: "0.50", read: "0.50" },
+    { typed: "0.0042", read: "0.0042" },
+    { typed: "0.0000000001", read: "0.0000000001" },
+    { typed: "0.00000000001", read: "0" },
     { typed: undefined, read: "0" },
     { typed: "", read: "0" },
-    { typed: "-5", read: "0" },
-    { typed: "12.345", read: "0" }
+    { typed: "-5", read: "0" }
   ])("reads the unit price $typed as $read", ({ typed, read }) => {
     expect(readTypedUnitPrice(typed)).toBe(read)
   })
@@ -243,6 +268,30 @@ describe("formatCentsForInput", () => {
   test("keeps decimals the currency does not have, which the parser then refuses", () => {
     expect(formatCentsForInput(50050, "JPY")).toBe("500.50")
     expect(parseAmountToCents("500.50", "JPY")).toBeNull()
+  })
+})
+
+describe("formatUnitPriceForInput", () => {
+  test.each([
+    { stored: "95.0000000000", currency: "EUR", shown: "95.00" },
+    { stored: "0.0042000000", currency: "EUR", shown: "0.0042" },
+    { stored: "0.5000000000", currency: "EUR", shown: "0.50" },
+    { stored: "500.0000000000", currency: "JPY", shown: "500" },
+    { stored: "0.5000000000", currency: "JPY", shown: "0.5" },
+    { stored: "1.2500000000", currency: "KWD", shown: "1.250" },
+    { stored: "0.0000000000", currency: "EUR", shown: "0.00" },
+    {
+      stored: "999999999999999999.9999999999",
+      currency: "EUR",
+      shown: "999999999999999999.9999999999"
+    }
+  ])("shows $stored in $currency as $shown", ({ stored, currency, shown }) => {
+    expect(formatUnitPriceForInput(stored, currency)).toBe(shown)
+    expect(isUnitPrice(shown)).toBe(true)
+  })
+
+  test("throws for text that is not a price", () => {
+    expect(() => formatUnitPriceForInput("1,50", "EUR")).toThrow("plain decimal")
   })
 })
 

@@ -118,7 +118,7 @@ describe("billing at scale", () => {
           position: 1 + start + index,
           description: "Existing line",
           quantity: "1",
-          unitPriceCents: 100,
+          unitPrice: "1",
           taxPercentageSnapshot: "0",
           subtotalCents: 100,
           taxAmountCents: 0,

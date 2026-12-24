@@ -235,7 +235,7 @@ export type DemoLineItemRow = {
   description: string
   unit: string
   quantity: string
-  unitPriceCents: number
+  unitPrice: string
   taxPercentageSnapshot: string
   subtotalCents: number
   taxAmountCents: number

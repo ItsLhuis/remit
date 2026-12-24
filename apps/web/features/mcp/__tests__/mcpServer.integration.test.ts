@@ -6,7 +6,7 @@ import { beforeAll, beforeEach, describe, expect, test, vi } from "vitest"
 
 import { apiTokens, auditLogs, members } from "@/database/schema"
 
-import { makeClient, makeSettings } from "@/tests/factories"
+import { makeClient, makeInvoice, makeLineItem, makeSettings } from "@/tests/factories"
 import { database } from "@/tests/integration/database"
 
 import {
@@ -115,6 +115,28 @@ describe("MCP protocol", () => {
     expect(tools.map((tool) => tool.name)).toEqual(["list_clients", "get_client"])
     expect(result.structuredContent).toMatchObject({
       data: [expect.objectContaining({ name: "Acme" })]
+    })
+
+    await client.close()
+  })
+
+  test("gives the quantity and the unit price of an invoice line as decimal text", async () => {
+    await makeSettings({ mcpEnabled: true })
+    const { token } = await makeCaller("owner", ["invoices:read"])
+
+    const invoice = await makeInvoice()
+
+    await makeLineItem({ invoiceId: invoice.id, quantity: "12345", unitPrice: "0.0042" })
+
+    const client = await connectMcpClient(token.token)
+    const result = await client.callTool({
+      name: "get_invoice",
+      arguments: { invoiceId: invoice.id }
+    })
+
+    expect(client.getInstructions()).toContain("`unitPrice`")
+    expect(result.structuredContent).toMatchObject({
+      data: { lineItems: [{ quantity: "12345", unitPrice: "0.0042" }] }
     })
 
     await client.close()

@@ -2,7 +2,7 @@
 
 import { and, eq, inArray, isNull, sql } from "drizzle-orm"
 
-import { isSelectableCurrency, toMajorUnits } from "@remit/core"
+import { isSelectableCurrency } from "@remit/core"
 
 import { t } from "@/lib/i18n/server"
 
@@ -410,7 +410,7 @@ async function writeProposalLineItems(
       description: item.description,
       unit: emptyToNull(item.unit),
       quantity: item.quantity,
-      unitPriceCents: item.unitPrice,
+      unitPrice: item.unitPrice,
       ...toDiscountColumns(item),
       // The percentage is copied onto the line, never joined at read time: editing the `tax_rates`
       // row later must not move the totals of a proposal the client has already seen.
@@ -513,7 +513,7 @@ function toLineItemInputs(
 ): ProposalLineItemInput[] {
   return values.lineItems.map((item) => ({
     quantity: item.quantity,
-    unitPrice: toMajorUnits(item.unitPrice, values.currency),
+    unitPrice: item.unitPrice,
     discount: toDiscount(item),
     taxPercentage: getTaxPercentage(item.taxRateId, taxPercentages)
   }))

@@ -70,7 +70,7 @@ export async function createInvoiceFromProposal(input: unknown): Promise<Invoice
     const snapshotDiscount = toInvoiceColumnDiscount(snapshot)
 
     const totals = calculateInvoiceTotal(
-      toInvoiceLineItemInputs(rows, snapshot.currency),
+      toInvoiceLineItemInputs(rows),
       snapshot.currency,
       snapshotDiscount
     )
@@ -156,7 +156,7 @@ function toSnapshotLineItemRow(
     description: item.description,
     unit: item.unit,
     quantity: item.quantity,
-    unitPriceCents: item.unitPriceCents,
+    unitPrice: item.unitPrice,
     discount: {
       discountType: item.discountType,
       discountPercentage: item.discountPercentage,

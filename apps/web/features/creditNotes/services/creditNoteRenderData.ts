@@ -1,4 +1,4 @@
-import { formatCurrency, formatQuantity } from "@remit/core"
+import { formatCurrency, formatQuantity, formatUnitPrice } from "@remit/core"
 
 // The pure services entry rather than the feature barrel: that barrel re-exports components, which
 // reach `lib/auth` and validate the environment at import time — a runtime dependency a pure service
@@ -50,7 +50,7 @@ export type CreditNoteRenderLineItem = MergeDiscount & {
   description: string
   unit: string | null
   quantity: string
-  unitPriceCents: number
+  unitPrice: string
   taxPercentageSnapshot: string
   subtotalCents: number
   taxAmountCents: number
@@ -94,7 +94,7 @@ export function buildCreditNoteRenderData({
       "lineItem.description": item.description,
       "lineItem.unit": mergeText(item.unit),
       "lineItem.quantity": formatQuantity(item.quantity, locale),
-      "lineItem.unitPrice": money(item.unitPriceCents),
+      "lineItem.unitPrice": formatUnitPrice(item.unitPrice, creditNote.currency, locale),
       "lineItem.discount": mergeDiscount(item, { currency: creditNote.currency, locale }),
       "lineItem.taxPercentage": mergePercentage(item.taxPercentageSnapshot, locale),
       "lineItem.subtotal": money(item.subtotalCents),

@@ -7,7 +7,9 @@ import {
   PERCENTAGE_DECIMALS,
   PERCENTAGE_WHOLE_DIGITS,
   QUANTITY_DECIMALS,
-  QUANTITY_WHOLE_DIGITS
+  QUANTITY_WHOLE_DIGITS,
+  UNIT_PRICE_DECIMALS,
+  UNIT_PRICE_WHOLE_DIGITS
 } from "@remit/core"
 
 import * as schema from "@/database/schema"
@@ -19,6 +21,7 @@ vi.mock("@/lib/config/env", () => ({
 }))
 
 const quantity = { wholeDigits: QUANTITY_WHOLE_DIGITS, decimals: QUANTITY_DECIMALS }
+const unitPrice = { wholeDigits: UNIT_PRICE_WHOLE_DIGITS, decimals: UNIT_PRICE_DECIMALS }
 const percentage = { wholeDigits: PERCENTAGE_WHOLE_DIGITS, decimals: PERCENTAGE_DECIMALS }
 
 // PostgreSQL rounds a value with more decimals than its column keeps and refuses one with more
@@ -31,6 +34,7 @@ const DECIMAL_COLUMNS = {
   "line_items.discount_percentage": percentage,
   "line_items.quantity": quantity,
   "line_items.tax_percentage_snapshot": percentage,
+  "line_items.unit_price": unitPrice,
   "proposals.discount_percentage": percentage,
   "settings.late_fee_percentage": percentage,
   "tax_rates.percentage": percentage

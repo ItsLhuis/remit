@@ -31,6 +31,18 @@ const minorUnits = z
   .int()
   .meta({ description: "Integer minor units of the record's `currency`" })
 
+// Text because most JSON readers hold a number as a float, which cannot keep every decimal the
+// columns can.
+const decimalQuantity = z.string().meta({
+  description:
+    "The number of units billed, as a decimal string with at most six decimals and no trailing zeros, such as `1.5`."
+})
+
+const decimalUnitPrice = z.string().meta({
+  description:
+    "The price of one unit, as a decimal string in major units of the invoice's `currency`, not in minor units, with at most ten decimals and no trailing zeros: in EUR, `95` is 95.00 and `0.0042` is less than a cent."
+})
+
 export const apiErrorSchema = z
   .object({
     error: z.object({
@@ -161,8 +173,8 @@ const invoiceLineItemSchema = z
     position: z.number().int(),
     description: z.string(),
     unit: z.string(),
-    quantity: z.number(),
-    unitPriceCents: minorUnits,
+    quantity: decimalQuantity,
+    unitPrice: decimalUnitPrice,
     discountPercentage: z.number().nullable(),
     discountAmountCents: minorUnits.nullable(),
     taxPercentage: z.number(),

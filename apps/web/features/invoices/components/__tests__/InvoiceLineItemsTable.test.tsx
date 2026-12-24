@@ -10,24 +10,25 @@ vi.mock("@/lib/i18n", () => ({
 
 afterEach(cleanup)
 
-test("shows a quantity and a tax percentage in the number format of its locale", () => {
+test("shows a line in the number format of its locale, with every decimal of its price", () => {
   const lineItem = {
     id: "00000000-0000-4000-8000-000000000001",
     position: 0,
     description: "Implementation sprint",
     unit: "hour",
     quantity: "1.234567",
-    unitPriceCents: 10_000,
+    unitPrice: "0.0042",
     discountPercentage: null,
     discountAmountCents: null,
     taxPercentage: "9.975000",
-    subtotalCents: 12_346,
-    taxAmountCents: 1_232,
-    totalCents: 13_578
+    subtotalCents: 1,
+    taxAmountCents: 0,
+    totalCents: 1
   }
 
   render(<InvoiceLineItemsTable lineItems={[lineItem]} currency="EUR" locale="de-DE" />)
 
   expect(screen.getByRole("cell", { name: "1,234567" })).toBeInTheDocument()
+  expect(screen.getByRole("cell", { name: "0,0042\u00a0€" })).toBeInTheDocument()
   expect(screen.getByRole("cell", { name: "9,975%" })).toBeInTheDocument()
 })

@@ -1,7 +1,7 @@
 # Document pricing
 
 How an invoice, a proposal or a credit note gets its amounts from its lines, and what each line
-shows of the numbers it was priced from.
+shows of the numbers it was priced from, on a page, on a document and through the API.
 
 ## Status
 
@@ -20,6 +20,11 @@ percentages.
 - An invoice raised from a proposal SHALL start with the lines and totals of the proposal.
 - A write that prices the lines of a document, or charges or adjusts a late fee on an invoice, SHALL
   be refused when an amount on the document would be outside the safe integer range.
+
+#### Scenario: A price below a cent
+
+- WHEN 12,345 units at 0.0042 EUR are invoiced, proposed or credited
+- THEN the document is 51.85, and an invoice raised from the proposal keeps the price of 0.0042
 
 #### Scenario: A document discount that does not divide evenly
 
@@ -58,29 +63,41 @@ percentages.
 - WHEN a quantity, price or discount typed in the form of a document cannot be read or is negative
 - THEN it counts as zero in the live totals
 
+#### Scenario: Live totals halfway through a decimal
+
+- WHEN a quantity or a price is typed as far as "12."
+- THEN it counts as 12 in the live totals
+
 #### Scenario: Live totals of a document too large to hold
 
 - WHEN what is typed in the form of a document makes the document too large to hold
 - THEN every live total reads zero, and the form stays usable
 
 <!-- prettier-ignore -->
-Enforced by: `apps/web/features/invoices/services/__tests__/calculateInvoiceTotal.test.ts` `apps/web/features/invoices/__tests__/schemas.test.ts` `apps/web/features/invoices/__tests__/invoicePricing.integration.test.ts` `apps/web/features/invoices/__tests__/lateFees.integration.test.ts` `apps/web/features/invoices/__tests__/lateFeeAdjustment.integration.test.ts` `apps/web/features/invoices/components/InvoiceForm/__tests__/InvoicePricingSection.test.tsx` `apps/web/features/recurringInvoices/__tests__/generation.integration.test.ts` `apps/web/features/proposals/services/__tests__/calculateProposalTotal.test.ts` `apps/web/features/proposals/__tests__/schemas.test.ts` `apps/web/features/proposals/__tests__/proposalPricing.integration.test.ts` `apps/web/features/proposals/components/ProposalForm/__tests__/ProposalPricingSection.test.tsx` `apps/web/features/creditNotes/services/__tests__/calculateCreditNoteTotal.test.ts` `apps/web/features/creditNotes/__tests__/schemas.test.ts` `apps/web/features/creditNotes/__tests__/creditNotePricing.integration.test.ts` `apps/web/features/creditNotes/components/CreditNoteForm/__tests__/CreditNotePricingSection.test.tsx`
+Enforced by: `apps/web/features/invoices/services/__tests__/calculateInvoiceTotal.test.ts` `apps/web/features/invoices/__tests__/schemas.test.ts` `apps/web/features/invoices/__tests__/invoicePricing.integration.test.ts` `apps/web/features/invoices/__tests__/invoiceDecimals.integration.test.ts` `apps/web/features/invoices/__tests__/lateFees.integration.test.ts` `apps/web/features/invoices/__tests__/lateFeeAdjustment.integration.test.ts` `apps/web/features/invoices/components/InvoiceForm/__tests__/InvoicePricingSection.test.tsx` `apps/web/features/recurringInvoices/__tests__/generation.integration.test.ts` `apps/web/features/proposals/services/__tests__/calculateProposalTotal.test.ts` `apps/web/features/proposals/__tests__/schemas.test.ts` `apps/web/features/proposals/__tests__/proposalPricing.integration.test.ts` `apps/web/features/proposals/components/ProposalForm/__tests__/ProposalPricingSection.test.tsx` `apps/web/features/creditNotes/services/__tests__/calculateCreditNoteTotal.test.ts` `apps/web/features/creditNotes/__tests__/schemas.test.ts` `apps/web/features/creditNotes/__tests__/creditNotePricing.integration.test.ts` `apps/web/features/creditNotes/components/CreditNoteForm/__tests__/CreditNotePricingSection.test.tsx`
 
 ### Requirement: A line shows the numbers it was priced from
 
-The quantity, the discount and the tax percentage of a line SHALL be shown with every decimal they
-have, in the number format of the instance's locale, wherever an invoice, a proposal or a credit
-note shows them. A discount SHALL be shown the way it was typed, as a percentage or as an amount.
+The quantity, the unit price, the discount and the tax percentage of a line SHALL be shown with
+every decimal they have, in the number format of the instance's locale, wherever an invoice, a
+proposal or a credit note shows them. A unit price SHALL be shown with at least the decimals of the
+currency. A discount SHALL be shown the way it was typed, as a percentage or as an amount.
 
 #### Scenario: A line of six decimals
 
 - WHEN a line of 1.234567 hours taxed at 9.975 % is on a document whose locale is English
 - THEN it reads 1.234567 and 9.975%
 
+#### Scenario: A unit price
+
+- WHEN one line at 0.0042 EUR and one at 95 EUR are on a document whose locale is English
+- THEN their prices read €0.0042 and €95.00
+
 #### Scenario: A line in another number format
 
-- WHEN the same line is on a document whose locale is German
-- THEN it reads 1,234567 and 9,975%
+- WHEN a line of 1.234567 hours at 0.0042 EUR taxed at 9.975 % is on a document whose locale is
+  German
+- THEN it reads 1,234567, 0,0042 € and 9,975%
 
 #### Scenario: A line of whole numbers
 
@@ -96,6 +113,26 @@ note shows them. A discount SHALL be shown the way it was typed, as a percentage
 <!-- prettier-ignore -->
 Enforced by: `apps/web/features/invoices/services/__tests__/invoiceRenderData.test.ts` `apps/web/features/invoices/components/__tests__/InvoiceLineItemsTable.test.tsx` `apps/web/features/invoices/__tests__/invoiceDecimals.integration.test.ts` `apps/web/features/proposals/services/__tests__/proposalRenderData.test.ts` `apps/web/features/proposals/__tests__/proposalPricing.integration.test.ts` `apps/web/features/creditNotes/services/__tests__/creditNoteRenderData.test.ts` `apps/web/features/creditNotes/__tests__/creditNotePricing.integration.test.ts`
 
+### Requirement: The API returns unit prices and quantities as decimal strings
+
+The public API and the MCP server SHALL return the quantity and the unit price of an invoice line as
+decimal strings, with every decimal they have and no trailing zeros. The unit price SHALL be in
+major units of the currency of the invoice, and the OpenAPI document and the MCP instructions SHALL
+say so. Every other amount SHALL be an integer in minor units, and every percentage a number.
+
+#### Scenario: A line below a cent
+
+- WHEN an invoice with 12,345 units at 0.0042 is read through the API or by an MCP client
+- THEN its line has the quantity `"12345"` and the unit price `"0.0042"`, both text
+
+#### Scenario: A quantity that a JSON number cannot hold
+
+- WHEN an invoice with 99,999,999,999,999.999999 units is read through the API
+- THEN its line has the quantity `"99999999999999.999999"`
+
+<!-- prettier-ignore -->
+Enforced by: `apps/web/features/api/services/__tests__/serializers.test.ts` `apps/web/features/api/__tests__/routes.integration.test.ts` `apps/web/features/api/__tests__/openapi.integration.test.ts` `apps/web/features/mcp/__tests__/mcpServer.integration.test.ts`
+
 ## How it works
 
 Each kind of document has its own calculator: `calculateInvoiceTotal.ts`,
@@ -103,8 +140,12 @@ Each kind of document has its own calculator: `calculateInvoiceTotal.ts`,
 feature. Each prices what is stored and the live totals of its form. The invoice one prices every
 invoice, whether typed, raised from a proposal, billed from unbilled work or generated from a
 recurring schedule. A credit note has no discount of its own, only those of its lines, and is priced
-in the currency of its invoice. A line's unit price is stored as an amount and reaches the
-calculator through `toMajorUnits`.
+in the currency of its invoice.
+
+`line_items.unit_price` holds the price of a line as a decimal in major units, and the calculators
+read it as it is. A price that starts as an amount becomes such a decimal through `toMajorUnits`: an
+hourly rate or a marked-up expense in `billableConversion.ts`, and the lines and the overage rate of
+a recurring schedule in the `jobs.ts` of its feature.
 
 A document too large to hold is refused by the action that saves it. A job has no action to answer:
 that of a recurring schedule fails and raises no invoice, and the nightly sweep skips the invoice it
@@ -124,6 +165,12 @@ owner's template shows it.
 An invoice, a proposal and a credit note have different rules today, such as a discount on the whole
 document, and may come to differ more. Rejected: one calculator with a branch for each kind, where a
 rule for credit notes could change the total of an invoice.
+
+### D2: A unit price is a decimal in major units, not an amount
+
+What is metered, such as a request or a message, can cost less than a cent, and the line is rounded
+once, after the price is multiplied. Rejected: a price in minor units, which cannot be below one; an
+integer at a finer scale, which every reader of the API would have to know to read a price.
 
 ## Known limits
 

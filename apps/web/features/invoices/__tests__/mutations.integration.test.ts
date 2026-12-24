@@ -579,7 +579,7 @@ describe("invoice conversion from an accepted proposal", () => {
       description: "Discovery workshop",
       unit: "day",
       quantity: "2",
-      unitPriceCents: 50000,
+      unitPrice: "500",
       taxPercentageSnapshot: "23.00",
       subtotalCents: 100000,
       taxAmountCents: 23000,
@@ -613,7 +613,7 @@ describe("invoice conversion from an accepted proposal", () => {
     await makeLineItem({
       proposalId: proposal.id,
       taxRateId: taxRate?.id,
-      unitPriceCents: 100000,
+      unitPrice: "1000",
       taxPercentageSnapshot: "23.00",
       subtotalCents: 100000,
       taxAmountCents: 23000,

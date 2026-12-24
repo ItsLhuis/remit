@@ -1,6 +1,11 @@
 import { and, asc, desc, eq, isNull } from "drizzle-orm"
 
-import { formatCentsForInput, normalizeDecimal, toPlainDecimal } from "@remit/core"
+import {
+  formatCentsForInput,
+  formatUnitPriceForInput,
+  normalizeDecimal,
+  toPlainDecimal
+} from "@remit/core"
 
 import { database } from "@/database"
 import {
@@ -224,7 +229,7 @@ export async function getProposalForEdit(input: unknown): Promise<ProposalFormDa
       description: row.description,
       unit: row.unit ?? "",
       quantity: toPlainDecimal(row.quantity),
-      unitPrice: formatCentsForInput(row.unitPriceCents),
+      unitPrice: formatUnitPriceForInput(row.unitPrice, proposal.currency),
       discountKind: toDiscountKind(row.discountType),
       discountPercentage: normalizeDecimal(row.discountPercentage) ?? "",
       discountAmount: formatCentsForInput(row.discountAmountCents),
@@ -425,7 +430,7 @@ export function toProposalDetailLineItem(row: LineItemRow): ProposalDetailLineIt
     description: row.description,
     unit: row.unit ?? "",
     quantity: toPlainDecimal(row.quantity),
-    unitPriceCents: row.unitPriceCents,
+    unitPrice: toPlainDecimal(row.unitPrice),
     discountPercentage: normalizeDecimal(row.discountPercentage),
     discountAmountCents: row.discountAmountCents === null ? null : Number(row.discountAmountCents),
     taxPercentage: toPlainDecimal(row.taxPercentageSnapshot),

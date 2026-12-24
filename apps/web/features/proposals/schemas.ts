@@ -4,13 +4,16 @@ import {
   hasCurrencyDigits,
   isPercentage,
   isQuantity,
+  isUnitPrice,
   isValidAmount,
   normalizeDecimal,
   parseAmountToCents,
   PERCENTAGE_DECIMALS,
   QUANTITY_DECIMALS,
   QUANTITY_WHOLE_DIGITS,
-  toPlainDecimal
+  toPlainDecimal,
+  UNIT_PRICE_DECIMALS,
+  UNIT_PRICE_WHOLE_DIGITS
 } from "@remit/core"
 
 import i18n from "@/lib/i18n/i18n"
@@ -42,15 +45,6 @@ export type ProposalDiscountKind = (typeof PROPOSAL_DISCOUNT_KINDS)[number]
 
 export const proposalStatusSchema = z.enum(PROPOSAL_STATUS_VALUES)
 
-const requiredAmountSchema = z
-  .string()
-  .trim()
-  .min(1, i18n.t("proposals.validation.amountRequired"))
-  .refine((value) => isValidAmount(value), {
-    message: i18n.t("proposals.validation.amountInvalid")
-  })
-  .transform((value) => parseAmountToCents(value) ?? 0)
-
 const optionalAmountSchema = z
   .string()
   .trim()
@@ -66,6 +60,18 @@ const quantitySchema = z
     message: i18n.t("proposals.validation.quantityInvalid", {
       digits: QUANTITY_WHOLE_DIGITS,
       decimals: QUANTITY_DECIMALS
+    })
+  })
+  .transform(toPlainDecimal)
+
+const unitPriceSchema = z
+  .string()
+  .trim()
+  .min(1, i18n.t("proposals.validation.amountRequired"))
+  .refine(isUnitPrice, {
+    message: i18n.t("proposals.validation.unitPriceInvalid", {
+      digits: UNIT_PRICE_WHOLE_DIGITS,
+      decimals: UNIT_PRICE_DECIMALS
     })
   })
   .transform(toPlainDecimal)
@@ -154,7 +160,7 @@ export const proposalLineItemSchema = z
         i18n.t("proposals.validation.unitTooLong", { count: PROPOSAL_UNIT_MAX_LENGTH })
       ),
     quantity: quantitySchema,
-    unitPrice: requiredAmountSchema,
+    unitPrice: unitPriceSchema,
     discountKind: discountKindSchema,
     discountPercentage: optionalPercentageSchema,
     discountAmount: optionalAmountSchema,

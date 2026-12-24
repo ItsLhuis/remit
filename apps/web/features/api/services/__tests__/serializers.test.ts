@@ -169,7 +169,7 @@ describe("API serialisers", () => {
     }
   })
 
-  test("publish the quantity and the percentages of an invoice line as numbers", () => {
+  test("publish the quantity and the price of an invoice line as text, and its percentages as numbers", () => {
     const { lineItems } = toApiInvoiceDetail(
       {
         ...invoiceDetail,
@@ -180,13 +180,13 @@ describe("API serialisers", () => {
             description: "Discovery",
             unit: "hour",
             quantity: "1.5",
-            unitPriceCents: 100_00,
+            unitPrice: "0.0042",
             discountPercentage: "12.5",
             discountAmountCents: null,
             taxPercentage: "23",
-            subtotalCents: 131_25,
-            taxAmountCents: 30_19,
-            totalCents: 161_44
+            subtotalCents: 1,
+            taxAmountCents: 0,
+            totalCents: 1
           }
         ]
       },
@@ -194,7 +194,12 @@ describe("API serialisers", () => {
     )
 
     expect(lineItems).toEqual([
-      expect.objectContaining({ quantity: 1.5, discountPercentage: 12.5, taxPercentage: 23 })
+      expect.objectContaining({
+        quantity: "1.5",
+        unitPrice: "0.0042",
+        discountPercentage: 12.5,
+        taxPercentage: 23
+      })
     ])
   })
 

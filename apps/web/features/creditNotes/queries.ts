@@ -422,7 +422,7 @@ function toCreditNoteDetailLineItem(row: LineItemRow): CreditNoteDetailLineItem 
     description: row.description,
     unit: row.unit ?? "",
     quantity: toPlainDecimal(row.quantity),
-    unitPriceCents: row.unitPriceCents,
+    unitPrice: toPlainDecimal(row.unitPrice),
     discountPercentage: normalizeDecimal(row.discountPercentage),
     discountAmountCents: row.discountAmountCents === null ? null : Number(row.discountAmountCents),
     taxPercentage: toPlainDecimal(row.taxPercentageSnapshot),

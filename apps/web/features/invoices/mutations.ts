@@ -100,11 +100,7 @@ export async function createInvoice(input: unknown): Promise<InvoiceMutationResu
     const taxPercentages = await getTaxPercentages(parsed.data)
     const rows = toInvoiceLineItemRows(parsed.data, taxPercentages)
     const discount = toInvoiceDiscount(parsed.data)
-    const totals = calculateInvoiceTotal(
-      toInvoiceLineItemInputs(rows, currency),
-      currency,
-      discount
-    )
+    const totals = calculateInvoiceTotal(toInvoiceLineItemInputs(rows), currency, discount)
 
     const invoiceId = await database.transaction(async (transaction) => {
       const number = await claimInvoiceNumber(transaction)
@@ -204,11 +200,7 @@ export async function updateInvoice(input: unknown): Promise<InvoiceMutationResu
     const taxPercentages = await getTaxPercentages(parsed.data)
     const rows = toInvoiceLineItemRows(parsed.data, taxPercentages)
     const discount = toInvoiceDiscount(parsed.data)
-    const totals = calculateInvoiceTotal(
-      toInvoiceLineItemInputs(rows, currency),
-      currency,
-      discount
-    )
+    const totals = calculateInvoiceTotal(toInvoiceLineItemInputs(rows), currency, discount)
     const changedFields = getChangedInvoiceFields(existing, parsed.data)
 
     await database.transaction(async (transaction) => {
@@ -538,7 +530,7 @@ function toInvoiceLineItemRows(
     description: item.description,
     unit: emptyToNull(item.unit),
     quantity: item.quantity,
-    unitPriceCents: item.unitPrice,
+    unitPrice: item.unitPrice,
     discount: toInvoiceDiscountColumns(item),
     taxPercentage: getTaxPercentage(item.taxRateId, taxPercentages)
   }))

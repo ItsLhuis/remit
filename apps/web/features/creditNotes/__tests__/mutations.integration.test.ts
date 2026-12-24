@@ -288,7 +288,7 @@ describe("credit note mutations", () => {
         position: 9,
         description: "Two parents",
         quantity: "1",
-        unitPriceCents: 100,
+        unitPrice: "1",
         taxPercentageSnapshot: "0",
         subtotalCents: 100,
         taxAmountCents: 0,

@@ -52,7 +52,7 @@ export type SystemInvoiceResult = {
 // about why the invoice is being raised, and a job that is mid-transaction should not be emitting.
 export async function writeSystemInvoice(input: SystemInvoiceInput): Promise<SystemInvoiceResult> {
   const totals = calculateInvoiceTotal(
-    toInvoiceLineItemInputs(input.lineItems, input.currency),
+    toInvoiceLineItemInputs(input.lineItems),
     input.currency,
     // A schedule carries no document-level discount of its own — `recurring_invoices` has no
     // discount columns. Per-line discounts still travel in the blueprint.

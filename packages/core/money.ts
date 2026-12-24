@@ -6,7 +6,8 @@ import {
   powerOfTen,
   rescaleDecimal,
   roundQuotient,
-  toDecimalText
+  toDecimalText,
+  toPlainDecimal
 } from "./decimal"
 
 const AMOUNT_PATTERN = /^\d+(\.\d{1,2})?$/
@@ -23,6 +24,7 @@ export const PERCENTAGE_DECIMALS = 6
 // the limits of the `numeric` columns that store it, and
 // `apps/web/database/__tests__/decimalColumns.test.ts` keeps the two the same.
 export const QUANTITY_WHOLE_DIGITS = 14
+export const UNIT_PRICE_WHOLE_DIGITS = 18
 export const PERCENTAGE_WHOLE_DIGITS = 3
 
 // The scale amounts are stored at, and the only place a helper given a currency reads it from.
@@ -70,6 +72,17 @@ export function isQuantity(value: string): boolean {
   return quantity !== null && quantity.units > 0n
 }
 
+// A unit price is in major units and may be below one minor unit, so unlike an amount it needs no
+// currency to be read.
+export function isUnitPrice(value: string): boolean {
+  const unitPrice = parseDecimal(value, {
+    scale: UNIT_PRICE_DECIMALS,
+    wholeDigits: UNIT_PRICE_WHOLE_DIGITS
+  })
+
+  return unitPrice !== null && unitPrice.units >= 0n
+}
+
 export function isPercentage(value: string): boolean {
   const percentage = parsePercentage(value)
 
@@ -84,7 +97,7 @@ export function isMarkup(value: string): boolean {
 // The `readTyped` functions read a value for a total shown while a form is filled in, long before
 // the value is valid. What they return is always text the operations below accept: a value that
 // cannot be read, a negative one included, reads as zero. Whether a value may be saved is for
-// `isQuantity`, `isPercentage` and `isValidAmount` to say.
+// `isQuantity`, `isUnitPrice` and `isPercentage` to say.
 export function readTypedQuantity(value = ""): string {
   return readTypedDecimal(value, QUANTITY_DECIMALS)
 }
@@ -96,7 +109,7 @@ export function readTypedPercentage(value = ""): string {
 }
 
 export function readTypedUnitPrice(value = ""): string {
-  return parseAmountToCents(value) === null ? "0" : value.trim()
+  return readTypedDecimal(value, UNIT_PRICE_DECIMALS)
 }
 
 export function formatCentsForInput(cents: number | null, currency?: string): string {
@@ -109,6 +122,15 @@ export function formatCentsForInput(cents: number | null, currency?: string): st
   const fraction = absolute % 100
 
   return `${sign}${whole}.${String(fraction).padStart(2, "0")}`
+}
+
+// Shows at least the decimals the currency has, as `formatUnitPrice` does, and every other one the
+// price has. `isUnitPrice` accepts the text back.
+export function formatUnitPriceForInput(unitPrice: string, currency: string): string {
+  const price = toDecimal(unitPrice, UNIT_PRICE_DECIMALS)
+  const padded = rescaleDecimal(price, getCurrencyDigits(currency))
+
+  return padded ? toDecimalText(padded) : toPlainDecimal(unitPrice)
 }
 
 // Written with the decimals the currency has, which is what `parseAmountToCents` reads back. An

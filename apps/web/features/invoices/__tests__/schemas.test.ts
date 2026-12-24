@@ -110,6 +110,39 @@ test.each(["", "0", "0.00", "-1", "1.", "1.2345678", "100000000000000", "1,5", "
   }
 )
 
+test("gives unit prices back as decimal text without trailing zeros", () => {
+  const [lineItem] = formInput.lineItems
+
+  const result = invoiceFormSchema.safeParse({
+    ...formInput,
+    lineItems: ["95.00", " 0.0042 ", "0", "999999999999999999.9999999999"].map((unitPrice) => ({
+      ...lineItem,
+      unitPrice
+    }))
+  })
+
+  expect(result.data?.lineItems.map(({ unitPrice }) => unitPrice)).toEqual([
+    "95",
+    "0.0042",
+    "0",
+    "999999999999999999.9999999999"
+  ])
+})
+
+test.each(["-1", "12.", "0.00000000001", "1000000000000000000", "1,5", "1e3"])(
+  "refuses the unit price %j",
+  (unitPrice) => {
+    const result = invoiceFormSchema.safeParse({
+      ...formInput,
+      lineItems: [{ ...formInput.lineItems[0], unitPrice }]
+    })
+
+    expect(result.error?.issues.map(({ message }) => message)).toEqual([
+      "Unit price must be zero or more with at most 18 digits before the decimal point and 10 after it"
+    ])
+  }
+)
+
 test.each(["-5", "100.000001", "7.", "9.1234567", "abc"])(
   "refuses the discount percentage %j",
   (discountPercentage) => {

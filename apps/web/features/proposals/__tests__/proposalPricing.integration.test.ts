@@ -140,7 +140,11 @@ describe("the amounts of a proposal", () => {
 
     expect(proposal.totalCents).toBe(15)
     expect(lines).toEqual([
-      expect.objectContaining({ quantity: "0.290000", unitPriceCents: 50, totalCents: 15 })
+      expect.objectContaining({
+        quantity: "0.290000",
+        unitPrice: "0.5000000000",
+        totalCents: 15
+      })
     ])
   })
 
@@ -212,6 +216,42 @@ describe("the amounts of a proposal", () => {
     const saved = await updateProposal(form)
 
     expect(saved).toEqual({ data: { proposal: form } })
+  })
+
+  // 0.0042 × 12,345 is 51.849.
+  test("carries a price below a cent from the form to the document and back", async () => {
+    const { createProposal, updateProposal } = await import("../mutations")
+    const { getProposalDetail, getProposalForEdit } = await import("../queries")
+    const { buildProposalDocumentData } = await import("../documentData")
+
+    const project = await makeProject()
+
+    await createProposal(
+      makeProposalInput({
+        projectId: project.id,
+        lineItems: [makeLineItemInput({ quantity: "12345", unitPrice: "0.0042" })]
+      })
+    )
+
+    const { proposal } = await readProposal()
+    const form = await getProposalForEdit({ id: proposal.id })
+    const detail = await getProposalDetail({ id: proposal.id })
+    const document = await buildProposalDocumentData(proposal.id)
+
+    expect(proposal.totalCents).toBe(5185)
+    expect(form?.lineItems).toEqual([expect.objectContaining({ unitPrice: "0.0042" })])
+    expect(detail?.lineItems).toEqual([expect.objectContaining({ unitPrice: "0.0042" })])
+    expect(document?.renderData.lineItems).toEqual([
+      expect.objectContaining({ "lineItem.unitPrice": "€0.0042", "lineItem.total": "€51.85" })
+    ])
+
+    const saved = await updateProposal(form)
+    const { lines } = await readProposal()
+
+    expect(saved).toEqual({ data: { proposal: form } })
+    expect(lines).toEqual([
+      expect.objectContaining({ unitPrice: "0.0042000000", totalCents: 5185 })
+    ])
   })
 
   test("shows the quantities and percentages of a proposal without trailing zeros", async () => {
@@ -298,8 +338,7 @@ describe("the amounts of a proposal", () => {
 
   test.each([
     { part: "a line", lineItem: { quantity: "99999999.99", unitPrice: "90071992547409.91" } },
-    { part: "a unit price", lineItem: { unitPrice: "99999999999999999999" } },
-    { part: "a unit price of 400 digits", lineItem: { unitPrice: "9".repeat(400) } }
+    { part: "a unit price", lineItem: { unitPrice: "999999999999999999" } }
   ])("refuses a new proposal when $part is too large to hold", async ({ lineItem }) => {
     const { createProposal } = await import("../mutations")
 

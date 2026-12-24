@@ -88,7 +88,7 @@ export type ProposalDetailLineItem = {
   description: string
   unit: string
   quantity: string
-  unitPriceCents: number
+  unitPrice: string
   discountPercentage: string | null
   discountAmountCents: number | null
   taxPercentage: string

@@ -1,7 +1,5 @@
 import { and, asc, eq, isNull, sql } from "drizzle-orm"
 
-import { toMajorUnits } from "@remit/core"
-
 import { t } from "@/lib/i18n/server"
 
 import { type database } from "@/database"
@@ -32,16 +30,16 @@ export type InvoiceTransaction = Parameters<Parameters<typeof database.transacti
 export class ExpectedInvoiceError extends Error {}
 
 // One line as it is written, with every value already resolved: the tax percentage looked up or
-// snapshotted, the discount already in column shape, the quantity and the percentages the decimal
-// text of their `numeric` columns. Callers differ in where those come from — a form, a proposal
-// snapshot, a recurring blueprint — and agreeing on this shape is what stops the insert below from
-// being written a third time.
+// snapshotted, the discount already in column shape, the quantity, the unit price and the
+// percentages the decimal text of their `numeric` columns. Callers differ in where those come from —
+// a form, a proposal snapshot, a recurring blueprint — and agreeing on this shape is what stops the
+// insert below from being written a third time.
 export type InvoiceLineItemRow = {
   taxRateId: string | null
   description: string
   unit: string | null
   quantity: string
-  unitPriceCents: number
+  unitPrice: string
   discount: InvoiceDiscountColumns
   taxPercentage: string
   // Per-line provenance, written only by a caller that can name a single source row. It is not a
@@ -60,14 +58,11 @@ type PricedInvoice = {
 // Shared by every write, so the totals of an invoice and those of its lines are computed from the
 // same values.
 export function toInvoiceLineItemInputs(
-  rows: Array<
-    Pick<InvoiceLineItemRow, "quantity" | "unitPriceCents" | "discount" | "taxPercentage">
-  >,
-  currency: string
+  rows: Array<Pick<InvoiceLineItemRow, "quantity" | "unitPrice" | "discount" | "taxPercentage">>
 ): InvoiceLineItemInput[] {
   return rows.map((row) => ({
     quantity: row.quantity,
-    unitPrice: toMajorUnits(row.unitPriceCents, currency),
+    unitPrice: row.unitPrice,
     discount: toInvoiceColumnDiscount(row.discount),
     taxPercentage: row.taxPercentage
   }))
@@ -106,7 +101,7 @@ export async function writeInvoiceLineItems(
   invoiceDiscount: InvoiceDiscount | null
 ): Promise<void> {
   const lineTotals = calculateInvoiceLineTotals(
-    toInvoiceLineItemInputs(rows, invoice.currency),
+    toInvoiceLineItemInputs(rows),
     invoice.currency,
     invoiceDiscount
   )
@@ -118,7 +113,7 @@ export async function writeInvoiceLineItems(
     description: row.description,
     unit: row.unit,
     quantity: row.quantity,
-    unitPriceCents: row.unitPriceCents,
+    unitPrice: row.unitPrice,
     ...row.discount,
     taxPercentageSnapshot: row.taxPercentage,
     subtotalCents: lineTotals[index]?.subtotalCents ?? 0,
@@ -154,7 +149,7 @@ export async function appendInvoiceLineItems(
       id: lineItems.id,
       position: lineItems.position,
       quantity: lineItems.quantity,
-      unitPriceCents: lineItems.unitPriceCents,
+      unitPrice: lineItems.unitPrice,
       discountType: lineItems.discountType,
       discountPercentage: lineItems.discountPercentage,
       discountAmountCents: lineItems.discountAmountCents,
@@ -180,7 +175,7 @@ export async function appendInvoiceLineItems(
             description: row.description,
             unit: row.unit,
             quantity: row.quantity,
-            unitPriceCents: row.unitPriceCents,
+            unitPrice: row.unitPrice,
             ...row.discount,
             taxPercentageSnapshot: row.taxPercentage,
             sourceTimeEntryId: row.sourceTimeEntryId ?? null,
@@ -191,22 +186,19 @@ export async function appendInvoiceLineItems(
     )
   }
 
-  const allInputs = toInvoiceLineItemInputs(
-    [
-      ...existing.map((line) => ({
-        quantity: line.quantity,
-        unitPriceCents: line.unitPriceCents,
-        discount: {
-          discountType: line.discountType,
-          discountPercentage: line.discountPercentage,
-          discountAmountCents: line.discountAmountCents
-        },
-        taxPercentage: line.taxPercentageSnapshot
-      })),
-      ...rows
-    ],
-    invoice.currency
-  )
+  const allInputs = toInvoiceLineItemInputs([
+    ...existing.map((line) => ({
+      quantity: line.quantity,
+      unitPrice: line.unitPrice,
+      discount: {
+        discountType: line.discountType,
+        discountPercentage: line.discountPercentage,
+        discountAmountCents: line.discountAmountCents
+      },
+      taxPercentage: line.taxPercentageSnapshot
+    })),
+    ...rows
+  ])
 
   const lineTotals = calculateInvoiceLineTotals(allInputs, invoice.currency, invoiceDiscount)
 

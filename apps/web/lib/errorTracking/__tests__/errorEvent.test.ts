@@ -51,7 +51,7 @@ const BANNED_VALUES = {
   backupCode: "k9d2m-x7q4p",
   emailAddress: "jane.client@example.com",
   clientName: "Acme Holdings Lda",
-  requestBody: '{"lineItems":[{"description":"Brand strategy","unitPriceCents":450000}]}',
+  requestBody: '{"lineItems":[{"description":"Brand strategy","unitPrice":"4500.00"}]}',
   queryString: "?search=acme&token=Yk3mQ9vT2x"
 }
 

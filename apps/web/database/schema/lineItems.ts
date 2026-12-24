@@ -20,10 +20,10 @@ import { proposals } from "./proposals"
 import { taxRates } from "./taxRates"
 import { timeEntries } from "./timeEntries"
 
-// The snapshot fields (taxPercentageSnapshot, unitPriceCents, discountPercentage,
-// discountAmountCents) are captured at line-item creation time and preserved as-is, even if the
-// entities they were read from (a `tax_rates` row, for example) are modified later. This protects
-// invoice immutability after issuance.
+// The snapshot fields (taxPercentageSnapshot, unitPrice, discountPercentage, discountAmountCents)
+// are captured at line-item creation time and preserved as-is, even if the entities they were read
+// from (a `tax_rates` row, for example) are modified later. This protects invoice immutability after
+// issuance.
 export const lineItems = pgTable(
   "line_items",
   {
@@ -36,7 +36,7 @@ export const lineItems = pgTable(
     description: text("description").notNull(),
     unit: text("unit"),
     quantity: numeric("quantity", { precision: 20, scale: 6 }).notNull(),
-    unitPriceCents: bigint("unit_price_cents", { mode: "number" }).notNull(),
+    unitPrice: numeric("unit_price", { precision: 28, scale: 10 }).notNull(),
     discountType: discountType("discount_type"),
     discountPercentage: numeric("discount_percentage", { precision: 9, scale: 6 }),
     discountAmountCents: bigint("discount_amount_cents", { mode: "number" }),
@@ -92,7 +92,7 @@ export const lineItems = pgTable(
       sql`(${table.discountType} IS NULL AND ${table.discountPercentage} IS NULL AND ${table.discountAmountCents} IS NULL) OR (${table.discountType} = 'percentage' AND ${table.discountPercentage} IS NOT NULL AND ${table.discountAmountCents} IS NULL) OR (${table.discountType} = 'fixed' AND ${table.discountAmountCents} IS NOT NULL AND ${table.discountPercentage} IS NULL)`
     ),
     check("chk_line_items_quantity", sql`${table.quantity} > 0`),
-    check("chk_line_items_unit_price", sql`${table.unitPriceCents} >= 0`),
+    check("chk_line_items_unit_price", sql`${table.unitPrice} >= 0`),
     check(
       "chk_line_items_tax_percentage",
       sql`${table.taxPercentageSnapshot} >= 0 AND ${table.taxPercentageSnapshot} <= 100`

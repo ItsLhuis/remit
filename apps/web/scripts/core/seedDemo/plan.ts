@@ -2,6 +2,8 @@ import { createHash } from "node:crypto"
 
 import { faker } from "@faker-js/faker"
 
+import { toMajorUnits } from "@remit/core"
+
 import { mintPublicToken } from "@/lib/publicToken"
 
 import { DEFAULT_DEMO_SEED_SIZE } from "./inventory"
@@ -641,10 +643,12 @@ function buildCreditNotes(
 
 type BuildLineItemInput = Omit<
   DemoLineItemRow,
-  "id" | "subtotalCents" | "taxAmountCents" | "totalCents"
+  "id" | "unitPrice" | "subtotalCents" | "taxAmountCents" | "totalCents"
 > & {
   seed: number
   index: number
+  currency: string
+  priceCents: number
 }
 
 function buildLineItems(
@@ -667,6 +671,7 @@ function buildLineItems(
       buildLineItem({
         seed,
         index: rows.length,
+        currency: proposal.currency,
         proposalId: proposal.id,
         invoiceId: null,
         creditNoteId: null,
@@ -675,7 +680,7 @@ function buildLineItems(
         description: "Discovery, planning, and technical direction",
         unit: "project",
         quantity: "1.00",
-        unitPriceCents: Math.round(proposal.subtotalCents * 0.55),
+        priceCents: Math.round(proposal.subtotalCents * 0.55),
         taxPercentageSnapshot: standardTax.percentage,
         sourceTimeEntryId: null,
         sourceExpenseId: null,
@@ -685,6 +690,7 @@ function buildLineItems(
       buildLineItem({
         seed,
         index: rows.length + 1,
+        currency: proposal.currency,
         proposalId: proposal.id,
         invoiceId: null,
         creditNoteId: null,
@@ -693,7 +699,7 @@ function buildLineItems(
         description: "Implementation and launch support",
         unit: "project",
         quantity: "1.00",
-        unitPriceCents: proposal.subtotalCents - Math.round(proposal.subtotalCents * 0.55),
+        priceCents: proposal.subtotalCents - Math.round(proposal.subtotalCents * 0.55),
         taxPercentageSnapshot: standardTax.percentage,
         sourceTimeEntryId: null,
         sourceExpenseId: null,
@@ -712,6 +718,7 @@ function buildLineItems(
       buildLineItem({
         seed,
         index: rows.length,
+        currency: invoice.currency,
         proposalId: null,
         invoiceId: invoice.id,
         creditNoteId: null,
@@ -720,7 +727,7 @@ function buildLineItems(
         description: "Professional services",
         unit: "hours",
         quantity: "8.00",
-        unitPriceCents: Math.round(invoice.subtotalCents * 0.75) / 8,
+        priceCents: Math.round(invoice.subtotalCents * 0.75) / 8,
         taxPercentageSnapshot: standardTax.percentage,
         sourceTimeEntryId: sourceTimeEntry?.id ?? null,
         sourceExpenseId: null,
@@ -730,6 +737,7 @@ function buildLineItems(
       buildLineItem({
         seed,
         index: rows.length + 1,
+        currency: invoice.currency,
         proposalId: null,
         invoiceId: invoice.id,
         creditNoteId: null,
@@ -738,7 +746,7 @@ function buildLineItems(
         description: "Reimbursable tools and hosting",
         unit: "item",
         quantity: "1.00",
-        unitPriceCents: invoice.subtotalCents - Math.round(invoice.subtotalCents * 0.75),
+        priceCents: invoice.subtotalCents - Math.round(invoice.subtotalCents * 0.75),
         taxPercentageSnapshot: zeroTax.percentage,
         sourceTimeEntryId: null,
         sourceExpenseId: sourceExpense?.id ?? null,
@@ -753,6 +761,7 @@ function buildLineItems(
       buildLineItem({
         seed,
         index: rows.length,
+        currency: creditNote.currency,
         proposalId: null,
         invoiceId: null,
         creditNoteId: creditNote.id,
@@ -761,7 +770,7 @@ function buildLineItems(
         description: "Unused workshop hours adjustment",
         unit: "hours",
         quantity: "2.00",
-        unitPriceCents: 7_500,
+        priceCents: 7_500,
         taxPercentageSnapshot: standardTax.percentage,
         sourceTimeEntryId: null,
         sourceExpenseId: null,
@@ -777,7 +786,7 @@ function buildLineItems(
 function buildLineItem(input: BuildLineItemInput): DemoLineItemRow {
   const quantity = Number(input.quantity)
   const taxPercentage = Number(input.taxPercentageSnapshot)
-  const subtotalCents = Math.round(quantity * input.unitPriceCents)
+  const subtotalCents = Math.round(quantity * input.priceCents)
   const taxAmountCents = Math.round((subtotalCents * taxPercentage) / 100)
 
   return {
@@ -790,7 +799,7 @@ function buildLineItem(input: BuildLineItemInput): DemoLineItemRow {
     description: input.description,
     unit: input.unit,
     quantity: input.quantity,
-    unitPriceCents: Math.round(input.unitPriceCents),
+    unitPrice: toMajorUnits(Math.round(input.priceCents), input.currency),
     taxPercentageSnapshot: input.taxPercentageSnapshot,
     subtotalCents,
     taxAmountCents,

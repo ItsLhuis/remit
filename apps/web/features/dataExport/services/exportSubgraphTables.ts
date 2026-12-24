@@ -352,7 +352,7 @@ export const EXPORT_SUBGRAPH_TABLES: readonly ExportTableManifest[] = [
       "description",
       "unit",
       "quantity",
-      "unitPriceCents",
+      "unitPrice",
       "discountType",
       "discountPercentage",
       "discountAmountCents",

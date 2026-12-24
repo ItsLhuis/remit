@@ -1,8 +1,8 @@
 # Money
 
 The rules for currencies and amounts: which currencies a record can take, how many decimals each one
-has, how many a quantity or a percentage can have, how an amount is computed without losing a minor
-unit, and how it is written for a reader, an input or a file.
+has, how many a quantity, a unit price or a percentage can have, how an amount is computed without
+losing a minor unit, and how it is written for a reader, an input or a file.
 
 ## Status
 
@@ -103,15 +103,18 @@ Enforced by: `packages/core/__tests__/decimal.test.ts` `packages/core/__tests__/
 
 ### Requirement: Input that cannot be stored exactly is refused
 
-A quantity or a percentage SHALL be stored exactly as it was typed or refused with a message on its
-field. It SHALL NOT be rounded.
+A quantity, a unit price or a percentage SHALL be stored exactly as it was typed or refused with a
+message on its field. It SHALL NOT be rounded.
 
 - The quantity of a line of an invoice, a proposal or a credit note SHALL be above zero, with at
   most 14 digits before the decimal point and six after it.
+- The unit price of such a line SHALL be 0 or more, with at most 18 digits before the decimal point
+  and ten after it, whatever the currency.
 - The percentage of a tax rate, a late fee, or a discount on one of those documents SHALL be from 0
   to 100, with at most six decimals.
 - The markup of an expense SHALL be 0 or more and below 1000, with at most six decimals.
-- A form SHALL show a stored quantity or percentage without trailing zeros, in text it accepts back.
+- A form SHALL show a stored quantity or percentage without trailing zeros, and a stored unit price
+  with at least the decimals of its currency, in text it accepts back.
 - The buttons of a number field SHALL add and take off its step exactly, so 0.2 and 0.01 make 0.21.
 
 #### Scenario: Six decimals
@@ -120,9 +123,14 @@ field. It SHALL NOT be rounded.
 - THEN the invoice, its document and the API give back 1.234567 and 9.975, and saving the form again
   changes nothing
 
+#### Scenario: A price below a cent
+
+- WHEN a line at 0.0042 EUR is saved on an invoice or a proposal, and another at 95
+- THEN its form shows 0.0042 and 95.00, and saving it again changes nothing
+
 #### Scenario: One decimal too many
 
-- WHEN a quantity of 1.2345678 or a percentage of 9.1234567 is entered
+- WHEN a quantity of 1.2345678, a percentage of 9.1234567 or a price of 0.00000000001 is entered
 - THEN it is refused with a message that names the limit, and nothing is stored
 
 #### Scenario: More digits than are stored
@@ -227,16 +235,16 @@ range, so the refusal of a result too large to hold does not cover them: `parseA
 sum of many credit notes or of much unbilled work beyond the safe range, instead of failing the page
 that shows it. The operations and `toMajorUnits` refuse such a number.
 
-A quantity or a percentage is decimal text from the control to its column and from the column to the
-formatter. Its limits are those of the column, `QUANTITY_DECIMALS` and the constants beside it in
-`packages/core/money.ts`, and the length of the text is checked before its value. A column pads what
-it returns with zeros, which `toPlainDecimal` and the formatters drop. The line items of a recurring
-schedule are numbers instead, and its form checks them itself: it takes two decimals, and any number
-of digits before them.
+A quantity, a unit price or a percentage is decimal text from the control to its column and from the
+column to the formatter. Its limits are those of the column, `QUANTITY_DECIMALS` and the constants
+beside it in `packages/core/money.ts`, and the length of the text is checked before its value. A
+column pads what it returns with zeros, which `toPlainDecimal` and the formatters drop. The line
+items of a recurring schedule are numbers instead, and its form checks them itself: it takes two
+decimals, and any number of digits before them.
 
 Every page, document, report and CSV file shows quantities and percentages without trailing zeros.
-The public API returns them as numbers, which hold every percentage, and a quantity of up to 15
-digits. The archive of a data export holds the text of the column as it is.
+The public API returns a percentage as a number, which holds every one. The archive of a data export
+holds the text of the column as it is.
 
 The `document-pricing` capability prices documents with these operations, and `unbilled-work` values
 time, expenses and the overage of a retainer.
@@ -274,8 +282,8 @@ accepting it on a new record, which would start new business in a currency that 
 ### D6: Refuse a value that would have to be rounded
 
 PostgreSQL rounds a value with more decimals than its column keeps, and says nothing. The document
-would then be priced from a quantity or a percentage nobody typed. Rejected: rounding with a
-warning, which leaves the user to find out what was stored.
+would then be priced from a value nobody typed. Rejected: rounding with a warning, which leaves the
+user to find out what was stored.
 
 ## Known limits
 

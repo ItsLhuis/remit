@@ -14,6 +14,7 @@ import {
   makeTimeEntry
 } from "@/tests/factories"
 import { database } from "@/tests/integration/database"
+import { toStoredAmount } from "@/tests/support/storedAmount"
 
 const mocks = vi.hoisted(() => ({
   emit: vi.fn(),
@@ -171,7 +172,7 @@ describe("generation", () => {
     expect(lines).toHaveLength(1)
     expect(lines[0]).toMatchObject({
       description: "Monthly retainer",
-      unitPriceCents: 150_000,
+      unitPrice: "1500.0000000000",
       totalCents: 150_000
     })
   })
@@ -212,6 +213,27 @@ describe("generation", () => {
       })
     ])
     expect(invoice?.totalCents).toBe(13_862)
+  })
+
+  test.each([
+    { currency: "JPY", price: "500", unitPrice: "500.0000000000" },
+    { currency: "KWD", price: "1.250", unitPrice: "1.2500000000" }
+  ])("prices a line at the $price $currency its schedule states", async (sample) => {
+    const amount = toStoredAmount(sample.price, sample.currency)
+
+    const schedule = await makeRecurringInvoice({
+      nextRunAt: new Date(Date.UTC(2026, 7, 5)),
+      currency: sample.currency,
+      lineItemsBlueprint: [{ ...BLUEPRINT[0], unitPriceCents: amount }]
+    })
+
+    const generate = await getGenerateHandler()
+
+    await generate({ recurringInvoiceId: schedule.id, occurrenceKey: "2026-08-05" })
+
+    const [line] = await database.select().from(lineItems)
+
+    expect(line).toMatchObject({ unitPrice: sample.unitPrice, totalCents: amount })
   })
 
   test("writes nothing when the amounts are too large to hold", async () => {
@@ -478,7 +500,11 @@ describe("retainer", () => {
 
     expect(lines).toEqual([
       expect.objectContaining({ description: "Monthly retainer" }),
-      expect.objectContaining({ quantity: "0.330000", unitPriceCents: 8500, totalCents: 2805 })
+      expect.objectContaining({
+        quantity: "0.330000",
+        unitPrice: "85.0000000000",
+        totalCents: 2805
+      })
     ])
     expect(invoice?.totalCents).toBe(152_805)
   })

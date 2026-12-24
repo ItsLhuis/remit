@@ -55,7 +55,7 @@ function makeLineItem(overrides: Partial<InvoiceRenderLineItem> = {}): InvoiceRe
     description: "Design work",
     unit: "hour",
     quantity: "10.000000",
-    unitPriceCents: 10_000,
+    unitPrice: "100.0000000000",
     discountType: null,
     discountPercentage: null,
     discountAmountCents: null,
@@ -104,6 +104,19 @@ describe("buildInvoiceRenderData", () => {
 
   test("leaves the credited amount blank on an invoice nothing has credited", () => {
     expect(buildInvoiceRenderData(makeInput()).values["invoice.credited"]).toBe("")
+  })
+
+  test("prints every decimal of a unit price, and at least those of the currency", () => {
+    const data = buildInvoiceRenderData(
+      makeInput({
+        lineItems: [
+          makeLineItem({ unitPrice: "95.0000000000" }),
+          makeLineItem({ unitPrice: "0.0042000000" })
+        ]
+      })
+    )
+
+    expect(data.lineItems?.map((item) => item["lineItem.unitPrice"])).toEqual(["€95.00", "€0.0042"])
   })
 
   test("prints the quantity and the percentages of a line without trailing zeros", () => {
