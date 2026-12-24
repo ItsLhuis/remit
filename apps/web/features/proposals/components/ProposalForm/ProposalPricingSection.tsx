@@ -6,7 +6,7 @@ import { useWatch, type Control } from "react-hook-form"
 
 import {
   hasCurrencyDigits,
-  parseAmountToCents,
+  readTypedAmount,
   readTypedPercentage,
   readTypedQuantity,
   readTypedUnitPrice,
@@ -33,26 +33,32 @@ import { ProposalTotalsPanel } from "./ProposalTotalsPanel"
 // from the server, which runs the same pure service over the parsed values.
 function toPreviewLine(
   item: Partial<ProposalFormInputValues["lineItems"][number]> | undefined,
+  currency: string,
   taxPercentages: Map<string, string>
 ): ProposalLineItemInput {
   return {
     quantity: readTypedQuantity(item?.quantity),
     unitPrice: readTypedUnitPrice(item?.unitPrice),
-    discount: toPreviewDiscount(item?.discountKind, item?.discountPercentage, item?.discountAmount),
+    discount: toPreviewDiscount(item, currency),
     taxPercentage: taxPercentages.get(item?.taxRateId ?? "") ?? "0"
   }
 }
 
+type PreviewDiscountValues = Partial<
+  Pick<ProposalFormInputValues, "discountKind" | "discountPercentage" | "discountAmount">
+>
+
 function toPreviewDiscount(
-  kind: string | undefined,
-  percentage: string | undefined,
-  amount: string | undefined
+  values: PreviewDiscountValues | undefined,
+  currency: string
 ): ProposalDiscount | null {
-  if (kind === "percentage") {
-    return { type: "percentage", percentage: readTypedPercentage(percentage) }
+  if (values?.discountKind === "percentage") {
+    return { type: "percentage", percentage: readTypedPercentage(values.discountPercentage) }
   }
 
-  if (kind === "fixed") return { type: "fixed", amountCents: parseAmountToCents(amount ?? "") ?? 0 }
+  if (values?.discountKind === "fixed") {
+    return { type: "fixed", amountCents: readTypedAmount(values.discountAmount, currency) }
+  }
 
   return null
 }
@@ -113,14 +119,17 @@ const ProposalPricingSection = ({
     [taxRates]
   )
 
+  const resolvedCurrency = hasCurrencyDigits(currency) ? currency : defaultCurrency
+
   const previewLines = useMemo(
-    () => (lineItems ?? []).map((item) => toPreviewLine(item, taxPercentages)),
-    [lineItems, taxPercentages]
+    () => (lineItems ?? []).map((item) => toPreviewLine(item, resolvedCurrency, taxPercentages)),
+    [lineItems, resolvedCurrency, taxPercentages]
   )
 
-  const previewDiscount = toPreviewDiscount(discountKind, discountPercentage, discountAmount)
-
-  const resolvedCurrency = hasCurrencyDigits(currency) ? currency : defaultCurrency
+  const previewDiscount = toPreviewDiscount(
+    { discountKind, discountPercentage, discountAmount },
+    resolvedCurrency
+  )
 
   const { totals, lineTotals } = previewProposal(previewLines, resolvedCurrency, previewDiscount)
 

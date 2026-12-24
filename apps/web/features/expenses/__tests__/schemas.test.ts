@@ -38,34 +38,51 @@ describe("expenseFormSchema money", () => {
     expect(result.success).toBe(true)
   })
 
-  test("parses a decimal amount into whole cents", () => {
-    const result = expenseFormSchema.parse(formInput)
+  test.each([
+    { currency: "EUR", typed: " 120.50 ", amount: "120.50" },
+    { currency: "JPY", typed: "500", amount: "500" },
+    { currency: "KWD", typed: "1.250", amount: "1.250" }
+  ])("keeps $typed $currency as the text that was typed", ({ currency, typed, amount }) => {
+    const result = expenseFormSchema.parse({ ...formInput, currency, amount: typed })
 
-    expect(result.amount).toBe(12_050)
+    expect(result.amount).toBe(amount)
   })
 
   test("keeps a zero amount, which the amount check constraint allows", () => {
     const result = expenseFormSchema.parse({ ...formInput, amount: "0" })
 
-    expect(result.amount).toBe(0)
+    expect(result.amount).toBe("0")
   })
 
-  test("rejects a missing amount", () => {
+  test.each([
+    { currency: "EUR", amount: "12.345", message: "Amounts in EUR can have at most 2 decimals" },
+    { currency: "JPY", amount: "500.5", message: "Amounts in JPY cannot have decimals" },
+    { currency: "JPY", amount: "500.00", message: "Amounts in JPY cannot have decimals" },
+    { currency: "EUR", amount: "90071992547409.93", message: "This amount is too large" },
+    { currency: "EUR", amount: "-10.00", message: "Enter a valid amount" },
+    { currency: "EUR", amount: "1,5", message: "Enter a valid amount" }
+  ])("refuses $amount $currency on its field", ({ currency, amount, message }) => {
+    const result = expenseFormSchema.safeParse({ ...formInput, currency, amount })
+
+    expect(result.error?.issues.map((issue) => [issue.path, issue.message])).toEqual([
+      [["amount"], message]
+    ])
+  })
+
+  test("asks for an amount that is missing", () => {
     const result = expenseFormSchema.safeParse({ ...formInput, amount: "" })
 
-    expect(result.success).toBe(false)
+    expect(result.error?.issues[0]).toMatchObject({ path: ["amount"], message: "Enter an amount" })
   })
 
-  test("rejects a negative amount", () => {
-    const result = expenseFormSchema.safeParse({ ...formInput, amount: "-10.00" })
+  test("judges the amount only once the currency can be", () => {
+    const result = expenseFormSchema.safeParse({
+      ...formInput,
+      currency: "ZZZ",
+      amount: "12.345"
+    })
 
-    expect(result.success).toBe(false)
-  })
-
-  test("rejects an amount with more than two decimal places", () => {
-    const result = expenseFormSchema.safeParse({ ...formInput, amount: "10.005" })
-
-    expect(result.success).toBe(false)
+    expect(result.error?.issues.map(({ path }) => path)).toEqual([["currency"]])
   })
 
   test("uppercases the currency code", () => {

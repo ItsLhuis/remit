@@ -6,6 +6,7 @@ import { auditLogs, clients } from "@/database/schema"
 
 import { makeClient, makeSettings, makeUser } from "@/tests/factories"
 import { database } from "@/tests/integration/database"
+import { toStoredAmount } from "@/tests/support/storedAmount"
 
 const mocks = vi.hoisted(() => ({
   emit: vi.fn(),
@@ -283,6 +284,60 @@ describe("client mutations", () => {
 
     expect("data" in result).toBe(true)
     expect(clientRow).toMatchObject({ currency: "USD", phone: "+15550199" })
+  })
+
+  test.each([
+    { currency: "JPY", typed: "500" },
+    { currency: "KWD", typed: "1.250" }
+  ])("stores a rate of $typed in $currency and shows it again", async ({ currency, typed }) => {
+    const { createClient } = await import("../mutations")
+    const { getClientForEdit } = await import("../queries")
+
+    const created = await createClient({ ...validClient, currency, defaultHourlyRate: typed })
+    const [clientRow] = await database.select().from(clients)
+    const form = await getClientForEdit({ id: clientRow?.id })
+
+    expect(created).toEqual({
+      data: { client: expect.objectContaining({ defaultHourlyRate: typed }) }
+    })
+    expect(form?.defaultHourlyRate).toBe(typed)
+    expect(clientRow?.defaultHourlyRateCents).toBe(toStoredAmount(typed, currency))
+  })
+
+  test("shows the rate of a client with no currency in the default one", async () => {
+    const { getClientForEdit } = await import("../queries")
+
+    await makeSettings({ defaultCurrency: "JPY" })
+    const existingClient = await makeClient({
+      currency: null,
+      defaultHourlyRateCents: toStoredAmount("500", "JPY")
+    })
+
+    const form = await getClientForEdit({ id: existingClient.id })
+
+    expect(form).toMatchObject({ currency: "JPY", defaultHourlyRate: "500" })
+  })
+
+  // A rate that cannot be stored would otherwise read as none, and time would be logged at the rate
+  // of the instance.
+  test.each([
+    { rate: "12.345", message: "Amounts in EUR can have at most 2 decimals" },
+    { rate: "90071992547409.92", message: "This amount is too large" },
+    { rate: "99999999999999999999", message: "This amount is too large" }
+  ])("refuses a rate of $rate and changes nothing", async ({ rate, message }) => {
+    const { createClient, updateClient } = await import("../mutations")
+
+    const existingClient = await makeClient({ defaultHourlyRateCents: 8500 })
+    const input = { ...validClient, defaultHourlyRate: rate }
+
+    const created = await createClient(input)
+    const updated = await updateClient({ ...input, id: existingClient.id })
+
+    expect(created).toEqual({ error: message })
+    expect(updated).toEqual({ error: message })
+    expect(await database.select().from(clients)).toEqual([existingClient])
+    expect(await database.select().from(auditLogs)).toEqual([])
+    expect(mocks.loggerError).not.toHaveBeenCalled()
   })
 
   test("asks a client that followed a withdrawn default for another currency", async () => {

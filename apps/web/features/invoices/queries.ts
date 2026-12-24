@@ -291,7 +291,7 @@ export async function getInvoiceForEdit(input: unknown): Promise<InvoiceFormData
     notes: invoice.notes ?? "",
     discountKind: toDiscountKind(invoice.discountType),
     discountPercentage: normalizeDecimal(invoice.discountPercentage) ?? "",
-    discountAmount: formatCentsForInput(invoice.discountAmountCents),
+    discountAmount: formatCentsForInput(invoice.discountAmountCents, invoice.currency),
     lineItems: rows.map((row) => ({
       description: row.description,
       unit: row.unit ?? "",
@@ -299,7 +299,7 @@ export async function getInvoiceForEdit(input: unknown): Promise<InvoiceFormData
       unitPrice: formatUnitPriceForInput(row.unitPrice, invoice.currency),
       discountKind: toDiscountKind(row.discountType),
       discountPercentage: normalizeDecimal(row.discountPercentage) ?? "",
-      discountAmount: formatCentsForInput(row.discountAmountCents),
+      discountAmount: formatCentsForInput(row.discountAmountCents, invoice.currency),
       taxRateId: row.taxRateId ?? ""
     }))
   }

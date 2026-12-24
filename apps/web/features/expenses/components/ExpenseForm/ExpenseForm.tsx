@@ -9,6 +9,8 @@ import { Controller, useForm, useWatch } from "react-hook-form"
 
 import { useTranslation } from "@/lib/i18n"
 
+import { revalidateAmounts } from "@/lib/utils"
+
 import {
   Button,
   CurrencySelect,
@@ -176,7 +178,10 @@ const ExpenseForm = (props: ExpenseFormProps) => {
                     ref={field.ref}
                     value={field.value}
                     storedCode={props.expense?.currency ?? null}
-                    onValueChangeAction={field.onChange}
+                    onValueChangeAction={(currency) => {
+                      field.onChange(currency)
+                      revalidateAmounts(form, ["amount"])
+                    }}
                     valid={!fieldState.invalid}
                     disabled={isSaving}
                   />

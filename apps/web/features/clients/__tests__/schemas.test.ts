@@ -63,3 +63,43 @@ test.each(["ZZZ", "XAU", ""])("refuses the currency %j, which has no minor unit"
 test("accepts a withdrawn currency, which only the action can judge", () => {
   expect(clientFormSchema.safeParse({ ...formInput, currency: "BGN" }).success).toBe(true)
 })
+
+test.each([
+  { currency: "EUR", typed: " 85.50 ", rate: "85.50" },
+  { currency: "JPY", typed: "500", rate: "500" },
+  { currency: "KWD", typed: "1.250", rate: "1.250" },
+  { currency: "EUR", typed: "", rate: "" }
+])("keeps the rate $typed $currency as the text that was typed", ({ currency, typed, rate }) => {
+  const result = clientFormSchema.parse({ ...formInput, currency, defaultHourlyRate: typed })
+
+  expect(result.defaultHourlyRate).toBe(rate)
+})
+
+test.each([
+  { currency: "EUR", rate: "12.345", message: "Amounts in EUR can have at most 2 decimals" },
+  { currency: "JPY", rate: "500.5", message: "Amounts in JPY cannot have decimals" },
+  { currency: "JPY", rate: "500.00", message: "Amounts in JPY cannot have decimals" },
+  { currency: "EUR", rate: "90071992547409.92", message: "This amount is too large" },
+  { currency: "EUR", rate: "-5", message: "Enter a valid hourly rate." }
+])("refuses the rate $rate $currency on its field", ({ currency, rate, message }) => {
+  const input = { ...formInput, currency, defaultHourlyRate: rate }
+
+  const created = createClientSchema.safeParse(input)
+  const updated = updateClientSchema.safeParse({ ...input, id: CLIENT_ID })
+
+  for (const result of [created, updated]) {
+    expect(result.error?.issues.map((issue) => [issue.path, issue.message])).toEqual([
+      [["defaultHourlyRate"], message]
+    ])
+  }
+})
+
+test("judges the rate only once the currency can be", () => {
+  const result = clientFormSchema.safeParse({
+    ...formInput,
+    currency: "ZZZ",
+    defaultHourlyRate: "12.345"
+  })
+
+  expect(result.error?.issues.map(({ path }) => path)).toEqual([["currency"]])
+})

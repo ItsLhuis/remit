@@ -65,7 +65,7 @@ ISO 4217 table that keeps withdrawn currencies.
 - THEN it fails, and never falls back to two decimals
 
 <!-- prettier-ignore -->
-Enforced by: `packages/core/__tests__/currencies.test.ts` `packages/core/__tests__/format.test.ts` `packages/core/__tests__/money.test.ts` `apps/web/components/ui/__tests__/CurrencySelect.test.tsx` `apps/web/features/clients/__tests__/mutations.integration.test.ts` `apps/web/features/leads/__tests__/mutations.integration.test.ts` `apps/web/features/invoices/__tests__/mutations.currency.integration.test.ts` `apps/web/features/invoices/__tests__/billing.integration.test.ts` `apps/web/features/proposals/__tests__/mutations.integration.test.ts` `apps/web/features/recurringInvoices/__tests__/mutations.integration.test.ts` `apps/web/features/recurringInvoices/__tests__/generation.integration.test.ts` `apps/web/features/expenses/__tests__/mutations.integration.test.ts` `apps/web/features/settings/business/__tests__/mutations.integration.test.ts` `apps/web/features/setup/__tests__/mutations.integration.test.ts` `apps/web/features/projects/__tests__/mutations.integration.test.ts` `apps/web/features/creditNotes/__tests__/mutations.integration.test.ts` `apps/web/features/payments/__tests__/mutations.integration.test.ts`
+Enforced by: `packages/core/__tests__/currencies.test.ts` `packages/core/__tests__/format.test.ts` `packages/core/__tests__/money.test.ts` `apps/web/components/ui/__tests__/CurrencySelect.test.tsx` `apps/web/features/clients/components/__tests__/ClientForm.currency.test.tsx` `apps/web/features/clients/__tests__/mutations.integration.test.ts` `apps/web/features/leads/__tests__/mutations.integration.test.ts` `apps/web/features/invoices/__tests__/mutations.currency.integration.test.ts` `apps/web/features/invoices/__tests__/billing.integration.test.ts` `apps/web/features/proposals/__tests__/mutations.integration.test.ts` `apps/web/features/recurringInvoices/__tests__/mutations.integration.test.ts` `apps/web/features/recurringInvoices/__tests__/generation.integration.test.ts` `apps/web/features/expenses/__tests__/mutations.integration.test.ts` `apps/web/features/settings/business/__tests__/mutations.integration.test.ts` `apps/web/features/setup/__tests__/mutations.integration.test.ts` `apps/web/features/projects/__tests__/mutations.integration.test.ts` `apps/web/features/creditNotes/__tests__/mutations.integration.test.ts` `apps/web/features/payments/__tests__/mutations.integration.test.ts`
 
 ### Requirement: The core money operations are exact and round once
 
@@ -103,8 +103,8 @@ Enforced by: `packages/core/__tests__/decimal.test.ts` `packages/core/__tests__/
 
 ### Requirement: Input that cannot be stored exactly is refused
 
-A quantity, a unit price or a percentage SHALL be stored exactly as it was typed or refused with a
-message on its field. It SHALL NOT be rounded.
+A quantity, a unit price or a percentage, and an amount in a form that names its currency, SHALL be
+stored exactly as it was typed or refused with a message on its field. It SHALL NOT be rounded.
 
 - The quantity of a line of an invoice, a proposal, a credit note or a recurring schedule SHALL be
   above zero, with at most 14 digits before the decimal point and six after it.
@@ -113,6 +113,10 @@ message on its field. It SHALL NOT be rounded.
 - The percentage of a tax rate, a late fee, or a discount on one of those four SHALL be from 0 to
   100, with at most six decimals.
 - The markup of an expense SHALL be 0 or more and below 1000, with at most six decimals.
+- An amount on an invoice, a proposal, a recurring schedule, an expense or a client SHALL be 0 or
+  more, inside the safe integer range and with at most the decimals of the currency the form names,
+  trailing zeros included. The message SHALL say how many decimals can be stored.
+- Changing the currency SHALL check those amounts again and leave them as they were typed.
 - A form SHALL show a stored quantity or percentage without trailing zeros, and a stored unit price
   with at least the decimals of its currency, in text it accepts back.
 - The buttons of a number field SHALL add and take off its step exactly, so 0.2 and 0.01 make 0.21.
@@ -134,23 +138,25 @@ message on its field. It SHALL NOT be rounded.
 - WHEN a quantity of 1.2345678, a percentage of 9.1234567 or a price of 0.00000000001 is entered
 - THEN it is refused with a message that names the limit, and nothing is stored
 
+#### Scenario: An amount with more decimals than its currency
+
+- WHEN a fixed discount, an overage rate, an expense or a client's rate is entered as 12.345 in EUR
+  or as 500.00 in JPY
+- THEN it is refused with a message that EUR takes two decimals or JPY none, and nothing is stored
+
+#### Scenario: A currency chosen after the amount
+
+- WHEN an expense is entered as 12.34 in EUR and its currency is then changed to JPY
+- THEN the amount still reads 12.34, and is refused until it or the currency is corrected
+
 #### Scenario: More digits than are stored
 
-- WHEN a quantity of 100,000,000,000,000 is entered on a line that costs nothing
-- THEN it is refused with a message about the quantity, nothing is stored and no error is logged
-
-#### Scenario: The largest markup
-
-- WHEN an expense is saved with a markup of 999.999999 %, and another with one of 1000 %
-- THEN the first is saved and the second is refused
-
-#### Scenario: A stored percentage that is edited
-
-- WHEN a tax rate saved as 23.00 is opened again
-- THEN its form shows 23
+- WHEN a quantity of 100,000,000,000,000 is entered on a line that costs nothing, or an amount of
+  90,071,992,547,409.93 EUR on an expense, rebillable or not
+- THEN it is refused with a message on that field, nothing is stored and no error is logged
 
 <!-- prettier-ignore -->
-Enforced by: `packages/core/__tests__/decimal.test.ts` `packages/core/__tests__/money.test.ts` `apps/web/components/ui/__tests__/NumberInput.test.tsx` `apps/web/database/__tests__/decimalColumns.test.ts` `apps/web/features/invoices/__tests__/schemas.test.ts` `apps/web/features/invoices/__tests__/invoiceDecimals.integration.test.ts` `apps/web/features/api/__tests__/routes.integration.test.ts` `apps/web/features/proposals/__tests__/schemas.test.ts` `apps/web/features/proposals/__tests__/proposalPricing.integration.test.ts` `apps/web/features/creditNotes/__tests__/schemas.test.ts` `apps/web/features/creditNotes/__tests__/creditNotePricing.integration.test.ts` `apps/web/features/recurringInvoices/__tests__/schemas.test.ts` `apps/web/features/recurringInvoices/__tests__/mutations.integration.test.ts` `apps/web/features/recurringInvoices/components/RecurringInvoiceForm/__tests__/RecurringInvoiceForm.test.tsx` `apps/web/features/expenses/__tests__/schemas.test.ts` `apps/web/features/expenses/__tests__/mutations.integration.test.ts` `apps/web/features/settings/tax-rates/__tests__/schemas.test.ts` `apps/web/features/settings/tax-rates/__tests__/mutations.integration.test.ts` `apps/web/features/settings/tax-rates/components/TaxRatesSettingsPage/__tests__/TaxRateFormDialog.test.tsx` `apps/web/features/settings/invoicing/__tests__/schemas.test.ts` `apps/web/features/settings/invoicing/__tests__/mutations.integration.test.ts`
+Enforced by: `packages/core/__tests__/decimal.test.ts` `packages/core/__tests__/money.test.ts` `packages/core/__tests__/money.typedAmounts.test.ts` `apps/web/components/ui/__tests__/NumberInput.test.tsx` `apps/web/database/__tests__/decimalColumns.test.ts` `apps/web/features/invoices/__tests__/schemas.test.ts` `apps/web/features/invoices/__tests__/invoiceDecimals.integration.test.ts` `apps/web/features/invoices/__tests__/mutations.discounts.integration.test.ts` `apps/web/features/invoices/components/InvoiceForm/__tests__/InvoiceForm.test.tsx` `apps/web/features/api/__tests__/routes.integration.test.ts` `apps/web/features/proposals/__tests__/schemas.test.ts` `apps/web/features/proposals/__tests__/proposalPricing.integration.test.ts` `apps/web/features/proposals/components/ProposalForm/__tests__/ProposalForm.test.tsx` `apps/web/features/creditNotes/__tests__/schemas.test.ts` `apps/web/features/creditNotes/__tests__/creditNotePricing.integration.test.ts` `apps/web/features/recurringInvoices/__tests__/schemas.test.ts` `apps/web/features/recurringInvoices/__tests__/mutations.integration.test.ts` `apps/web/features/recurringInvoices/components/RecurringInvoiceForm/__tests__/RecurringInvoiceForm.test.tsx` `apps/web/features/expenses/__tests__/schemas.test.ts` `apps/web/features/expenses/__tests__/mutations.integration.test.ts` `apps/web/features/expenses/__tests__/mutations.amounts.integration.test.ts` `apps/web/features/expenses/components/ExpenseForm/__tests__/ExpenseForm.test.tsx` `apps/web/features/clients/__tests__/schemas.test.ts` `apps/web/features/clients/__tests__/mutations.integration.test.ts` `apps/web/features/clients/components/__tests__/ClientForm.currency.test.tsx` `apps/web/lib/utils/__tests__/amounts.test.ts` `apps/web/features/settings/tax-rates/__tests__/schemas.test.ts` `apps/web/features/settings/tax-rates/__tests__/mutations.integration.test.ts` `apps/web/features/settings/tax-rates/components/TaxRatesSettingsPage/__tests__/TaxRateFormDialog.test.tsx` `apps/web/features/settings/invoicing/__tests__/schemas.test.ts` `apps/web/features/settings/invoicing/__tests__/mutations.integration.test.ts`
 
 ### Requirement: Displayed digits follow the table
 
@@ -205,7 +211,8 @@ Enforced by: `packages/core/__tests__/format.test.ts` `packages/core/__tests__/m
 ## How it works
 
 `packages/core/currencies.ts` holds the table, `packages/core/decimal.ts` the exact decimals,
-`packages/core/money.ts` the operations on amounts and `packages/core/format.ts` the formatters.
+`packages/core/money.ts` the operations on amounts and `packages/core/format.ts` the formatters. The
+`document-pricing` and `unbilled-work` capabilities price documents and work with them.
 
 The schema of a form and that of its server action both refuse a code with no minor unit
 (`hasCurrencyDigits`). The action then refuses a code a user cannot choose (`isSelectableCurrency`),
@@ -229,10 +236,11 @@ reads or writes a stored amount in a currency asks it; today it is two decimals 
 currency, and is refused when the stored scale cannot hold it: `parseAmountToCents` takes 1.250 in
 KWD and refuses 1.255. `toMajorUnits` goes the other way, and gives `Intl` a decimal string.
 
-`parseAmountToCents`, `isValidAmount` and `formatCentsForInput` read and write two decimals when the
-caller names no currency, and no form or export names one. Without a currency they also check no
-range, so the refusal of a result too large to hold does not cover them: `parseAmountToCents` reads
-90071992547409.93 as 9,007,199,254,740,992, and refuses it in EUR.
+When a form names its currency, its schema keeps an amount as the text that was typed and checks it
+in that currency (`refineAmounts` in `apps/web/lib/utils/amounts.ts`), and the action converts it
+with `requireAmount`. The other forms and the exports name none. `parseAmountToCents`,
+`isValidAmount` and `formatCentsForInput` then read and write two decimals and check no range, so
+90071992547409.93 is read as 9,007,199,254,740,992.
 
 `formatCurrency` and `formatCompactCurrency` also show a number that is not an amount, such as the
 sum of many credit notes or of much unbilled work beyond the safe range, instead of failing the page
@@ -240,17 +248,14 @@ that shows it. The operations and `toMajorUnits` refuse such a number.
 
 A quantity, a unit price or a percentage is decimal text from the control to its column and from the
 column to the formatter. Its limits are those of the column, `QUANTITY_DECIMALS` and the constants
-beside it in `packages/core/money.ts`, and the length of the text is checked before its value. A
-column pads what it returns with zeros, which `toPlainDecimal` and the formatters drop. The lines of
-a recurring schedule are the same text in a jsonb column, which has no limits of its own, so
-`recurringInvoiceBlueprintSchema` checks them again whenever they are read.
+beside it in `packages/core/money.ts`. A column pads what it returns with zeros, which
+`toPlainDecimal` and the formatters drop. The lines of a recurring schedule are the same text in a
+jsonb column with no limits of its own, so `recurringInvoiceBlueprintSchema` checks them again
+whenever they are read.
 
 Every page, document, report and CSV file shows quantities and percentages without trailing zeros.
 The public API returns a percentage as a number, which holds every one. The archive of a data export
 holds the text of the column as it is.
-
-The `document-pricing` capability prices documents with these operations, and `unbilled-work` values
-time, expenses and the overage of a retainer.
 
 ## Decisions
 

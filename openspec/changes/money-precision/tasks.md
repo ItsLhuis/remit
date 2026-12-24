@@ -237,7 +237,7 @@ step or an upgrade note (`AGENTS.md`, owner decision 2).
   - Verify: `RESET`,
     `IT database features/projects features/clients features/tasks features/timeTracking features/dashboard features/reports features/invoices`
 
-- [ ] 14. Parse amounts in the currency the payload names
+- [x] 14. Parse amounts in the currency the payload names
   - Do: for invoices, proposals, recurring invoices, expenses and clients, follow design "Where a
     typed amount becomes minor units". Schemas keep amounts as strings and check the digits against
     the payload's currency, actions convert, and forms render stored amounts with the row's

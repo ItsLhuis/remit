@@ -38,8 +38,8 @@ Enforced by: `apps/web/features/timeTracking/services/__tests__/timeEntryDuratio
 
 ### Requirement: Work too large to value is refused when it is saved
 
-Saving a time entry, billable or not, or a rebillable expense SHALL be refused with a message when
-its value would be outside the safe integer range, and SHALL then change nothing.
+Saving a time entry, billable or not, or an expense, rebillable or not, SHALL be refused with a
+message when its value would be outside the safe integer range, and SHALL then change nothing.
 
 - Starting a timer SHALL be refused when a year of work at its rate would be outside that range.
 - A timer that is refused when it is stopped SHALL keep running.
@@ -75,7 +75,7 @@ its value would be outside the safe integer range, and SHALL then change nothing
 - THEN it is refused and keeps running, until an owner deletes it to log the time by hand
 
 <!-- prettier-ignore -->
-Enforced by: `apps/web/features/timeTracking/__tests__/mutations.integration.test.ts` `apps/web/features/timeTracking/__tests__/queries.integration.test.ts` `apps/web/features/timeTracking/services/__tests__/timeEntryDuration.test.ts` `apps/web/features/expenses/__tests__/mutations.integration.test.ts` `apps/web/features/expenses/__tests__/queries.integration.test.ts` `apps/web/features/expenses/services/__tests__/expenseRebilling.test.ts` `apps/web/features/expenses/services/__tests__/buildExpenseCsvRows.test.ts` `apps/web/features/dashboard/__tests__/queries.integration.test.ts` `apps/web/features/reports/__tests__/queries.integration.test.ts` `apps/web/features/api/__tests__/routes.integration.test.ts`
+Enforced by: `apps/web/features/timeTracking/__tests__/mutations.integration.test.ts` `apps/web/features/timeTracking/__tests__/queries.integration.test.ts` `apps/web/features/timeTracking/services/__tests__/timeEntryDuration.test.ts` `apps/web/features/expenses/__tests__/mutations.integration.test.ts` `apps/web/features/expenses/__tests__/mutations.amounts.integration.test.ts` `apps/web/features/expenses/__tests__/queries.integration.test.ts` `apps/web/features/expenses/services/__tests__/expenseRebilling.test.ts` `apps/web/features/expenses/services/__tests__/buildExpenseCsvRows.test.ts` `apps/web/features/dashboard/__tests__/queries.integration.test.ts` `apps/web/features/reports/__tests__/queries.integration.test.ts` `apps/web/features/api/__tests__/routes.integration.test.ts`
 
 ### Requirement: A billed line multiplies to its total
 

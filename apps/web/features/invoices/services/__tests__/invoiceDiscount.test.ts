@@ -8,46 +8,68 @@ import {
 
 describe("toInvoiceDiscount", () => {
   test("reads a percentage discount from the form", () => {
-    const discount = toInvoiceDiscount({
-      discountKind: "percentage",
-      discountPercentage: "12.5",
-      discountAmount: null
-    })
+    const discount = toInvoiceDiscount(
+      {
+        discountKind: "percentage",
+        discountPercentage: "12.5",
+        discountAmount: null
+      },
+      "EUR"
+    )
 
     expect(discount).toEqual({ type: "percentage", percentage: "12.5" })
   })
 
   test("reads a fixed discount from the form in cents", () => {
-    const discount = toInvoiceDiscount({
-      discountKind: "fixed",
-      discountPercentage: null,
-      discountAmount: 2500
-    })
+    const discount = toInvoiceDiscount(
+      {
+        discountKind: "fixed",
+        discountPercentage: null,
+        discountAmount: "25.00"
+      },
+      "EUR"
+    )
 
     expect(discount).toEqual({ type: "fixed", amountCents: 2500 })
   })
 
+  test("throws for an amount the currency cannot store instead of reading no discount", () => {
+    const values = { discountKind: "fixed" as const, discountPercentage: null }
+
+    expect(() => toInvoiceDiscount({ ...values, discountAmount: "500.5" }, "JPY")).toThrow(/JPY/)
+    expect(() => toInvoiceDiscountColumns({ ...values, discountAmount: "" }, "EUR")).toThrow(/EUR/)
+  })
+
   test("reads no discount when the kind is none, whatever the fields still hold", () => {
-    const discount = toInvoiceDiscount({
-      discountKind: "none",
-      discountPercentage: "10",
-      discountAmount: 500
-    })
+    const discount = toInvoiceDiscount(
+      {
+        discountKind: "none",
+        discountPercentage: "10",
+        discountAmount: "5.00"
+      },
+      "EUR"
+    )
 
     expect(discount).toBeNull()
   })
 
   test("reads no discount when the chosen kind has no value", () => {
-    const percentage = toInvoiceDiscount({
-      discountKind: "percentage",
-      discountPercentage: null,
-      discountAmount: 500
-    })
-    const fixed = toInvoiceDiscount({
-      discountKind: "fixed",
-      discountPercentage: "10",
-      discountAmount: null
-    })
+    const percentage = toInvoiceDiscount(
+      {
+        discountKind: "percentage",
+        discountPercentage: null,
+        discountAmount: "5.00"
+      },
+      "EUR"
+    )
+    const fixed = toInvoiceDiscount(
+      {
+        discountKind: "fixed",
+        discountPercentage: "10",
+        discountAmount: null
+      },
+      "EUR"
+    )
 
     expect(percentage).toBeNull()
     expect(fixed).toBeNull()
@@ -56,11 +78,14 @@ describe("toInvoiceDiscount", () => {
 
 describe("toInvoiceDiscountColumns", () => {
   test("stores a percentage with no amount", () => {
-    const columns = toInvoiceDiscountColumns({
-      discountKind: "percentage",
-      discountPercentage: "7.5",
-      discountAmount: 900
-    })
+    const columns = toInvoiceDiscountColumns(
+      {
+        discountKind: "percentage",
+        discountPercentage: "7.5",
+        discountAmount: "9.00"
+      },
+      "EUR"
+    )
 
     expect(columns).toEqual({
       discountType: "percentage",
@@ -70,11 +95,14 @@ describe("toInvoiceDiscountColumns", () => {
   })
 
   test("stores a fixed amount with no percentage", () => {
-    const columns = toInvoiceDiscountColumns({
-      discountKind: "fixed",
-      discountPercentage: "20",
-      discountAmount: 1500
-    })
+    const columns = toInvoiceDiscountColumns(
+      {
+        discountKind: "fixed",
+        discountPercentage: "20",
+        discountAmount: "15.00"
+      },
+      "EUR"
+    )
 
     expect(columns).toEqual({
       discountType: "fixed",
@@ -84,11 +112,14 @@ describe("toInvoiceDiscountColumns", () => {
   })
 
   test("stores all three columns empty when there is no discount", () => {
-    const columns = toInvoiceDiscountColumns({
-      discountKind: "fixed",
-      discountPercentage: null,
-      discountAmount: null
-    })
+    const columns = toInvoiceDiscountColumns(
+      {
+        discountKind: "fixed",
+        discountPercentage: null,
+        discountAmount: null
+      },
+      "EUR"
+    )
 
     expect(columns).toEqual({
       discountType: null,
@@ -148,8 +179,8 @@ describe("toInvoiceColumnDiscount", () => {
       discountAmount: null
     }
 
-    const stored = toInvoiceColumnDiscount(toInvoiceDiscountColumns(submitted))
+    const stored = toInvoiceColumnDiscount(toInvoiceDiscountColumns(submitted, "EUR"))
 
-    expect(stored).toEqual(toInvoiceDiscount(submitted))
+    expect(stored).toEqual(toInvoiceDiscount(submitted, "EUR"))
   })
 })

@@ -162,6 +162,19 @@ describe("the live totals of the proposal form", () => {
     expectTotal(expected)
   })
 
+  // 10.000 less 1.250 on the line is 8.750, and less 1.250 on the document is 7.500.
+  test("reads a fixed discount in the currency of the form", () => {
+    const discount = { discountKind: "fixed", discountAmount: "1.250" } as const
+
+    renderPricing({
+      currency: "KWD",
+      ...discount,
+      lineItems: [makeLineItem({ unitPrice: "10", ...discount })]
+    })
+
+    expectTotal("KWD 7.500")
+  })
+
   test("shows nothing owed on a free document that has a fixed discount", () => {
     renderPricing({
       discountKind: "fixed",

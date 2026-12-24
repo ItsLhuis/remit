@@ -111,6 +111,9 @@ export const english: Language = {
       emailAlreadyInUse: "Email address is already in use",
       relatedRecordNotFound: "Related record not found",
       currencyUnavailable: "{currency} is not available, select another currency",
+      amountDecimals:
+        "{decimals, plural, =0 {Amounts in {currency} cannot have decimals} other {Amounts in {currency} can have at most # decimals}}",
+      amountTooLarge: "This amount is too large",
       page: {
         title: "Something went wrong",
         description: "An unexpected error interrupted this page."
@@ -2073,7 +2076,7 @@ export const english: Language = {
           "Enter a quantity greater than zero with at most {digits} digits before the decimal point and {decimals} after it.",
         unitPriceInvalid:
           "Enter a unit price of zero or more with at most {digits} digits before the decimal point and {decimals} after it.",
-        amountInvalid: "Enter a valid amount such as 1500 or 1500.00.",
+        amountInvalid: "Enter a valid amount such as 1500.",
         amountRequired: "Enter an amount.",
         percentageInvalid: "Enter a percentage between 0 and 100 with at most {decimals} decimals.",
         dateInvalid: "Enter a valid date.",

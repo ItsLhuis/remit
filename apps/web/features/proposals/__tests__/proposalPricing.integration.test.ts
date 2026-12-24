@@ -94,6 +94,21 @@ function makeProposalInput(overrides?: Record<string, unknown>) {
   }
 }
 
+// A fixed discount that cannot be stored would otherwise read as no discount, and the client would
+// be quoted the full price.
+const refusedDiscounts = [
+  { typed: "12.345", message: "Amounts in EUR can have at most 2 decimals" },
+  { typed: "90071992547409.92", message: "This amount is too large" },
+  { typed: "99999999999999999999", message: "This amount is too large" }
+].flatMap(({ typed, message }) => {
+  const discount = { discountKind: "fixed", discountAmount: typed }
+
+  return [
+    { part: "the document", typed, message, overrides: discount },
+    { part: "a line", typed, message, overrides: { lineItems: [makeLineItemInput(discount)] } }
+  ]
+})
+
 async function readProposal() {
   const [proposal] = await database.select().from(proposals)
 
@@ -378,5 +393,76 @@ describe("the amounts of a proposal", () => {
     expect(result).toEqual({ error: TOO_LARGE })
     expect(await readProposal()).toEqual(before)
     expect(mocks.loggerError).not.toHaveBeenCalled()
+  })
+
+  test.each(refusedDiscounts)(
+    "refuses a new proposal with a discount of $typed on $part",
+    async ({ overrides, message }) => {
+      const { createProposal } = await import("../mutations")
+
+      const project = await makeProject()
+
+      const result = await createProposal(
+        makeProposalInput({ projectId: project.id, ...overrides })
+      )
+      const [settingsRow] = await database.select().from(settings)
+
+      expect(result).toEqual({ error: message })
+      expect(await database.select().from(proposals)).toEqual([])
+      expect(settingsRow?.nextProposalNumber).toBe(1)
+      expect(mocks.loggerError).not.toHaveBeenCalled()
+    }
+  )
+
+  test.each(refusedDiscounts)(
+    "keeps a draft as it was when it is saved with a discount of $typed on $part",
+    async ({ overrides, message }) => {
+      const { updateProposal } = await import("../mutations")
+
+      const proposal = await makeProposal({ status: "draft" })
+
+      await makeLineItem({ proposalId: proposal.id })
+
+      const before = await readProposal()
+
+      const result = await updateProposal({
+        id: proposal.id,
+        ...makeProposalInput({ projectId: proposal.projectId, ...overrides })
+      })
+
+      expect(result).toEqual({ error: message })
+      expect(await readProposal()).toEqual(before)
+      expect(mocks.loggerError).not.toHaveBeenCalled()
+    }
+  )
+
+  test.each([
+    { currency: "JPY", typed: "500" },
+    { currency: "KWD", typed: "1.250" }
+  ])("stores a discount of $typed $currency and shows it again", async ({ currency, typed }) => {
+    const { createProposal, updateProposal } = await import("../mutations")
+
+    const project = await makeProject()
+    const discount = { discountKind: "fixed", discountAmount: typed }
+
+    const created = await createProposal(
+      makeProposalInput({
+        projectId: project.id,
+        currency,
+        ...discount,
+        lineItems: [makeLineItemInput({ unitPrice: "9000", ...discount })]
+      })
+    )
+
+    if ("error" in created) throw new Error(created.error)
+
+    const { proposal: form } = created.data
+    const saved = await updateProposal(form)
+    const { proposal, lines } = await readProposal()
+
+    expect(form).toMatchObject({ discountAmount: typed, lineItems: [{ discountAmount: typed }] })
+    expect(saved).toEqual({ data: { proposal: form } })
+    expect(proposal.discountAmountCents).toBe(toStoredAmount(typed, currency))
+    expect(lines.map((line) => line.discountAmountCents)).toEqual([toStoredAmount(typed, currency)])
   })
 })

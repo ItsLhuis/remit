@@ -47,6 +47,15 @@ function getCurrencyControl(): HTMLElement {
   return screen.getByRole("combobox", { name: "clients.fields.currency" })
 }
 
+function getRateField(): HTMLElement {
+  return screen.getByLabelText("clients.fields.defaultHourlyRate")
+}
+
+async function chooseCurrency(code: string): Promise<void> {
+  await userEvent.click(getCurrencyControl())
+  await userEvent.click(screen.getByRole("option", { name: new RegExp(`^${code}`) }))
+}
+
 async function saveNewCity(): Promise<void> {
   await userEvent.type(screen.getByLabelText("clients.fields.city"), "Sofia")
   await userEvent.click(screen.getByRole("button", { name: /clients.form.saveEdit/ }))
@@ -89,8 +98,7 @@ test("asks a client that has no currency for one when the default is withdrawn",
     expect(getCurrencyControl()).toBeEnabled()
   })
 
-  await userEvent.click(getCurrencyControl())
-  await userEvent.click(screen.getByRole("option", { name: /^EUR/ }))
+  await chooseCurrency("EUR")
   await userEvent.click(screen.getByRole("button", { name: /clients.form.saveEdit/ }))
 
   await waitFor(() => {
@@ -100,8 +108,51 @@ test("asks a client that has no currency for one when the default is withdrawn",
   })
 })
 
-test("shows a withdrawn currency the client itself holds", () => {
-  render(<ClientForm mode="edit" client={{ ...client, currency: "BGN", storedCurrency: "BGN" }} />)
+test("offers a withdrawn currency the client itself holds, also after another is picked", async () => {
+  render(
+    <ClientForm
+      mode="edit"
+      client={{ ...client, currency: "BGN", storedCurrency: "BGN" }}
+      onSuccess={vi.fn()}
+    />
+  )
 
   expect(getCurrencyControl()).toHaveTextContent("BGN")
+
+  await chooseCurrency("EUR")
+  expect(getCurrencyControl()).toHaveTextContent("EUR")
+
+  await chooseCurrency("BGN")
+  await saveNewCity()
+
+  await waitFor(() => {
+    expect(mocks.updateClient).toHaveBeenCalledWith(
+      expect.objectContaining({ city: "Sofia", currency: "BGN" })
+    )
+  })
+})
+
+test("refuses a rate with more decimals than its currency", async () => {
+  render(<ClientForm mode="edit" client={client} />)
+
+  await userEvent.click(getRateField())
+  await userEvent.paste("12.345")
+
+  expect(await screen.findByText("Amounts in USD can have at most 2 decimals")).toBeInTheDocument()
+  expect(getRateField()).toBeInvalid()
+  expect(screen.getByRole("button", { name: /clients.form.saveEdit/ })).toBeDisabled()
+})
+
+test("checks the rate again when the currency changes and leaves it as typed", async () => {
+  render(<ClientForm mode="edit" client={{ ...client, defaultHourlyRate: "85.50" }} />)
+
+  await chooseCurrency("JPY")
+
+  expect(await screen.findByText("Amounts in JPY cannot have decimals")).toBeInTheDocument()
+  expect(getRateField()).toHaveValue("85.50")
+
+  await chooseCurrency("EUR")
+
+  await waitFor(() => expect(getRateField()).toBeValid())
+  expect(getRateField()).toHaveValue("85.50")
 })

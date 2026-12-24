@@ -2,7 +2,7 @@
 
 import { and, eq, inArray, isNull, sql } from "drizzle-orm"
 
-import { isSelectableCurrency } from "@remit/core"
+import { isSelectableCurrency, requireAmount } from "@remit/core"
 
 import { t } from "@/lib/i18n/server"
 
@@ -60,7 +60,7 @@ type ProposalDiscountColumns = {
 type DiscountValues = {
   discountKind: ProposalDiscountKind
   discountPercentage: string | null
-  discountAmount: number | null
+  discountAmount: string | null
 }
 
 type ProposalWriteValues = CreateProposalValues | UpdateProposalValues
@@ -97,7 +97,7 @@ export async function createProposal(input: unknown): Promise<ProposalMutationRe
     const totals = calculateProposalTotal(
       toLineItemInputs(parsed.data, taxPercentages),
       parsed.data.currency,
-      toDiscount(parsed.data)
+      toDiscount(parsed.data, parsed.data.currency)
     )
 
     const proposalId = await database.transaction(async (transaction) => {
@@ -112,7 +112,7 @@ export async function createProposal(input: unknown): Promise<ProposalMutationRe
           number,
           status: "draft",
           currency: parsed.data.currency,
-          ...toDiscountColumns(parsed.data),
+          ...toDiscountColumns(parsed.data, parsed.data.currency),
           subtotalCents: totals.subtotalCents,
           discountAmountTotalCents: totals.discountAmountTotalCents,
           taxAmountCents: totals.taxAmountCents,
@@ -196,7 +196,7 @@ export async function updateProposal(input: unknown): Promise<ProposalMutationRe
     const totals = calculateProposalTotal(
       toLineItemInputs(parsed.data, taxPercentages),
       parsed.data.currency,
-      toDiscount(parsed.data)
+      toDiscount(parsed.data, parsed.data.currency)
     )
     const changedFields = getChangedProposalFields(existing, parsed.data, scope)
 
@@ -208,7 +208,7 @@ export async function updateProposal(input: unknown): Promise<ProposalMutationRe
           clientId: scope.clientId,
           templateId: parsed.data.templateId,
           currency: parsed.data.currency,
-          ...toDiscountColumns(parsed.data),
+          ...toDiscountColumns(parsed.data, parsed.data.currency),
           subtotalCents: totals.subtotalCents,
           discountAmountTotalCents: totals.discountAmountTotalCents,
           taxAmountCents: totals.taxAmountCents,
@@ -399,7 +399,7 @@ async function writeProposalLineItems(
   const lineTotals = calculateProposalLineTotals(
     toLineItemInputs(values, taxPercentages),
     values.currency,
-    toDiscount(values)
+    toDiscount(values, values.currency)
   )
 
   await transaction.insert(lineItems).values(
@@ -411,7 +411,7 @@ async function writeProposalLineItems(
       unit: emptyToNull(item.unit),
       quantity: item.quantity,
       unitPrice: item.unitPrice,
-      ...toDiscountColumns(item),
+      ...toDiscountColumns(item, values.currency),
       // The percentage is copied onto the line, never joined at read time: editing the `tax_rates`
       // row later must not move the totals of a proposal the client has already seen.
       taxPercentageSnapshot: getTaxPercentage(item.taxRateId, taxPercentages),
@@ -514,25 +514,25 @@ function toLineItemInputs(
   return values.lineItems.map((item) => ({
     quantity: item.quantity,
     unitPrice: item.unitPrice,
-    discount: toDiscount(item),
+    discount: toDiscount(item, values.currency),
     taxPercentage: getTaxPercentage(item.taxRateId, taxPercentages)
   }))
 }
 
-function toDiscount(values: DiscountValues): ProposalDiscount | null {
+function toDiscount(values: DiscountValues, currency: string): ProposalDiscount | null {
   if (values.discountKind === "percentage" && values.discountPercentage !== null) {
     return { type: "percentage", percentage: values.discountPercentage }
   }
 
   if (values.discountKind === "fixed" && values.discountAmount !== null) {
-    return { type: "fixed", amountCents: values.discountAmount }
+    return { type: "fixed", amountCents: requireAmount(values.discountAmount, currency) }
   }
 
   return null
 }
 
-function toDiscountColumns(values: DiscountValues): ProposalDiscountColumns {
-  const discount = toDiscount(values)
+function toDiscountColumns(values: DiscountValues, currency: string): ProposalDiscountColumns {
+  const discount = toDiscount(values, currency)
 
   if (!discount) return { discountType: null, discountPercentage: null, discountAmountCents: null }
 

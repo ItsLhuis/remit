@@ -1,6 +1,7 @@
 import { getCurrencyDigits } from "./currencies"
 import {
   type Decimal,
+  isDecimalText,
   multiplyDecimals,
   parseDecimal,
   powerOfTen,
@@ -38,6 +39,29 @@ export function getAmountDigits(currency: string): number {
   return STORED_AMOUNT_DIGITS
 }
 
+// The most decimals a typed amount may have, trailing zeros aside. It is what to tell a person whose
+// amount has too many, so it is the smaller of what the currency has and what the stored scale
+// holds: 1.255 has as many decimals as KWD, and hundredths still cannot hold it.
+export function getTypedAmountDigits(currency: string): number {
+  return Math.min(getCurrencyDigits(currency), getAmountDigits(currency))
+}
+
+// Whether the text is an amount at all. How many decimals it may have and how large it may be follow
+// the currency, which `getAmountRefusal` takes.
+export function isAmountText(value: string): boolean {
+  return isDecimalText(value) && !value.startsWith("-")
+}
+
+export type AmountRefusal = "malformed" | "tooManyDecimals" | "tooLarge"
+
+// Why `parseAmountToCents` gives null for a typed amount, so that a message can say what to change.
+// Null when it can be stored.
+export function getAmountRefusal(value: string, currency: string): AmountRefusal | null {
+  const typed = parseAmountInCurrency(value.trim(), currency)
+
+  return "refusal" in typed ? typed.refusal : null
+}
+
 export function isValidAmount(value: string, currency?: string): boolean {
   const normalized = value.trim()
 
@@ -54,13 +78,29 @@ export function isValidAmount(value: string, currency?: string): boolean {
 export function parseAmountToCents(value: string, currency?: string): number | null {
   const normalized = value.trim()
 
-  if (currency !== undefined) return parseAmountInCurrency(normalized, currency)
+  if (currency !== undefined) {
+    const typed = parseAmountInCurrency(normalized, currency)
+
+    return "amount" in typed ? typed.amount : null
+  }
+
   if (!AMOUNT_PATTERN.test(normalized)) return null
 
   const [whole, fraction = ""] = normalized.split(".")
   const fractionCents = Number(`${fraction}00`.slice(0, 2))
 
   return Number(whole) * 100 + fractionCents
+}
+
+// For an amount that a schema has already accepted. It throws where `parseAmountToCents` gives null,
+// because a caller that stores the result would take null for "no amount" and drop the discount or
+// the rate that was typed.
+export function requireAmount(value: string, currency: string): number {
+  const amount = parseAmountToCents(value, currency)
+
+  if (amount === null) throw new Error(`Not an amount that ${currency} can store: "${value}"`)
+
+  return amount
 }
 
 export function isQuantity(value: string): boolean {
@@ -95,9 +135,9 @@ export function isMarkup(value: string): boolean {
 }
 
 // The `readTyped` functions read a value for a total shown while a form is filled in, long before
-// the value is valid. What they return is always text the operations below accept: a value that
+// the value is valid. What they return is always something the operations below accept: a value that
 // cannot be read, a negative one included, reads as zero. Whether a value may be saved is for
-// `isQuantity`, `isUnitPrice` and `isPercentage` to say.
+// `isQuantity`, `isUnitPrice`, `isPercentage` and `getAmountRefusal` to say.
 export function readTypedQuantity(value = ""): string {
   return readTypedDecimal(value, QUANTITY_DECIMALS)
 }
@@ -110,6 +150,16 @@ export function readTypedPercentage(value = ""): string {
 
 export function readTypedUnitPrice(value = ""): string {
   return readTypedDecimal(value, UNIT_PRICE_DECIMALS)
+}
+
+// An amount too large to hold reads as the largest there is, so a discount that takes everything off
+// still does after one digit more.
+export function readTypedAmount(value: string | undefined, currency: string): number {
+  const typed = parseAmountInCurrency((value ?? "").trim(), currency)
+
+  if ("amount" in typed) return typed.amount
+
+  return typed.refusal === "tooLarge" ? Number.MAX_SAFE_INTEGER : 0
 }
 
 export function formatCentsForInput(cents: number | null, currency?: string): string {
@@ -257,20 +307,24 @@ function parsePercentage(value: string): Decimal | null {
 }
 
 // The text may have the decimals the currency has, and the amount must then fit the scale it is
-// stored at. The two are separate refusals because the scale can be the smaller: 1.255 is a valid
-// KWD amount that hundredths cannot hold.
-function parseAmountInCurrency(value: string, currency: string): number | null {
-  const typed = parseDecimal(value, { scale: getCurrencyDigits(currency) })
+// stored at. The two are separate checks because the scale can be the smaller: 1.255 is a valid KWD
+// amount that hundredths cannot hold.
+function parseAmountInCurrency(
+  value: string,
+  currency: string
+): { amount: number } | { refusal: AmountRefusal } {
+  const digits = getCurrencyDigits(currency)
 
-  if (!typed || value.startsWith("-")) return null
+  if (!isAmountText(value)) return { refusal: "malformed" }
 
-  const stored = rescaleDecimal(typed, getAmountDigits(currency))
+  const typed = parseDecimal(value, { scale: digits })
+  const stored = typed && rescaleDecimal(typed, getAmountDigits(currency))
 
-  if (!stored) return null
+  if (!stored) return { refusal: "tooManyDecimals" }
 
   const amount = Number(stored.units)
 
-  return Number.isSafeInteger(amount) ? amount : null
+  return Number.isSafeInteger(amount) ? { amount } : { refusal: "tooLarge" }
 }
 
 // "1." is on the way to "1.5", so it reads as 1 and the total does not drop to zero in between.

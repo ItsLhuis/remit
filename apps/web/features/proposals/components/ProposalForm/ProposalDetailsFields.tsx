@@ -30,13 +30,15 @@ type ProposalDetailsFieldsProps = {
   templates: ProposalTemplateOption[]
   storedCurrency: string | null
   disabled: boolean
+  onCurrencyChange: () => void
 }
 
 const ProposalDetailsFields = ({
   control,
   templates,
   storedCurrency,
-  disabled
+  disabled,
+  onCurrencyChange
 }: ProposalDetailsFieldsProps) => {
   const { t } = useTranslation()
 
@@ -57,7 +59,10 @@ const ProposalDetailsFields = ({
               ref={field.ref}
               value={field.value}
               storedCode={storedCurrency}
-              onValueChangeAction={field.onChange}
+              onValueChangeAction={(currency) => {
+                field.onChange(currency)
+                onCurrencyChange()
+              }}
               valid={!fieldState.invalid}
               disabled={disabled}
             />

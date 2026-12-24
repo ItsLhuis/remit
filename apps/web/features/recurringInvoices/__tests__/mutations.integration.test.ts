@@ -6,6 +6,7 @@ import { auditLogs, recurringInvoices } from "@/database/schema"
 
 import { makeClient, makeRecurringInvoice, makeTaxRate, makeUser } from "@/tests/factories"
 import { database } from "@/tests/integration/database"
+import { toStoredAmount } from "@/tests/support/storedAmount"
 
 const mocks = vi.hoisted(() => ({
   getCurrentRole: vi.fn(),
@@ -339,6 +340,63 @@ test.each(oversized)(
     expect(after).toEqual(before)
     expect(await database.select().from(auditLogs)).toEqual([])
     expect(mocks.loggerError).not.toHaveBeenCalled()
+  }
+)
+
+test.each([
+  { currency: "JPY", typed: "500" },
+  { currency: "KWD", typed: "1.250" }
+])("stores the amounts of a schedule typed as $typed $currency", async ({ currency, typed }) => {
+  const { createRecurringInvoice } = await import("../mutations")
+
+  const client = await makeClient()
+
+  await createRecurringInvoice(
+    makeScheduleInput({
+      clientId: client.id,
+      currency,
+      includedHours: "10",
+      overageRate: typed,
+      lineItems: [makeLineItemInput({ discountKind: "fixed", discountAmount: typed })]
+    })
+  )
+
+  const [stored] = await database.select().from(recurringInvoices)
+
+  expect(stored).toMatchObject({
+    overageRateCents: toStoredAmount(typed, currency),
+    lineItemsBlueprint: [{ discountAmountCents: toStoredAmount(typed, currency) }]
+  })
+})
+
+// An overage rate that cannot be stored would otherwise read as none, and hours beyond the retainer
+// would never be billed.
+const tooManyDecimals = [
+  {
+    part: "a fixed discount",
+    overrides: {
+      lineItems: [makeLineItemInput({ discountKind: "fixed", discountAmount: "12.345" })]
+    }
+  },
+  { part: "the overage rate", overrides: { includedHours: "10", overageRate: "12.345" } }
+]
+
+test.each(tooManyDecimals)(
+  "refuses $part with more decimals than its currency",
+  async ({ overrides }) => {
+    const { createRecurringInvoice, updateRecurringInvoice } = await import("../mutations")
+
+    const schedule = await makeRecurringInvoice()
+    const before = await database.select().from(recurringInvoices)
+    const input = makeScheduleInput({ clientId: schedule.clientId, ...overrides })
+
+    const created = await createRecurringInvoice(input)
+    const updated = await updateRecurringInvoice({ id: schedule.id, ...input })
+
+    expect(created).toEqual({ error: "Amounts in EUR can have at most 2 decimals" })
+    expect(updated).toEqual({ error: "Amounts in EUR can have at most 2 decimals" })
+    expect(await database.select().from(recurringInvoices)).toEqual(before)
+    expect(await database.select().from(auditLogs)).toEqual([])
   }
 )
 

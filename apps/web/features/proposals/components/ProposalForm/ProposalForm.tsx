@@ -9,6 +9,8 @@ import { Controller, useForm } from "react-hook-form"
 
 import { useTranslation } from "@/lib/i18n"
 
+import { revalidateAmounts } from "@/lib/utils"
+
 import {
   Button,
   Field,
@@ -67,7 +69,7 @@ const ProposalForm = ({ editor, proposal }: ProposalFormProps) => {
     // `raw: true`, so the values that reach `onSubmit` are the strings the controls hold rather
     // than the schema's transformed output. createProposal re-validates with a schema built from
     // the same string-input shape (schemas.ts's proposalFieldsShape), so sending the transformed
-    // cents and Dates would fail that re-parse at the trust boundary.
+    // nulls and Dates would fail that re-parse at the trust boundary.
     resolver: zodResolver(proposalFormSchema, {}, { raw: true }),
     // onChange, not onBlur: `submitDisabled` gates on `isValid`, which only leaves its initial
     // `false` once validation has run. Under onBlur a freshly filled form stays unsubmittable until
@@ -81,6 +83,14 @@ const ProposalForm = ({ editor, proposal }: ProposalFormProps) => {
   const isEdit = proposal !== null
 
   const submitDisabled = isSaving || !isValid || (isEdit && !isDirty)
+
+  const handleCurrencyChange = () => {
+    const lineAmounts = form
+      .getValues("lineItems")
+      .map((_, index) => `lineItems.${index}.discountAmount` as const)
+
+    revalidateAmounts(form, ["discountAmount", ...lineAmounts])
+  }
 
   const onSubmit = (values: ProposalFormInputValues) => {
     if (submitDisabled) return
@@ -118,6 +128,7 @@ const ProposalForm = ({ editor, proposal }: ProposalFormProps) => {
           templates={editor.templates}
           storedCurrency={proposal?.currency ?? null}
           disabled={isSaving}
+          onCurrencyChange={handleCurrencyChange}
         />
       </FormSection>
       <Separator />

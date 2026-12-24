@@ -209,26 +209,25 @@ describe("expense mutations", () => {
     expect(row?.amountCents).toBe(8_188_362_958_855_446)
   })
 
-  test.each([
-    { part: "with its markup", amount: "81883629588554.47", markupPercentage: "10" },
-    { part: "without a markup", amount: "90071992547409.92", markupPercentage: "" }
-  ])(
-    "refuses an expense too large to rebill $part and stores no receipt",
-    async ({ amount, markupPercentage }) => {
-      const { createExpense } = await import("../mutations")
+  test("refuses an expense too large to rebill with its markup and stores no receipt", async () => {
+    const { createExpense } = await import("../mutations")
 
-      const result = await createExpense(
-        expenseInput({ amount, rebillable: true, markupPercentage, receipt })
-      )
+    const result = await createExpense(
+      expenseInput({
+        amount: "81883629588554.47",
+        rebillable: true,
+        markupPercentage: "10",
+        receipt
+      })
+    )
 
-      expect(result).toEqual({ error: TOO_LARGE })
-      expect(await database.select().from(expenses)).toEqual([])
-      expect(await database.select().from(uploads)).toEqual([])
-      expect(await database.select().from(auditLogs)).toEqual([])
-      expect(mocks.emit).not.toHaveBeenCalled()
-      expect(mocks.loggerError).not.toHaveBeenCalled()
-    }
-  )
+    expect(result).toEqual({ error: TOO_LARGE })
+    expect(await database.select().from(expenses)).toEqual([])
+    expect(await database.select().from(uploads)).toEqual([])
+    expect(await database.select().from(auditLogs)).toEqual([])
+    expect(mocks.emit).not.toHaveBeenCalled()
+    expect(mocks.loggerError).not.toHaveBeenCalled()
+  })
 
   test("refuses an edit that makes an expense too large to rebill and keeps the expense", async () => {
     const { updateExpense } = await import("../mutations")

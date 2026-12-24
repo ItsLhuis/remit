@@ -9,6 +9,8 @@ import { Controller, useForm } from "react-hook-form"
 
 import { useTranslation } from "@/lib/i18n"
 
+import { revalidateAmounts } from "@/lib/utils"
+
 import {
   Button,
   Field,
@@ -67,7 +69,7 @@ const InvoiceForm = ({ editor, invoice }: InvoiceFormProps) => {
     // `raw: true`, so the values that reach `onSubmit` are the strings the controls hold rather
     // than the schema's transformed output. createInvoice re-validates with a schema built from
     // the same string-input shape (schemas.ts's invoiceFieldsShape), so sending the transformed
-    // cents and Dates would fail that re-parse at the trust boundary.
+    // nulls and Dates would fail that re-parse at the trust boundary.
     resolver: zodResolver(invoiceFormSchema, {}, { raw: true }),
     // onChange, not onBlur: `submitDisabled` gates on `isValid`, which only leaves its initial
     // `false` once validation has run. Under onBlur a freshly filled form stays unsubmittable until
@@ -81,6 +83,14 @@ const InvoiceForm = ({ editor, invoice }: InvoiceFormProps) => {
   const isEdit = invoice !== null
 
   const submitDisabled = isSaving || !isValid || (isEdit && !isDirty)
+
+  const handleCurrencyChange = () => {
+    const lineAmounts = form
+      .getValues("lineItems")
+      .map((_, index) => `lineItems.${index}.discountAmount` as const)
+
+    revalidateAmounts(form, ["discountAmount", ...lineAmounts])
+  }
 
   const onSubmit = (values: InvoiceFormInputValues) => {
     if (submitDisabled) return
@@ -118,6 +128,7 @@ const InvoiceForm = ({ editor, invoice }: InvoiceFormProps) => {
           templates={editor.templates}
           storedCurrency={invoice?.currency ?? null}
           disabled={isSaving}
+          onCurrencyChange={handleCurrencyChange}
         />
       </FormSection>
       <Separator />

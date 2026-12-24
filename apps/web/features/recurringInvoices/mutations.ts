@@ -2,7 +2,7 @@
 
 import { and, eq, inArray, isNotNull, isNull } from "drizzle-orm"
 
-import { isSelectableCurrency, toPlainDecimal } from "@remit/core"
+import { isSelectableCurrency, requireAmount, toPlainDecimal } from "@remit/core"
 
 import { t } from "@/lib/i18n/server"
 
@@ -60,19 +60,13 @@ export async function createRecurringInvoice(
     await assertParentsExist(parsed.data)
 
     const taxPercentages = await getTaxPercentages(parsed.data)
-    const lineItemsBlueprint = toBlueprintLines(parsed.data.lineItems, taxPercentages)
+    const columns = toScheduleColumns(parsed.data, taxPercentages)
 
-    refuseUnsafeInvoice(lineItemsBlueprint, {
-      currency: parsed.data.currency,
-      overageRateCents: parsed.data.overageRate
-    })
+    refuseUnsafeInvoice(columns.lineItemsBlueprint, columns)
 
     const [created] = await database
       .insert(recurringInvoices)
-      .values({
-        ...toScheduleColumns(parsed.data),
-        lineItemsBlueprint
-      })
+      .values(columns)
       .returning({ id: recurringInvoices.id })
 
     if (!created) throw new Error("Recurring invoice insert returned no row")
@@ -132,18 +126,14 @@ export async function updateRecurringInvoice(
     await assertParentsExist(parsed.data)
 
     const taxPercentages = await getTaxPercentages(parsed.data)
-    const lineItemsBlueprint = toBlueprintLines(parsed.data.lineItems, taxPercentages)
+    const columns = toScheduleColumns(parsed.data, taxPercentages)
 
-    refuseUnsafeInvoice(lineItemsBlueprint, {
-      currency: parsed.data.currency,
-      overageRateCents: parsed.data.overageRate
-    })
+    refuseUnsafeInvoice(columns.lineItemsBlueprint, columns)
 
     const [updated] = await database
       .update(recurringInvoices)
       .set({
-        ...toScheduleColumns(parsed.data),
-        lineItemsBlueprint,
+        ...columns,
         updatedAt: new Date()
       })
       .where(and(eq(recurringInvoices.id, parsed.data.id), isNull(recurringInvoices.deletedAt)))
@@ -423,7 +413,9 @@ type ScheduleWriteValues = CreateRecurringInvoiceValues | UpdateRecurringInvoice
 // `end_after_count` and `end_by_date` are written from the discriminator rather than passed through,
 // so switching a schedule from one end condition to the other clears the column it is leaving.
 // Without that, `chk_recurring_invoices_end_condition` would reject the update for having both set.
-function toScheduleColumns(values: ScheduleWriteValues) {
+function toScheduleColumns(values: ScheduleWriteValues, taxPercentages: Map<string, string>) {
+  const { currency, overageRate } = values
+
   return {
     name: values.name,
     clientId: values.clientId,
@@ -435,10 +427,11 @@ function toScheduleColumns(values: ScheduleWriteValues) {
     endAfterCount: values.endCondition === "after_count" ? values.endAfterCount : null,
     endByDate: values.endCondition === "by_date" ? values.endByDate : null,
     autoSend: values.autoSend,
-    currency: values.currency,
+    currency,
     includedHours: values.includedHours,
-    overageRateCents: values.overageRate,
-    notes: emptyToNull(values.notes)
+    overageRateCents: overageRate === null ? null : requireAmount(overageRate, currency),
+    notes: emptyToNull(values.notes),
+    lineItemsBlueprint: toBlueprintLines(values.lineItems, currency, taxPercentages)
   }
 }
 

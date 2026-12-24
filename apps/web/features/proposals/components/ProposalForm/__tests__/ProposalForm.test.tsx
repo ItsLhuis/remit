@@ -68,6 +68,7 @@ vi.mock("@/components/ui", async () => {
       >
         <option value="EUR">EUR</option>
         <option value="USD">USD</option>
+        <option value="JPY">JPY</option>
       </select>
     ),
     toast: { ...actual.toast, success: mocks.toastSuccess }
@@ -124,6 +125,17 @@ const draft: ProposalFormData = {
       taxRateId: ""
     }
   ]
+}
+
+const discountedDraft: ProposalFormData = {
+  ...draft,
+  discountKind: "fixed",
+  discountAmount: "10.00",
+  lineItems: draft.lineItems.map((lineItem) => ({
+    ...lineItem,
+    discountKind: "fixed",
+    discountAmount: "5.00"
+  }))
 }
 
 // Pasted rather than typed: the form re-prices and re-renders every row on each keystroke, so a
@@ -189,8 +201,8 @@ describe("ProposalForm", () => {
     expect(screen.getAllByLabelText("proposals.lineItems.descriptionColumn")).toHaveLength(1)
   })
 
-  // The typed strings, not the schema's transformed cents: createProposal re-validates with a
-  // schema built from the same string-input shape, so the amount has to stay "100.00" on the wire.
+  // The typed strings, not the output of the schema: createProposal re-validates with a schema built
+  // from the same string-input shape, so what travels is what the controls hold.
   test("submits the field values to createProposal and navigates to the new proposal", async () => {
     const user = userEvent.setup()
 
@@ -258,6 +270,41 @@ describe("ProposalForm", () => {
     expect(screen.getByText("€300.00")).toBeInTheDocument()
     expect(screen.getByText("€400.00")).toBeInTheDocument()
     expect(screen.queryByText("€200.00")).not.toBeInTheDocument()
+  })
+
+  test("refuses a fixed discount with more decimals than its currency", async () => {
+    const user = userEvent.setup()
+
+    renderForm(discountedDraft)
+
+    for (const discount of screen.getAllByLabelText("proposals.fields.discountAmount")) {
+      await user.clear(discount)
+      await fillField(user, discount, "12.345")
+    }
+
+    expect(await screen.findAllByText("Amounts in EUR can have at most 2 decimals")).toHaveLength(2)
+    expect(screen.getByRole("button", { name: /proposals.form.saveEdit/ })).toBeDisabled()
+  })
+
+  test("checks the discounts again when the currency changes and leaves them as typed", async () => {
+    const user = userEvent.setup()
+
+    renderForm(discountedDraft)
+
+    await user.selectOptions(screen.getByLabelText("proposals.fields.currency"), "JPY")
+
+    expect(await screen.findAllByText("Amounts in JPY cannot have decimals")).toHaveLength(2)
+
+    await user.selectOptions(screen.getByLabelText("proposals.fields.currency"), "USD")
+
+    await waitFor(() => {
+      expect(screen.queryByText("Amounts in JPY cannot have decimals")).not.toBeInTheDocument()
+    })
+    expect(
+      screen
+        .getAllByLabelText("proposals.fields.discountAmount")
+        .map((field) => field.getAttribute("value"))
+    ).toEqual(["10.00", "5.00"])
   })
 
   test("blocks submission while an existing draft is untouched", () => {

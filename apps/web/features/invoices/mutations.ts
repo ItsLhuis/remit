@@ -99,7 +99,7 @@ export async function createInvoice(input: unknown): Promise<InvoiceMutationResu
     const { currency } = parsed.data
     const taxPercentages = await getTaxPercentages(parsed.data)
     const rows = toInvoiceLineItemRows(parsed.data, taxPercentages)
-    const discount = toInvoiceDiscount(parsed.data)
+    const discount = toInvoiceDiscount(parsed.data, currency)
     const totals = calculateInvoiceTotal(toInvoiceLineItemInputs(rows), currency, discount)
 
     const invoiceId = await database.transaction(async (transaction) => {
@@ -117,7 +117,7 @@ export async function createInvoice(input: unknown): Promise<InvoiceMutationResu
           number,
           status: "draft",
           currency: parsed.data.currency,
-          ...toInvoiceDiscountColumns(parsed.data),
+          ...toInvoiceDiscountColumns(parsed.data, currency),
           subtotalCents: totals.subtotalCents,
           discountAmountTotalCents: totals.discountAmountTotalCents,
           taxAmountCents: totals.taxAmountCents,
@@ -199,7 +199,7 @@ export async function updateInvoice(input: unknown): Promise<InvoiceMutationResu
     const { currency } = parsed.data
     const taxPercentages = await getTaxPercentages(parsed.data)
     const rows = toInvoiceLineItemRows(parsed.data, taxPercentages)
-    const discount = toInvoiceDiscount(parsed.data)
+    const discount = toInvoiceDiscount(parsed.data, currency)
     const totals = calculateInvoiceTotal(toInvoiceLineItemInputs(rows), currency, discount)
     const changedFields = getChangedInvoiceFields(existing, parsed.data)
 
@@ -211,7 +211,7 @@ export async function updateInvoice(input: unknown): Promise<InvoiceMutationResu
         .set({
           templateId: parsed.data.templateId,
           currency: parsed.data.currency,
-          ...toInvoiceDiscountColumns(parsed.data),
+          ...toInvoiceDiscountColumns(parsed.data, currency),
           subtotalCents: totals.subtotalCents,
           discountAmountTotalCents: totals.discountAmountTotalCents,
           taxAmountCents: totals.taxAmountCents,
@@ -531,7 +531,7 @@ function toInvoiceLineItemRows(
     unit: emptyToNull(item.unit),
     quantity: item.quantity,
     unitPrice: item.unitPrice,
-    discount: toInvoiceDiscountColumns(item),
+    discount: toInvoiceDiscountColumns(item, values.currency),
     taxPercentage: getTaxPercentage(item.taxRateId, taxPercentages)
   }))
 }

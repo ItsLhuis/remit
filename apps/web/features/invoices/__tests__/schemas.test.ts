@@ -1,4 +1,4 @@
-import { expect, test } from "vitest"
+import { describe, expect, test } from "vitest"
 
 import {
   createInvoiceSchema,
@@ -38,8 +38,8 @@ const formInput: InvoiceFormInputValues = {
 }
 
 // InvoiceForm resolves with `raw: true`, so these are the values that travel to the server action.
-// Without it the form would send the schema's transformed cents, dates and nulls, and every one of
-// these re-parses would fail with "expected string, received number".
+// Without it the form would send the schema's transformed dates and nulls, and every one of
+// these re-parses would fail with "expected string, received null".
 test("accepts the values InvoiceForm submits when creating", () => {
   const result = createInvoiceSchema.safeParse({ ...formInput, projectId: PROJECT_ID })
 
@@ -153,3 +153,70 @@ test.each(["-5", "100.000001", "7.", "9.1234567", "abc"])(
     ])
   }
 )
+
+describe("a fixed discount", () => {
+  const [lineItem] = formInput.lineItems
+
+  function parseDiscounts(currency: string, discountAmount: string) {
+    return invoiceFormSchema.safeParse({
+      ...formInput,
+      currency,
+      discountKind: "fixed",
+      discountPercentage: "",
+      discountAmount,
+      lineItems: [{ ...lineItem, discountKind: "fixed", discountAmount }]
+    })
+  }
+
+  function listIssues(currency: string, discountAmount: string) {
+    return parseDiscounts(currency, discountAmount).error?.issues.map(({ path, message }) => ({
+      path: path.join("."),
+      message
+    }))
+  }
+
+  test.each([
+    { currency: "EUR", typed: " 12.30 ", amount: "12.30" },
+    { currency: "JPY", typed: "500", amount: "500" },
+    { currency: "KWD", typed: "1.250", amount: "1.250" }
+  ])("stays the text that was typed for $typed $currency", ({ currency, typed, amount }) => {
+    const result = parseDiscounts(currency, typed)
+
+    expect(result.data?.discountAmount).toBe(amount)
+    expect(result.data?.lineItems[0]?.discountAmount).toBe(amount)
+  })
+
+  test("is null when it was left empty", () => {
+    expect(invoiceFormSchema.parse(formInput).discountAmount).toBeNull()
+  })
+
+  test.each([
+    { currency: "EUR", typed: "12.345", message: "Amounts in EUR can have at most 2 decimals" },
+    { currency: "eur", typed: "12.345", message: "Amounts in EUR can have at most 2 decimals" },
+    { currency: "JPY", typed: "500.5", message: "Amounts in JPY cannot have decimals" },
+    { currency: "JPY", typed: "500.00", message: "Amounts in JPY cannot have decimals" },
+    { currency: "EUR", typed: "90071992547409.92", message: "This amount is too large" },
+    { currency: "EUR", typed: "-5", message: "Enter a valid amount" },
+    { currency: "EUR", typed: "1,5", message: "Enter a valid amount" }
+  ])("is refused once on each field for $typed $currency", ({ currency, typed, message }) => {
+    const issues = listIssues(currency, typed)
+
+    expect(issues).toHaveLength(2)
+    expect(issues).toEqual(
+      expect.arrayContaining([
+        { path: "discountAmount", message },
+        { path: "lineItems.0.discountAmount", message }
+      ])
+    )
+  })
+
+  test("is judged only once the currency can be", () => {
+    expect(listIssues("ZZZ", "12.345")?.map(({ path }) => path)).toEqual(["currency"])
+  })
+
+  test("is ignored when another kind of discount was chosen after it was typed", () => {
+    const result = invoiceFormSchema.safeParse({ ...formInput, discountAmount: "12.345" })
+
+    expect(result.success).toBe(true)
+  })
+})

@@ -21,19 +21,19 @@ const makeLine = (
 
 describe("field mapping", () => {
   test("carries the description, quantity and unit price across", () => {
-    const [line] = toBlueprintLines([makeLine()], new Map())
+    const [line] = toBlueprintLines([makeLine()], "EUR", new Map())
 
     expect(line).toMatchObject({ description: "Retainer", quantity: "1", unitPrice: "1500" })
   })
 
   test("stores an empty unit as null", () => {
-    const [line] = toBlueprintLines([makeLine({ unit: "" })], new Map())
+    const [line] = toBlueprintLines([makeLine({ unit: "" })], "EUR", new Map())
 
     expect(line?.unit).toBeNull()
   })
 
   test("keeps a populated unit", () => {
-    const [line] = toBlueprintLines([makeLine({ unit: "hours" })], new Map())
+    const [line] = toBlueprintLines([makeLine({ unit: "hours" })], "EUR", new Map())
 
     expect(line?.unit).toBe("hours")
   })
@@ -41,6 +41,7 @@ describe("field mapping", () => {
   test("maps every line in order", () => {
     const lines = toBlueprintLines(
       [makeLine({ description: "First" }), makeLine({ description: "Second" })],
+      "EUR",
       new Map()
     )
 
@@ -52,6 +53,7 @@ describe("tax snapshot", () => {
   test("freezes the percentage of the referenced rate", () => {
     const [line] = toBlueprintLines(
       [makeLine({ taxRateId: TAX_RATE_ID })],
+      "EUR",
       new Map([[TAX_RATE_ID, "23"]])
     )
 
@@ -59,13 +61,17 @@ describe("tax snapshot", () => {
   })
 
   test("treats a line with no tax rate as zero percent", () => {
-    const [line] = toBlueprintLines([makeLine({ taxRateId: null })], new Map([[TAX_RATE_ID, "23"]]))
+    const [line] = toBlueprintLines(
+      [makeLine({ taxRateId: null })],
+      "EUR",
+      new Map([[TAX_RATE_ID, "23"]])
+    )
 
     expect(line?.taxPercentage).toBe("0")
   })
 
   test("falls back to zero percent when the rate is missing from the lookup", () => {
-    const [line] = toBlueprintLines([makeLine({ taxRateId: TAX_RATE_ID })], new Map())
+    const [line] = toBlueprintLines([makeLine({ taxRateId: TAX_RATE_ID })], "EUR", new Map())
 
     expect(line?.taxPercentage).toBe("0")
   })
@@ -75,6 +81,7 @@ describe("discount shape", () => {
   test("populates only the percentage columns for a percentage discount", () => {
     const [line] = toBlueprintLines(
       [makeLine({ discountKind: "percentage", discountPercentage: "10" })],
+      "EUR",
       new Map()
     )
 
@@ -87,7 +94,8 @@ describe("discount shape", () => {
 
   test("populates only the amount columns for a fixed discount", () => {
     const [line] = toBlueprintLines(
-      [makeLine({ discountKind: "fixed", discountAmount: 2500 })],
+      [makeLine({ discountKind: "fixed", discountAmount: "25.00" })],
+      "EUR",
       new Map()
     )
 
@@ -99,7 +107,7 @@ describe("discount shape", () => {
   })
 
   test("leaves all three discount columns null when there is no discount", () => {
-    const [line] = toBlueprintLines([makeLine()], new Map())
+    const [line] = toBlueprintLines([makeLine()], "EUR", new Map())
 
     expect(line).toMatchObject({
       discountType: null,
@@ -115,7 +123,7 @@ describe("discount shape", () => {
     { discountKind: "percentage", discountPercentage: null },
     { discountKind: "fixed", discountAmount: null }
   ] as const)("stores no discount for the incomplete pair %j", (overrides) => {
-    const [line] = toBlueprintLines([makeLine(overrides)], new Map())
+    const [line] = toBlueprintLines([makeLine(overrides)], "EUR", new Map())
 
     expect(line?.discountType).toBeNull()
   })

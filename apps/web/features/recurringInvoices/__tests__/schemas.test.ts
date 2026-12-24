@@ -43,7 +43,7 @@ const formInput: RecurringInvoiceFormInputValues = {
 }
 
 // The form resolves with `raw: true`, so these are the values that travel to the server action.
-// Without it the form would send the schema's transformed cents and Dates, and this re-parse would
+// Without it the form would send the schema's transformed numbers and Dates, and this re-parse would
 // fail with "expected string, received number".
 test("accepts the values RecurringInvoiceForm submits", () => {
   const result = createRecurringInvoiceSchema.safeParse(formInput)
@@ -268,5 +268,65 @@ describe("currency", () => {
     expect(recurringInvoiceFormSchema.safeParse({ ...formInput, currency: "BGN" }).success).toBe(
       true
     )
+  })
+})
+
+describe("amounts", () => {
+  const [lineItem] = formInput.lineItems
+
+  function parseAmounts(currency: string, amount: string) {
+    return recurringInvoiceFormSchema.safeParse({
+      ...formInput,
+      currency,
+      includedHours: "10",
+      overageRate: amount,
+      lineItems: [{ ...lineItem, discountKind: "fixed", discountAmount: amount }]
+    })
+  }
+
+  function listIssues(currency: string, amount: string) {
+    return parseAmounts(currency, amount).error?.issues.map(({ path, message }) => ({
+      path: path.join("."),
+      message
+    }))
+  }
+
+  test.each([
+    { currency: "EUR", typed: " 85.50 ", amount: "85.50" },
+    { currency: "JPY", typed: "500", amount: "500" },
+    { currency: "KWD", typed: "1.250", amount: "1.250" }
+  ])("stay the text that was typed for $typed $currency", ({ currency, typed, amount }) => {
+    const result = parseAmounts(currency, typed)
+
+    expect(result.data?.overageRate).toBe(amount)
+    expect(result.data?.lineItems[0]?.discountAmount).toBe(amount)
+  })
+
+  // An amount too large to hold gets the message of the invoice it would be billed on, as a schedule
+  // whose lines are too large does.
+  test.each([
+    { currency: "EUR", typed: "12.345", message: "Amounts in EUR can have at most 2 decimals" },
+    { currency: "JPY", typed: "500.5", message: "Amounts in JPY cannot have decimals" },
+    { currency: "JPY", typed: "500.00", message: "Amounts in JPY cannot have decimals" },
+    {
+      currency: "EUR",
+      typed: "90071992547409.92",
+      message: "The amounts on this invoice are too large. Lower a quantity or a price"
+    },
+    { currency: "EUR", typed: "-5", message: "Amount is not valid" }
+  ])("are refused once on each field for $typed $currency", ({ currency, typed, message }) => {
+    const issues = listIssues(currency, typed)
+
+    expect(issues).toHaveLength(2)
+    expect(issues).toEqual(
+      expect.arrayContaining([
+        { path: "overageRate", message },
+        { path: "lineItems.0.discountAmount", message }
+      ])
+    )
+  })
+
+  test("are judged only once the currency can be", () => {
+    expect(listIssues("ZZZ", "12.345")?.map(({ path }) => path)).toEqual(["currency"])
   })
 })

@@ -112,6 +112,8 @@ export type Translations = {
     emailAlreadyInUse: string
     relatedRecordNotFound: string
     currencyUnavailable: string
+    amountDecimals: string
+    amountTooLarge: string
     page: {
       title: string
       description: string

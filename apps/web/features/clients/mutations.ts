@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache"
 
 import { and, eq, isNull, ne } from "drizzle-orm"
 
-import { isSelectableCurrency, parseAmountToCents } from "@remit/core"
+import { isSelectableCurrency, requireAmount } from "@remit/core"
 
 import { t } from "@/lib/i18n/server"
 
@@ -465,11 +465,13 @@ async function loadLiveClientForPortalLink(clientId: string) {
 }
 
 function toClientWriteValues(values: ClientFormValues): typeof clients.$inferInsert {
+  const { currency, defaultHourlyRate } = values
+
   return {
     name: values.name,
     email: values.email,
     phone: emptyToNull(values.phone),
-    currency: values.currency,
+    currency,
     locale: emptyToNull(values.locale),
     taxId: emptyToNull(values.taxId),
     addressLine1: emptyToNull(values.addressLine1),
@@ -480,7 +482,8 @@ function toClientWriteValues(values: ClientFormValues): typeof clients.$inferIns
     country: emptyToNull(values.country),
     notes: emptyToNull(values.notes),
     website: emptyToNull(values.website),
-    defaultHourlyRateCents: parseAmountToCents(values.defaultHourlyRate)
+    defaultHourlyRateCents:
+      defaultHourlyRate === "" ? null : requireAmount(defaultHourlyRate, currency)
   }
 }
 

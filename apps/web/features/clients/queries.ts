@@ -327,7 +327,7 @@ export function toClientFormData(row: ClientDetailRow, currency: string): Client
     country: row.country ?? "",
     notes: row.notes ?? "",
     website: row.website ?? "",
-    defaultHourlyRate: formatCentsForInput(row.defaultHourlyRateCents)
+    defaultHourlyRate: formatCentsForInput(row.defaultHourlyRateCents, currency)
   }
 }
 

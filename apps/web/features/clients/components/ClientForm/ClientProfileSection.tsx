@@ -43,9 +43,15 @@ type ClientProfileSectionProps = {
   control: Control<ClientFormInputValues, unknown, ClientFormValues>
   storedCurrency: string | null
   disabled: boolean
+  onCurrencyChange: () => void
 }
 
-const ClientProfileSection = ({ control, storedCurrency, disabled }: ClientProfileSectionProps) => {
+const ClientProfileSection = ({
+  control,
+  storedCurrency,
+  disabled,
+  onCurrencyChange
+}: ClientProfileSectionProps) => {
   const { t, i18n } = useTranslation()
 
   const localeOptions = useMemo(() => getLocaleOptions(i18n.language ?? "en"), [i18n.language])
@@ -105,7 +111,10 @@ const ClientProfileSection = ({ control, storedCurrency, disabled }: ClientProfi
                 ref={field.ref}
                 value={field.value}
                 storedCode={storedCurrency}
-                onValueChangeAction={field.onChange}
+                onValueChangeAction={(currency) => {
+                  field.onChange(currency)
+                  onCurrencyChange()
+                }}
                 valid={!fieldState.invalid}
                 disabled={disabled}
               />

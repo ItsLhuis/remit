@@ -2,12 +2,11 @@ import { z } from "zod"
 
 import {
   hasCurrencyDigits,
+  isAmountText,
   isPercentage,
   isQuantity,
   isUnitPrice,
-  isValidAmount,
   normalizeDecimal,
-  parseAmountToCents,
   PERCENTAGE_DECIMALS,
   QUANTITY_DECIMALS,
   QUANTITY_WHOLE_DIGITS,
@@ -23,6 +22,7 @@ import {
   readIntParam,
   readSortParam,
   readStringParam,
+  refineAmounts,
   DEFAULT_PAGE_SIZE,
   MAX_PAGE_SIZE
 } from "@/lib/utils"
@@ -114,10 +114,10 @@ const optionalHoursSchema = z
 const optionalAmountSchema = z
   .string()
   .trim()
-  .refine((value) => value === "" || isValidAmount(value), {
+  .refine((value) => value === "" || isAmountText(value), {
     message: i18n.t("recurringInvoices.validation.amountInvalid")
   })
-  .transform((value) => (value === "" ? null : (parseAmountToCents(value) ?? null)))
+  .transform((value) => (value === "" ? null : value))
 
 const quantitySchema = z
   .string()
@@ -249,13 +249,16 @@ type RecurringInvoiceFieldValues = {
   endAfterCount: number | null
   endByDate: Date | null
   nextRunAt: Date
+  currency: string
   includedHours: number | null
-  overageRate: number | null
+  overageRate: string | null
+  lineItems: Pick<RecurringInvoiceLineItemValues, "discountKind" | "discountAmount">[]
 }
 
-// Each of the three refinements below is a database CHECK restated at the trust boundary, plus the
-// one rule the schema owns alone: `cadence_day` has no CHECK constraint at all, so 31 is storable
-// against a weekly cadence and nothing but this would stop it.
+// Three of the refinements below are a database CHECK restated at the trust boundary. The schema
+// owns the other two alone: the decimals and the size of an amount, and `cadence_day`, which has no
+// CHECK constraint at all, so 31 is storable against a weekly cadence and nothing but this would
+// stop it.
 function refineRecurringInvoiceFields(
   values: RecurringInvoiceFieldValues,
   context: z.RefinementCtx
@@ -304,6 +307,23 @@ function refineRecurringInvoiceFields(
       message: i18n.t("recurringInvoices.validation.retainerIncomplete")
     })
   }
+
+  // A discount amount left behind by another kind is neither read nor on screen, so refusing it
+  // would block the form with nothing to correct.
+  const discountAmounts = values.lineItems.map((item, index) => ({
+    path: ["lineItems", index, "discountAmount"],
+    value: item.discountKind === "fixed" ? item.discountAmount : null
+  }))
+
+  refineAmounts(
+    {
+      currency: values.currency,
+      amounts: [{ path: ["overageRate"], value: values.overageRate }, ...discountAmounts],
+      // The message an invoice gives, as for every schedule whose invoice would be too large.
+      tooLargeMessage: i18n.t("invoices.errors.amountTooLarge")
+    },
+    context
+  )
 }
 
 export const recurringInvoiceFormSchema = z

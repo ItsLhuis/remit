@@ -9,6 +9,8 @@ import { Controller, useForm } from "react-hook-form"
 
 import { useTranslation } from "@/lib/i18n"
 
+import { revalidateAmounts } from "@/lib/utils"
+
 import {
   Button,
   CountrySelect,
@@ -142,6 +144,7 @@ const ClientForm = (props: ClientFormProps) => {
         control={form.control}
         storedCurrency={props.client?.storedCurrency ?? null}
         disabled={isSaving}
+        onCurrencyChange={() => revalidateAmounts(form, ["defaultHourlyRate"])}
       />
       <Separator />
       <FormSection

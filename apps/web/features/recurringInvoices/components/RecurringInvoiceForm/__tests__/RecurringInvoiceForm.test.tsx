@@ -5,6 +5,8 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest"
 
 import { TooltipProvider } from "@/components/ui"
 
+import { toStoredAmount } from "@/tests/support/storedAmount"
+
 import { type RecurringInvoiceDetail, type RecurringInvoiceEditorData } from "../../../types"
 import { RecurringInvoiceForm } from "../RecurringInvoiceForm"
 
@@ -89,12 +91,24 @@ const data: RecurringInvoiceEditorData = {
 }
 
 // IconButton renders a Radix Tooltip, which throws outside a provider the app supplies globally.
-function renderForm() {
+function renderForm(overrides?: Partial<RecurringInvoiceDetail>) {
   return render(
     <TooltipProvider>
-      <RecurringInvoiceForm data={data} />
+      <RecurringInvoiceForm data={{ ...data, schedule: { ...schedule, ...overrides } }} />
     </TooltipProvider>
   )
+}
+
+function getAmounts(): HTMLElement[] {
+  return [
+    screen.getByLabelText("recurringInvoices.fields.overageRate"),
+    screen.getByLabelText("invoices.fields.discountAmount")
+  ]
+}
+
+async function chooseCurrency(code: string): Promise<void> {
+  await userEvent.click(screen.getByRole("combobox", { name: "recurringInvoices.fields.currency" }))
+  await userEvent.click(screen.getByRole("option", { name: new RegExp(`^${code}`) }))
 }
 
 beforeEach(() => {
@@ -153,4 +167,63 @@ test("shows why a schedule was refused and stays on the form", async () => {
 
   expect(await screen.findByText("The amounts are too large")).toBeInTheDocument()
   expect(mocks.push).not.toHaveBeenCalled()
+})
+
+test("shows the amounts of a schedule with the decimals of its currency", () => {
+  renderForm({
+    currency: "JPY",
+    includedHours: 10,
+    overageRateCents: toStoredAmount("8500", "JPY"),
+    lineItems: [
+      {
+        ...line,
+        discountType: "fixed",
+        discountPercentage: null,
+        discountAmountCents: toStoredAmount("500", "JPY")
+      }
+    ]
+  })
+
+  expect(getAmounts().map((field) => field.getAttribute("value"))).toEqual(["8500", "500"])
+})
+
+test("refuses amounts with more decimals than their currency", async () => {
+  const user = userEvent.setup()
+
+  renderForm({ includedHours: 10, overageRateCents: 8500 })
+
+  for (const field of getAmounts()) {
+    await user.clear(field)
+    await user.click(field)
+    await user.paste("12.345")
+  }
+
+  expect(await screen.findAllByText("Amounts in EUR can have at most 2 decimals")).toHaveLength(2)
+  expect(screen.getByRole("button", { name: /recurringInvoices.form.submitEdit/ })).toBeDisabled()
+})
+
+test("checks the amounts again when the currency changes and leaves them as typed", async () => {
+  renderForm({ includedHours: 10, overageRateCents: 8500 })
+
+  await chooseCurrency("JPY")
+
+  expect(await screen.findAllByText("Amounts in JPY cannot have decimals")).toHaveLength(2)
+
+  await chooseCurrency("USD")
+
+  await waitFor(() => {
+    expect(screen.queryByText("Amounts in JPY cannot have decimals")).not.toBeInTheDocument()
+  })
+  expect(getAmounts().map((field) => field.getAttribute("value"))).toEqual(["85.00", "5.00"])
+})
+
+test("keeps the withdrawn currency of a schedule on offer after another is picked", async () => {
+  renderForm({ currency: "BGN" })
+
+  await chooseCurrency("EUR")
+  await chooseCurrency("BGN")
+
+  expect(
+    screen.getByRole("combobox", { name: "recurringInvoices.fields.currency" })
+  ).toHaveTextContent("BGN")
 })

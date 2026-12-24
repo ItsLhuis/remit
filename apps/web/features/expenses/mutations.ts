@@ -6,7 +6,7 @@ import { headers } from "next/headers"
 
 import { and, eq, isNotNull, isNull } from "drizzle-orm"
 
-import { isSelectableCurrency, serializeCsv, UnsafeAmountError } from "@remit/core"
+import { isSelectableCurrency, requireAmount, serializeCsv, UnsafeAmountError } from "@remit/core"
 
 import { t } from "@/lib/i18n/server"
 
@@ -103,7 +103,7 @@ export async function createExpense(input: unknown): Promise<ExpenseMutationResu
       metadata: {
         projectId: scope.projectId,
         clientId: scope.clientId,
-        amountCents: parsed.data.amount,
+        amountCents: columns.amountCents,
         currency: parsed.data.currency,
         rebillable: parsed.data.rebillable,
         hasReceipt: receiptUploadId !== null
@@ -196,7 +196,7 @@ export async function updateExpense(input: unknown): Promise<ExpenseMutationResu
       metadata: {
         projectId: scope.projectId,
         clientId: scope.clientId,
-        amountCents: parsed.data.amount,
+        amountCents: columns.amountCents,
         currency: parsed.data.currency,
         rebillable: parsed.data.rebillable,
         receiptChanged: !receipt.keepExisting
@@ -512,7 +512,7 @@ function toExpenseColumns(values: ExpenseFormValues | UpdateExpenseValues, scope
     projectId: scope.projectId,
     clientId: scope.clientId,
     spentAt: values.spentAt,
-    amountCents: values.amount,
+    amountCents: requireAmount(values.amount, values.currency),
     currency: values.currency,
     category: values.category,
     description: values.description,
@@ -635,7 +635,8 @@ function handleExpenseError(
 ): { error: string } {
   if (error instanceof ExpectedExpenseError) return { error: error.message }
 
-  // The schema does not bound the amount, and the markup can take one that fits beyond the range.
+  // The schema refuses an amount that is too large, but the markup can take one that fits beyond the
+  // range.
   if (error instanceof UnsafeAmountError) return { error: t("expenses.errors.amountTooLarge") }
 
   logger.error({ action, userId, expenseId, err: error }, "Expense action failed")

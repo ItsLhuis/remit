@@ -1,3 +1,5 @@
+import { requireAmount } from "@remit/core"
+
 import { type RecurringInvoiceBlueprintLine, type RecurringInvoiceLineItemValues } from "../schemas"
 
 // Turns the validated form lines into the shape persisted in `line_items_blueprint`.
@@ -11,6 +13,7 @@ import { type RecurringInvoiceBlueprintLine, type RecurringInvoiceLineItemValues
 // A line with no tax rate is 0%, matching `getTaxPercentage` on the invoice write path.
 export function toBlueprintLines(
   lineItems: RecurringInvoiceLineItemValues[],
+  currency: string,
   taxPercentages: Map<string, string>
 ): RecurringInvoiceBlueprintLine[] {
   return lineItems.map((item) => ({
@@ -20,7 +23,7 @@ export function toBlueprintLines(
     unitPrice: item.unitPrice,
     taxRateId: item.taxRateId,
     taxPercentage: item.taxRateId === null ? "0" : (taxPercentages.get(item.taxRateId) ?? "0"),
-    ...toBlueprintDiscount(item)
+    ...toBlueprintDiscount(item, currency)
   }))
 }
 
@@ -32,7 +35,10 @@ type BlueprintDiscount = Pick<
 // `chk_line_items_discount_shape` will apply to the invoice these lines eventually become, so the
 // blueprint stores the same exactly-one-populated-column shape rather than carrying both values and
 // letting the generation job choose.
-function toBlueprintDiscount(item: RecurringInvoiceLineItemValues): BlueprintDiscount {
+function toBlueprintDiscount(
+  item: RecurringInvoiceLineItemValues,
+  currency: string
+): BlueprintDiscount {
   if (item.discountKind === "percentage" && item.discountPercentage !== null) {
     return {
       discountType: "percentage",
@@ -45,7 +51,7 @@ function toBlueprintDiscount(item: RecurringInvoiceLineItemValues): BlueprintDis
     return {
       discountType: "fixed",
       discountPercentage: null,
-      discountAmountCents: item.discountAmount
+      discountAmountCents: requireAmount(item.discountAmount, currency)
     }
   }
 

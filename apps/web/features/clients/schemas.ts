@@ -1,6 +1,6 @@
 import { z } from "zod"
 
-import { hasCurrencyDigits, isFormattingLocale, isSafeHttpUrl, isValidAmount } from "@remit/core"
+import { hasCurrencyDigits, isAmountText, isFormattingLocale, isSafeHttpUrl } from "@remit/core"
 
 import i18n from "@/lib/i18n/i18n"
 
@@ -11,6 +11,7 @@ import {
   readNumberAt,
   readSortParam,
   readStringParam,
+  refineAmounts,
   DEFAULT_PAGE_SIZE,
   MAX_PAGE_SIZE
 } from "@/lib/utils"
@@ -65,13 +66,12 @@ const currencySchema = z
   .transform((value) => value.toUpperCase())
   .refine(hasCurrencyDigits, { message: i18n.t("clients.validation.currencyInvalid") })
 
-// Held as the string the control shows rather than transformed to cents, because `clientFormSchema`
-// is also the action's schema: a transform here would make the server re-parse a number where it
-// expects a string (`forms.md`). `toClientWriteValues` is where it becomes cents.
+// Empty stays empty rather than becoming null, because ClientForm sends the output of this schema,
+// which the action then parses again (`forms.md`).
 const optionalHourlyRateSchema = z
   .string()
   .trim()
-  .refine((value) => isValidAmount(value), {
+  .refine((value) => value === "" || isAmountText(value), {
     message: i18n.t("clients.validation.hourlyRateInvalid")
   })
 
@@ -86,7 +86,7 @@ const optionalLocaleSchema = z
 
 const clientStatusFilterSchema = z.enum(CLIENT_STATUS_FILTERS).catch("active")
 
-export const clientFormSchema = z.object({
+const clientFieldsShape = {
   name: z
     .string()
     .trim()
@@ -109,7 +109,22 @@ export const clientFormSchema = z.object({
   notes: optionalTextSchema(CLIENT_NOTES_MAX_LENGTH),
   website: optionalUrlSchema,
   defaultHourlyRate: optionalHourlyRateSchema
-})
+}
+
+function refineClientFields(
+  values: { currency: string; defaultHourlyRate: string },
+  context: z.RefinementCtx
+): void {
+  refineAmounts(
+    {
+      currency: values.currency,
+      amounts: [{ path: ["defaultHourlyRate"], value: values.defaultHourlyRate || null }]
+    },
+    context
+  )
+}
+
+export const clientFormSchema = z.object(clientFieldsShape).superRefine(refineClientFields)
 
 export type ClientFormValues = z.infer<typeof clientFormSchema>
 export type ClientFormInputValues = z.input<typeof clientFormSchema>
@@ -118,9 +133,9 @@ export const createClientSchema = clientFormSchema
 
 export type CreateClientValues = z.infer<typeof createClientSchema>
 
-export const updateClientSchema = clientFormSchema.extend({
-  id: z.uuid(i18n.t("clients.validation.idInvalid"))
-})
+export const updateClientSchema = z
+  .object({ ...clientFieldsShape, id: z.uuid(i18n.t("clients.validation.idInvalid")) })
+  .superRefine(refineClientFields)
 
 export type UpdateClientValues = z.infer<typeof updateClientSchema>
 

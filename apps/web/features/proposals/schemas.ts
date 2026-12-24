@@ -2,12 +2,11 @@ import { z } from "zod"
 
 import {
   hasCurrencyDigits,
+  isAmountText,
   isPercentage,
   isQuantity,
   isUnitPrice,
-  isValidAmount,
   normalizeDecimal,
-  parseAmountToCents,
   PERCENTAGE_DECIMALS,
   QUANTITY_DECIMALS,
   QUANTITY_WHOLE_DIGITS,
@@ -25,6 +24,7 @@ import {
   readNumberAt,
   readSortParam,
   readStringParam,
+  refineAmounts,
   DEFAULT_PAGE_SIZE,
   MAX_PAGE_SIZE
 } from "@/lib/utils"
@@ -48,10 +48,10 @@ export const proposalStatusSchema = z.enum(PROPOSAL_STATUS_VALUES)
 const optionalAmountSchema = z
   .string()
   .trim()
-  .refine((value) => isValidAmount(value), {
+  .refine((value) => value === "" || isAmountText(value), {
     message: i18n.t("proposals.validation.amountInvalid")
   })
-  .transform((value) => parseAmountToCents(value))
+  .transform((value) => (value === "" ? null : value))
 
 const quantitySchema = z
   .string()
@@ -120,7 +120,7 @@ function refineDiscountShape<
   TValues extends {
     discountKind: ProposalDiscountKind
     discountPercentage: string | null
-    discountAmount: number | null
+    discountAmount: string | null
   }
 >(values: TValues, context: z.RefinementCtx): void {
   if (values.discountKind === "percentage" && values.discountPercentage === null) {
@@ -188,17 +188,47 @@ function refineProposalParent(
   }
 }
 
+type DiscountAmountValues = {
+  discountKind: ProposalDiscountKind
+  discountAmount: string | null
+}
+
+// Only a fixed discount is read. An amount left behind by another kind is not on screen, so refusing
+// it would block the form with nothing to correct.
+function getFixedDiscountAmount(values: DiscountAmountValues): string | null {
+  return values.discountKind === "fixed" ? values.discountAmount : null
+}
+
+function refineDiscountAmounts(
+  values: DiscountAmountValues & { currency: string; lineItems: DiscountAmountValues[] },
+  context: z.RefinementCtx
+): void {
+  const lineAmounts = values.lineItems.map((item, index) => ({
+    path: ["lineItems", index, "discountAmount"],
+    value: getFixedDiscountAmount(item)
+  }))
+
+  refineAmounts(
+    {
+      currency: values.currency,
+      amounts: [{ path: ["discountAmount"], value: getFixedDiscountAmount(values) }, ...lineAmounts]
+    },
+    context
+  )
+}
+
 function refineProposalFields(
-  values: {
-    discountKind: ProposalDiscountKind
+  values: DiscountAmountValues & {
+    currency: string
     discountPercentage: string | null
-    discountAmount: number | null
+    lineItems: DiscountAmountValues[]
     projectId: string | null
     clientId: string | null
   },
   context: z.RefinementCtx
 ): void {
   refineDiscountShape(values, context)
+  refineDiscountAmounts(values, context)
   refineProposalParent(values, context)
 }
 

@@ -16,6 +16,8 @@ import {
 
 import { useTranslation } from "@/lib/i18n"
 
+import { revalidateAmounts } from "@/lib/utils"
+
 import {
   Button,
   CurrencySelect,
@@ -70,7 +72,7 @@ function toLineItemInputs(
     taxRateId: line.taxRateId ?? "",
     discountKind: line.discountType ?? "none",
     discountPercentage: normalizeDecimal(line.discountPercentage) ?? "",
-    discountAmount: formatCentsForInput(line.discountAmountCents)
+    discountAmount: formatCentsForInput(line.discountAmountCents, schedule.currency)
   }))
 }
 
@@ -121,7 +123,7 @@ function toDefaultValues(data: RecurringInvoiceEditorData): RecurringInvoiceForm
     autoSend: schedule.autoSend,
     currency: schedule.currency,
     includedHours: toNumberInput(schedule.includedHours),
-    overageRate: formatCentsForInput(schedule.overageRateCents),
+    overageRate: formatCentsForInput(schedule.overageRateCents, schedule.currency),
     notes: schedule.notes,
     lineItems: toLineItemInputs(schedule)
   }
@@ -145,7 +147,7 @@ const RecurringInvoiceForm = ({ data }: RecurringInvoiceFormProps) => {
     // `raw: true`, so the values that reach `onSubmit` are the strings the controls hold rather
     // than the schema's transformed output. createRecurringInvoice re-validates with a schema built
     // from the same string-input shape (schemas.ts's recurringInvoiceFieldsShape), so sending the
-    // transformed cents, numbers and Dates would fail that re-parse at the trust boundary.
+    // transformed nulls, numbers and Dates would fail that re-parse at the trust boundary.
     resolver: zodResolver(recurringInvoiceFormSchema, {}, { raw: true }),
     // onChange, not onBlur: `submitDisabled` gates on `isValid`, which only leaves its initial
     // `false` once validation has run. Under onBlur a freshly filled form stays unsubmittable until
@@ -177,6 +179,14 @@ const RecurringInvoiceForm = ({ data }: RecurringInvoiceFormProps) => {
   const handleClientChange = (value: string) => {
     form.setValue("clientId", value, { shouldDirty: true, shouldValidate: true })
     form.setValue("projectId", "", { shouldDirty: true, shouldValidate: true })
+  }
+
+  const handleCurrencyChange = () => {
+    const lineAmounts = form
+      .getValues("lineItems")
+      .map((_, index) => `lineItems.${index}.discountAmount` as const)
+
+    revalidateAmounts(form, ["overageRate", ...lineAmounts])
   }
 
   const onSubmit = (values: RecurringInvoiceFormInputValues) => {
@@ -322,7 +332,10 @@ const RecurringInvoiceForm = ({ data }: RecurringInvoiceFormProps) => {
                     ref={field.ref}
                     value={field.value}
                     storedCode={schedule?.currency ?? null}
-                    onValueChangeAction={field.onChange}
+                    onValueChangeAction={(currency) => {
+                      field.onChange(currency)
+                      handleCurrencyChange()
+                    }}
                     valid={!fieldState.invalid}
                     disabled={isSaving}
                   />

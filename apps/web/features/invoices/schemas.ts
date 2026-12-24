@@ -2,10 +2,10 @@ import { z } from "zod"
 
 import {
   hasCurrencyDigits,
+  isAmountText,
   isPercentage,
   isQuantity,
   isUnitPrice,
-  isValidAmount,
   normalizeDecimal,
   parseAmountToCents,
   PERCENTAGE_DECIMALS,
@@ -25,6 +25,7 @@ import {
   readNumberAt,
   readSortParam,
   readStringParam,
+  refineAmounts,
   DEFAULT_PAGE_SIZE,
   MAX_PAGE_SIZE
 } from "@/lib/utils"
@@ -56,10 +57,10 @@ export const invoiceStatusSchema = z.enum(INVOICE_STATUS_VALUES)
 const optionalAmountSchema = z
   .string()
   .trim()
-  .refine((value) => isValidAmount(value), {
+  .refine((value) => value === "" || isAmountText(value), {
     message: i18n.t("invoices.validation.amountInvalid")
   })
-  .transform((value) => parseAmountToCents(value))
+  .transform((value) => (value === "" ? null : value))
 
 const quantitySchema = z
   .string()
@@ -119,7 +120,7 @@ function refineDiscountShape<
   TValues extends {
     discountKind: InvoiceDiscountKind
     discountPercentage: string | null
-    discountAmount: number | null
+    discountAmount: string | null
   }
 >(values: TValues, context: z.RefinementCtx): void {
   if (values.discountKind === "percentage" && values.discountPercentage === null) {
@@ -205,16 +206,46 @@ const invoiceFieldsShape = {
   lineItems: z.array(invoiceLineItemSchema).min(1, i18n.t("invoices.validation.lineItemsRequired"))
 }
 
+type DiscountAmountValues = {
+  discountKind: InvoiceDiscountKind
+  discountAmount: string | null
+}
+
+// Only a fixed discount is read. An amount left behind by another kind is not on screen, so refusing
+// it would block the form with nothing to correct.
+function getFixedDiscountAmount(values: DiscountAmountValues): string | null {
+  return values.discountKind === "fixed" ? values.discountAmount : null
+}
+
+function refineDiscountAmounts(
+  values: DiscountAmountValues & { currency: string; lineItems: DiscountAmountValues[] },
+  context: z.RefinementCtx
+): void {
+  const lineAmounts = values.lineItems.map((item, index) => ({
+    path: ["lineItems", index, "discountAmount"],
+    value: getFixedDiscountAmount(item)
+  }))
+
+  refineAmounts(
+    {
+      currency: values.currency,
+      amounts: [{ path: ["discountAmount"], value: getFixedDiscountAmount(values) }, ...lineAmounts]
+    },
+    context
+  )
+}
+
 function refineInvoiceFields<
-  TValues extends {
-    discountKind: InvoiceDiscountKind
+  TValues extends DiscountAmountValues & {
+    currency: string
     discountPercentage: string | null
-    discountAmount: number | null
+    lineItems: DiscountAmountValues[]
     issueDate: Date | null
     dueDate: Date | null
   }
 >(values: TValues, context: z.RefinementCtx): void {
   refineDiscountShape(values, context)
+  refineDiscountAmounts(values, context)
   refineDateOrder(values, context)
 }
 

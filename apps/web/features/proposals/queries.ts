@@ -225,7 +225,7 @@ export async function getProposalForEdit(input: unknown): Promise<ProposalFormDa
     notes: proposal.notes ?? "",
     discountKind: toDiscountKind(proposal.discountType),
     discountPercentage: normalizeDecimal(proposal.discountPercentage) ?? "",
-    discountAmount: formatCentsForInput(proposal.discountAmountCents),
+    discountAmount: formatCentsForInput(proposal.discountAmountCents, proposal.currency),
     lineItems: rows.map((row) => ({
       description: row.description,
       unit: row.unit ?? "",
@@ -233,7 +233,7 @@ export async function getProposalForEdit(input: unknown): Promise<ProposalFormDa
       unitPrice: formatUnitPriceForInput(row.unitPrice, proposal.currency),
       discountKind: toDiscountKind(row.discountType),
       discountPercentage: normalizeDecimal(row.discountPercentage) ?? "",
-      discountAmount: formatCentsForInput(row.discountAmountCents),
+      discountAmount: formatCentsForInput(row.discountAmountCents, proposal.currency),
       taxRateId: row.taxRateId ?? ""
     }))
   }

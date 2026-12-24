@@ -4,7 +4,7 @@ import { Fragment, useMemo, useState, useTransition } from "react"
 
 import { useRouter } from "next/navigation"
 
-import { formatCentsForInput, formatPercentage } from "@remit/core"
+import { formatPercentage } from "@remit/core"
 
 import { useTranslation } from "@/lib/i18n"
 
@@ -26,7 +26,8 @@ import { useDataTable, type ColumnDef } from "@/hooks"
 
 import { useExpenseListState } from "../../hooks"
 import { exportExpensesCsv, softDeleteExpense } from "../../mutations"
-import { type ExpenseFormData, type ExpenseListItem, type ExpensesPageData } from "../../types"
+import { toExpenseFormData } from "../../services"
+import { type ExpenseListItem, type ExpensesPageData } from "../../types"
 import { DeleteExpenseDialog } from "../DeleteExpenseDialog"
 import { ExpenseFormSheet } from "../ExpenseFormSheet"
 
@@ -54,33 +55,6 @@ function toBillableExpense(
     rebillableCents: expense.rebillableCents,
     descriptionSuffix: markupSuffix,
     currency: expense.currency
-  }
-}
-
-// The sheet is fed from the list row rather than from a fresh read: the row already carries every
-// field the form binds, and `updateExpense` re-validates all of them at the trust boundary.
-function toEditFormData(expense: ExpenseListItem | null): ExpenseFormData | null {
-  if (!expense) return null
-
-  return {
-    id: expense.id,
-    projectId: expense.projectId ?? "",
-    clientId: expense.clientId ?? "",
-    spentAt: expense.spentAt.toISOString().slice(0, 10),
-    amount: formatCentsForInput(expense.amountCents),
-    currency: expense.currency,
-    category: expense.category,
-    description: expense.description,
-    rebillable: expense.rebillable,
-    markupPercentage: expense.markupPercentage ?? "",
-    receipt: expense.receipt
-      ? {
-          objectKey: expense.receipt.path,
-          filename: expense.receipt.filename,
-          mimeType: expense.receipt.mimeType,
-          sizeBytes: expense.receipt.sizeBytes
-        }
-      : null
   }
 }
 
@@ -157,7 +131,9 @@ const ExpensesListPage = ({ data }: ExpensesListPageProps) => {
   const hasActiveFilters = search !== "" || status !== "active" || activeFilterCount > 0
   const hasNoExpenses = data.rowCount === 0 && !hasActiveFilters
 
-  const editFormData = toEditFormData(editExpense)
+  // The sheet is fed from the list row rather than from a fresh read: the row already carries every
+  // field the form binds, and `updateExpense` re-validates all of them at the trust boundary.
+  const editFormData = editExpense && toExpenseFormData(editExpense)
 
   const reset = () => {
     void setSearch("")

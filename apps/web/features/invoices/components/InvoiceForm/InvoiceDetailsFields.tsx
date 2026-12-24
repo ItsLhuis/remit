@@ -30,13 +30,15 @@ type InvoiceDetailsFieldsProps = {
   templates: InvoiceTemplateOption[]
   storedCurrency: string | null
   disabled: boolean
+  onCurrencyChange: () => void
 }
 
 const InvoiceDetailsFields = ({
   control,
   templates,
   storedCurrency,
-  disabled
+  disabled,
+  onCurrencyChange
 }: InvoiceDetailsFieldsProps) => {
   const { t } = useTranslation()
 
@@ -57,7 +59,10 @@ const InvoiceDetailsFields = ({
               ref={field.ref}
               value={field.value}
               storedCode={storedCurrency}
-              onValueChangeAction={field.onChange}
+              onValueChangeAction={(currency) => {
+                field.onChange(currency)
+                onCurrencyChange()
+              }}
               valid={!fieldState.invalid}
               disabled={disabled}
             />

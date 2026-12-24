@@ -15,7 +15,7 @@ import {
   type SQL
 } from "drizzle-orm"
 
-import { formatCentsForInput, normalizeDecimal } from "@remit/core"
+import { normalizeDecimal } from "@remit/core"
 
 import { database } from "@/database"
 import { clients, expenses, projects, uploads } from "@/database/schema"
@@ -31,7 +31,7 @@ import {
   type ExpenseListQuery,
   type ExpenseSortField
 } from "./schemas"
-import { calculateRebillableCents, summarizeExpenses } from "./services"
+import { calculateRebillableCents, summarizeExpenses, toExpenseFormData } from "./services"
 import {
   type ExpenseClientOption,
   type ExpenseFormData,
@@ -186,28 +186,7 @@ export async function getExpenseForEdit(input: unknown): Promise<ExpenseFormData
 
   if (!row) return null
 
-  const expense = toExpenseListItem(row, row.currency)
-
-  return {
-    id: expense.id,
-    projectId: expense.projectId ?? "",
-    clientId: expense.clientId ?? "",
-    spentAt: expense.spentAt.toISOString().slice(0, 10),
-    amount: formatCentsForInput(expense.amountCents),
-    currency: expense.currency,
-    category: expense.category,
-    description: expense.description,
-    rebillable: expense.rebillable,
-    markupPercentage: expense.markupPercentage ?? "",
-    receipt: expense.receipt
-      ? {
-          objectKey: expense.receipt.path,
-          filename: expense.receipt.filename,
-          mimeType: expense.receipt.mimeType,
-          sizeBytes: expense.receipt.sizeBytes
-        }
-      : null
-  }
+  return toExpenseFormData(toExpenseListItem(row, row.currency))
 }
 
 // A rebillable expense with no client has nobody to bill: `expenses.client_id` is nullable on

@@ -2,10 +2,9 @@ import { z } from "zod"
 
 import {
   hasCurrencyDigits,
+  isAmountText,
   isMarkup,
-  isValidAmount,
   normalizeDecimal,
-  parseAmountToCents,
   PERCENTAGE_DECIMALS,
   PERCENTAGE_WHOLE_DIGITS
 } from "@remit/core"
@@ -18,6 +17,7 @@ import {
   readIntParam,
   readSortParam,
   readStringParam,
+  refineAmounts,
   DEFAULT_PAGE_SIZE,
   MAX_PAGE_SIZE
 } from "@/lib/utils"
@@ -64,10 +64,7 @@ const amountSchema = z
   .string()
   .trim()
   .min(1, i18n.t("expenses.validation.amountRequired"))
-  .refine((value) => isValidAmount(value), {
-    message: i18n.t("expenses.validation.amountInvalid")
-  })
-  .transform((value) => parseAmountToCents(value) ?? 0)
+  .refine(isAmountText, { message: i18n.t("expenses.validation.amountInvalid") })
 
 // Pinned to UTC midnight: handing the bare "YYYY-MM-DD" to `new Date` reads it in the server's local
 // zone, so an instance west of UTC would persist the previous day (`money-and-dates.md`).
@@ -171,7 +168,7 @@ const expenseFieldsShape = {
 // A markup only means anything on an expense that is passed on to a client, and the column is
 // nullable precisely so a non-rebillable expense carries none. Refusing the combination here keeps
 // `calculateRebillableCents` from ever seeing a markup it must decide to ignore.
-function refineExpenseFields(
+function refineMarkup(
   values: { rebillable: boolean; markupPercentage: string | null },
   context: z.RefinementCtx
 ): void {
@@ -182,6 +179,22 @@ function refineExpenseFields(
     path: ["markupPercentage"],
     message: i18n.t("expenses.validation.markupRequiresRebillable")
   })
+}
+
+function refineExpenseFields(
+  values: {
+    amount: string
+    currency: string
+    rebillable: boolean
+    markupPercentage: string | null
+  },
+  context: z.RefinementCtx
+): void {
+  refineAmounts(
+    { currency: values.currency, amounts: [{ path: ["amount"], value: values.amount }] },
+    context
+  )
+  refineMarkup(values, context)
 }
 
 export const expenseFormSchema = z.object(expenseFieldsShape).superRefine(refineExpenseFields)
