@@ -23,7 +23,11 @@ import { database } from "@/database"
 import { clients, invoices, projects, recurringInvoices, uploads } from "@/database/schema"
 
 import { listErasureBlockingContracts } from "./forget"
-import { getClientInvoiceCountSubquery, getClientOutstandingSubquery } from "./queryFragments"
+import {
+  getClientCurrencySql,
+  getClientInvoiceCountSubquery,
+  getClientOutstandingSubquery
+} from "./queryFragments"
 import {
   clientIdSchema,
   parseClientListQuery,
@@ -89,7 +93,7 @@ export async function getClientsPageData(input: unknown): Promise<ClientListPage
   const defaults = await getClientDefaults()
   const [list, filterOptions, summary] = await Promise.all([
     listClients(query, defaults.defaultCurrency),
-    getClientFilterOptions(),
+    getClientFilterOptions(defaults.defaultCurrency),
     getClientsSummary(defaults.defaultCurrency)
   ])
 
@@ -113,11 +117,17 @@ export async function listClients(
   const outstandingExpr = sql<number>`cast(coalesce(${outstanding.outstandingCents}, 0) as bigint)`
   const invoiceCountExpr = sql<number>`cast(coalesce(${invoiceCounts.invoiceCount}, 0) as int)`
 
-  const whereClause = getClientListWhereClause(query, outstandingExpr, invoiceCountExpr)
+  const currencyExpr = getClientCurrencySql(defaultCurrency)
+
+  const whereClause = getClientListWhereClause(query, {
+    outstandingExpr,
+    invoiceCountExpr,
+    currencyExpr
+  })
 
   const sortColumns: Record<ClientSortField, AnyColumn | SQL> = {
     name: clients.name,
-    currency: clients.currency,
+    currency: currencyExpr,
     joined: clients.createdAt,
     outstanding: outstandingExpr
   }
@@ -184,18 +194,19 @@ async function getClientsSummary(defaultCurrency = "EUR"): Promise<ClientsSummar
   return summarizeClients(summaryRows, new Date())
 }
 
-export async function getClientFilterOptions(): Promise<ClientFilterOptions> {
+export async function getClientFilterOptions(
+  defaultCurrency: string
+): Promise<ClientFilterOptions> {
+  const currency = getClientCurrencySql(defaultCurrency).as("resolved_currency")
+
   const rows = await database
-    .select({
-      currency: clients.currency
-    })
+    .selectDistinct({ currency })
     .from(clients)
-    .where(and(isNull(clients.deletedAt), isNotNull(clients.currency)))
-    .groupBy(clients.currency)
-    .orderBy(asc(clients.currency))
+    .where(isNull(clients.deletedAt))
+    .orderBy(asc(currency))
 
   return {
-    currencies: rows.flatMap((row) => (row.currency ? [row.currency] : []))
+    currencies: rows.map((row) => row.currency)
   }
 }
 
@@ -320,10 +331,15 @@ export function toClientFormData(row: ClientDetailRow, currency: string): Client
   }
 }
 
+type ClientListExpressions = {
+  outstandingExpr: SQL<number>
+  invoiceCountExpr: SQL<number>
+  currencyExpr: SQL<string>
+}
+
 function getClientListWhereClause(
   query: ClientListQuery,
-  outstandingExpr: SQL<number>,
-  invoiceCountExpr: SQL<number>
+  { outstandingExpr, invoiceCountExpr, currencyExpr }: ClientListExpressions
 ): SQL | undefined {
   const conditions: SQL[] = []
 
@@ -340,7 +356,7 @@ function getClientListWhereClause(
     if (searchCondition) conditions.push(searchCondition)
   }
 
-  if (query.currencies.length > 0) conditions.push(inArray(clients.currency, query.currencies))
+  if (query.currencies.length > 0) conditions.push(inArray(currencyExpr, query.currencies))
 
   const healthCondition = getClientHealthCondition(query.healths, outstandingExpr, invoiceCountExpr)
 

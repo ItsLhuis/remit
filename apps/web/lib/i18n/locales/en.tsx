@@ -1367,7 +1367,7 @@ export const english: Language = {
         detailsDescription: "What the project is and which client it belongs to.",
         budgetSection: "Budget & schedule",
         budgetDescription:
-          "Optional budget, hourly rate, and timeline. Amounts use the client's currency.",
+          "Optional budget, hourly rate, and timeline. A new project takes its client's currency and keeps it.",
         descriptionSection: "Description",
         descriptionDescription: "Internal notes about scope and deliverables.",
         saveCreate: "Create project",

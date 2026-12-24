@@ -1,9 +1,15 @@
 import { and, count, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm"
 
 import { database } from "@/database"
-import { creditNotes, invoices } from "@/database/schema"
+import { clients, creditNotes, invoices } from "@/database/schema"
 
 import { OUTSTANDING_INVOICE_STATUSES } from "./services"
+
+// The currency a client is shown in. Reading the column alone would leave a client that follows the
+// instance default out of the filter for the very code its row shows.
+export function getClientCurrencySql(defaultCurrency: string) {
+  return sql<string>`coalesce(${clients.currency}, ${defaultCurrency})`
+}
 
 // The aggregates every client read joins against, extracted from queries.ts because all of
 // listClients, getClientsSummary and the detail read build the same ones and the file was at its

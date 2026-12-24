@@ -40,4 +40,29 @@ describe("the currency of a client", () => {
     expect(options.map(({ currency }) => currency)).toEqual(["GBP"])
     expect(form).toMatchObject({ currency: "GBP", storedCurrency: "GBP" })
   })
+
+  test("is the one the list offers, filters and sorts by when the client has none", async () => {
+    await makeSettings({ defaultCurrency: "USD" })
+    await makeClient({ name: "Default", currency: null })
+    await makeClient({ name: "Dollar", currency: "USD" })
+    await makeClient({ name: "Rand", currency: "ZAR" })
+    await makeClient({ name: "Pound", currency: "GBP" })
+
+    const filtered = await getClientsPageData({ currency: "USD" })
+    const sorted = await getClientsPageData({ sort: '[{"id":"currency","desc":true}]' })
+
+    expect(filtered.filterOptions.currencies).toEqual(["GBP", "USD", "ZAR"])
+    expect(filtered.clients.map(({ name }) => name)).toEqual(["Default", "Dollar"])
+    expect(filtered.rowCount).toBe(2)
+    expect(sorted.clients.map(({ currency }) => currency)).toEqual(["ZAR", "USD", "USD", "GBP"])
+  })
+
+  test("is offered as a filter when no client has one of its own", async () => {
+    await makeSettings({ defaultCurrency: "USD" })
+    await makeClient({ currency: null })
+
+    const page = await getClientsPageData({})
+
+    expect(page.filterOptions.currencies).toEqual(["USD"])
+  })
 })

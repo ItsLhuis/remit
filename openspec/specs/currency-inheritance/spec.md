@@ -52,7 +52,7 @@ Enforced by: `apps/web/features/projects/__tests__/mutations.integration.test.ts
 ### Requirement: A client with no currency is in the default currency
 
 A client that has no currency of its own SHALL be in the default currency of the instance in the
-client list, on its page, in its form and for a new project.
+client list, with its currency filter and its sort, on its page, in its form and for a new project.
 
 - Saving its form SHALL store the currency the form shows, and the client then keeps that one.
 - When the default currency is a withdrawn one, the form SHALL show no currency as chosen, and
@@ -62,6 +62,11 @@ client list, on its page, in its form and for a new project.
 
 - WHEN the default currency is USD and the phone number of a client with no currency is changed
 - THEN the number is saved and the client is in USD
+
+#### Scenario: Filtering the list by the default currency
+
+- WHEN the default currency is USD and the client list is filtered by USD
+- THEN it shows the clients in USD and those with no currency of their own
 
 #### Scenario: A default currency that was withdrawn
 
