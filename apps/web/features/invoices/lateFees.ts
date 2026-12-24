@@ -230,8 +230,8 @@ async function getLateFeeCandidates(now: Date): Promise<LateFeeCandidateRow[]> {
 
 // Recorded in the audit entry so the invoice detail can say what was charged and under which terms
 // without re-reading settings that may have changed since. The percentage goes in as decimal text,
-// because audit metadata holds integers only and `numeric(5,2)` admits 1.5;
-// `lateFeeAuditMetadataSchema` in `schemas.ts` reads it back as a number.
+// because audit metadata holds integers only and a percentage can be 1.5;
+// `lateFeeAuditMetadataSchema` in `schemas.ts` reads it back.
 function describePolicy(policy: Extract<LateFeePolicy, { enabled: true }>): LateFeeAuditPolicy {
   return policy.kind === "percentage"
     ? { kind: "percentage", percentage: policy.percentage, graceDays: policy.graceDays }

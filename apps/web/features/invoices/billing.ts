@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache"
 
 import { and, eq, inArray, isNotNull, isNull } from "drizzle-orm"
 
-import { normalizeDecimal } from "@remit/core"
+import { formatPercentage, normalizeDecimal } from "@remit/core"
 
 import { t } from "@/lib/i18n/server"
 
@@ -74,16 +74,16 @@ export async function convertBillableWork(input: unknown): Promise<InvoiceMutati
     // Read outside the transaction so a selection that can never be billed — two currencies, two
     // clients, nothing left unbilled — is refused with the message that names the reason before any
     // number is claimed. The transaction below re-derives all of it and is what actually decides.
-    const [plan, defaultTaxRate, defaultCurrency] = await Promise.all([
-      buildPlan(parsed.data),
+    const [defaultTaxRate, defaults] = await Promise.all([
       getDefaultTaxRate(),
-      getDefaultCurrency()
+      getBillingDefaults()
     ])
+    const plan = await buildPlan(parsed.data, defaults)
 
     if (plan.outcome !== "billable") throw new ExpectedInvoiceError(toPlanErrorMessage(plan))
 
     const outcome = await database.transaction(async (transaction) => {
-      const confirmed = await confirmPlan(transaction, parsed.data, defaultCurrency)
+      const confirmed = await confirmPlan(transaction, parsed.data, defaults)
       const target = await resolveTarget(transaction, parsed.data.targetInvoiceId, confirmed)
 
       const rows = confirmed.lines.map((line) => toLineItemRow(line, defaultTaxRate))
@@ -143,6 +143,11 @@ export async function convertBillableWork(input: unknown): Promise<InvoiceMutati
   }
 }
 
+type BillingDefaults = {
+  currency: string
+  locale: string
+}
+
 type ConfirmedPlan = Extract<BillableConversionPlan, { outcome: "billable" }>
 
 type BillingTarget = {
@@ -152,7 +157,10 @@ type BillingTarget = {
   clientId: string | null
 }
 
-async function buildPlan(values: ConvertBillableWorkValues): Promise<BillableConversionPlan> {
+async function buildPlan(
+  values: ConvertBillableWorkValues,
+  { locale }: BillingDefaults
+): Promise<BillableConversionPlan> {
   const [unbilledTime, unbilledExpenses] = await Promise.all([
     listUnbilledTimeEntries({ ids: values.timeEntryIds }),
     listUnbilledExpenses({ ids: values.expenseIds })
@@ -160,7 +168,7 @@ async function buildPlan(values: ConvertBillableWorkValues): Promise<BillableCon
 
   return planBillableConversion({
     timeEntries: unbilledTime,
-    expenses: unbilledExpenses.map(toBillableExpenseRow),
+    expenses: unbilledExpenses.map((expense) => toBillableExpenseRow(expense, locale)),
     grouping: values.grouping,
     hourUnit: t("invoices.billable.hourUnit")
   })
@@ -174,7 +182,7 @@ async function buildPlan(values: ConvertBillableWorkValues): Promise<BillableCon
 async function confirmPlan(
   transaction: InvoiceTransaction,
   values: ConvertBillableWorkValues,
-  defaultCurrency: string
+  { currency: defaultCurrency, locale }: BillingDefaults
 ): Promise<ConfirmedPlan> {
   const [timeRows, expenseRows] = await Promise.all([
     values.timeEntryIds.length === 0
@@ -196,7 +204,7 @@ async function confirmPlan(
       hourlyRateSnapshotCents: row.hourlyRateSnapshotCents,
       currency: row.currency ?? defaultCurrency
     })),
-    expenses: expenseRows.map(toBillableExpenseRow),
+    expenses: expenseRows.map((expense) => toBillableExpenseRow(expense, locale)),
     grouping: values.grouping,
     hourUnit: t("invoices.billable.hourUnit")
   })
@@ -404,10 +412,12 @@ async function stampBilled(
   }
 }
 
-async function getDefaultCurrency(): Promise<string> {
-  const row = await database.query.settings.findFirst({ columns: { defaultCurrency: true } })
+async function getBillingDefaults(): Promise<BillingDefaults> {
+  const row = await database.query.settings.findFirst({
+    columns: { defaultCurrency: true, defaultLocale: true }
+  })
 
-  return row?.defaultCurrency ?? "EUR"
+  return { currency: row?.defaultCurrency ?? "EUR", locale: row?.defaultLocale ?? "en" }
 }
 
 type DefaultTaxRate = {
@@ -458,7 +468,7 @@ type RebillableExpenseRow = {
 // The markup is applied by the expenses module's own rule rather than re-derived here: two
 // implementations of one money rule is how the invoice line and the expense list start disagreeing
 // about what the client owes.
-function toBillableExpenseRow(expense: RebillableExpenseRow): BillableExpenseRow {
+function toBillableExpenseRow(expense: RebillableExpenseRow, locale: string): BillableExpenseRow {
   const markupPercentage = normalizeDecimal(expense.markupPercentage)
 
   return {
@@ -474,7 +484,9 @@ function toBillableExpenseRow(expense: RebillableExpenseRow): BillableExpenseRow
     descriptionSuffix:
       markupPercentage === null || markupPercentage === "0"
         ? null
-        : t("invoices.billable.markupSuffix", { percentage: markupPercentage }),
+        : t("invoices.billable.markupSuffix", {
+            percentage: formatPercentage(markupPercentage, locale)
+          }),
     currency: expense.currency
   }
 }

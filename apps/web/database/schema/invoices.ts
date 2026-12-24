@@ -48,9 +48,9 @@ export const invoices = pgTable(
     number: text("number").notNull().unique(),
     status: invoiceStatus("status").notNull().default("draft"),
     currency: varchar("currency", { length: 3 }).notNull().default("EUR"),
-    exchangeRate: numeric("exchange_rate", { precision: 20, scale: 10 }),
+    exchangeRate: numeric("exchange_rate", { precision: 28, scale: 12 }),
     discountType: discountType("discount_type"),
-    discountPercentage: numeric("discount_percentage", { precision: 5, scale: 2 }),
+    discountPercentage: numeric("discount_percentage", { precision: 9, scale: 6 }),
     discountAmountCents: bigint("discount_amount_cents", { mode: "number" }),
     subtotalCents: bigint("subtotal_cents", { mode: "number" }).notNull().default(0),
     discountAmountTotalCents: bigint("discount_amount_total_cents", { mode: "number" })

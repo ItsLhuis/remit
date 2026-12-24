@@ -2,7 +2,7 @@
 
 import { Fragment, type Dispatch, type SetStateAction } from "react"
 
-import { formatCurrency, formatDay } from "@remit/core"
+import { formatCurrency, formatDay, formatPercentage } from "@remit/core"
 
 import { type TFunction } from "@/lib/i18n"
 
@@ -242,7 +242,7 @@ export function getExpenseColumns({
           {row.original.rebillable && row.original.markupPercentage !== null ? (
             <span className="text-muted-foreground font-mono text-xs tabular-nums">
               {t("expenses.list.rebillsAt", {
-                markup: row.original.markupPercentage,
+                markup: formatPercentage(row.original.markupPercentage, locale),
                 amount: formatCurrency(row.original.rebillableCents, row.original.currency, locale)
               })}
             </span>

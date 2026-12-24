@@ -517,9 +517,9 @@ function toExpenseColumns(values: ExpenseFormValues | UpdateExpenseValues, scope
     category: values.category,
     description: values.description,
     rebillable: values.rebillable,
-    // `numeric` columns travel as strings in Drizzle; `null` is what "no markup" means, and the
-    // schema has already refused a markup on a non-rebillable expense.
-    markupPercentage: values.markupPercentage === null ? null : String(values.markupPercentage)
+    // `null` is what "no markup" means, and the schema has already refused a markup on a
+    // non-rebillable expense.
+    markupPercentage: values.markupPercentage
   }
 }
 

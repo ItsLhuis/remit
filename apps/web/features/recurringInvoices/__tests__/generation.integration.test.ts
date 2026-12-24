@@ -201,11 +201,11 @@ describe("generation", () => {
 
     // 0.29 × 0.50 is 0.145. 1.5 × 100.00 less 12.5 % is 131.25, whose tax at 5.5 % is 7.21875.
     expect(lines).toEqual([
-      expect.objectContaining({ quantity: "0.29", totalCents: 15 }),
+      expect.objectContaining({ quantity: "0.290000", totalCents: 15 }),
       expect.objectContaining({
-        quantity: "1.50",
-        discountPercentage: "12.50",
-        taxPercentageSnapshot: "5.50",
+        quantity: "1.500000",
+        discountPercentage: "12.500000",
+        taxPercentageSnapshot: "5.500000",
         subtotalCents: 13_125,
         taxAmountCents: 722,
         totalCents: 13_847
@@ -478,7 +478,7 @@ describe("retainer", () => {
 
     expect(lines).toEqual([
       expect.objectContaining({ description: "Monthly retainer" }),
-      expect.objectContaining({ quantity: "0.33", unitPriceCents: 8500, totalCents: 2805 })
+      expect.objectContaining({ quantity: "0.330000", unitPriceCents: 8500, totalCents: 2805 })
     ])
     expect(invoice?.totalCents).toBe(152_805)
   })

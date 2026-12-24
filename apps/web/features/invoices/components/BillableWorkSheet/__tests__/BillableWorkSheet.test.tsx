@@ -59,6 +59,7 @@ function renderSheet(props: {
   timeEntries?: BillableTimeEntryRow[]
   expenses?: BillableExpenseRow[]
   targets?: BillableTargetInvoice[]
+  locale?: string
 }): ReturnType<typeof render> {
   // `SheetContent`'s close control is an `IconButton`, which is a Radix tooltip trigger; the app
   // shell provides the provider these tests have to stand in for.
@@ -69,7 +70,7 @@ function renderSheet(props: {
         timeEntries={props.timeEntries ?? [makeTimeEntry()]}
         expenses={props.expenses ?? []}
         targets={props.targets ?? []}
-        locale="en"
+        locale={props.locale ?? "en"}
         onOpenChange={vi.fn()}
         onSuccess={vi.fn()}
       />
@@ -106,6 +107,12 @@ test("prices a line at the amount the invoice will have", () => {
   })
 
   expect(screen.getByRole("row", { name: /Layout pass/ })).toHaveTextContent("€0.15")
+})
+
+test("shows the hours of a line in the locale of the instance", () => {
+  renderSheet({ timeEntries: [makeTimeEntry({ durationSeconds: 5400 })], locale: "de-DE" })
+
+  expect(screen.getByRole("cell", { name: "1,5 invoices.billable.hourUnit" })).toBeInTheDocument()
 })
 
 test("shows zero for entries too large to hold on one line instead of failing the page", async () => {

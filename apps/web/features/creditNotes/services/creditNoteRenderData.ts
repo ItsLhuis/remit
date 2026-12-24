@@ -1,4 +1,4 @@
-import { formatCurrency } from "@remit/core"
+import { formatCurrency, formatQuantity } from "@remit/core"
 
 // The pure services entry rather than the feature barrel: that barrel re-exports components, which
 // reach `lib/auth` and validate the environment at import time — a runtime dependency a pure service
@@ -8,9 +8,12 @@ import {
   buildClientMergeValues,
   buildPaymentMergeValues,
   mergeDay,
+  mergeDiscount,
+  mergePercentage,
   mergeText,
   type MergeBusiness,
   type MergeClient,
+  type MergeDiscount,
   type MergePayment,
   type TemplateRenderData
 } from "@/features/templates/services"
@@ -43,7 +46,7 @@ export type CreditNoteRenderBusiness = MergeBusiness
 
 export type CreditNoteRenderPayment = MergePayment
 
-export type CreditNoteRenderLineItem = {
+export type CreditNoteRenderLineItem = MergeDiscount & {
   description: string
   unit: string | null
   quantity: string
@@ -90,13 +93,10 @@ export function buildCreditNoteRenderData({
     lineItems: lineItems.map((item) => ({
       "lineItem.description": item.description,
       "lineItem.unit": mergeText(item.unit),
-      "lineItem.quantity": item.quantity,
+      "lineItem.quantity": formatQuantity(item.quantity, locale),
       "lineItem.unitPrice": money(item.unitPriceCents),
-      // A credit note's lines carry no discount of their own: the document is itself a reduction, and
-      // `services/calculateCreditNoteTotal.ts` applies any document-level one. Binding a discount
-      // column in a credit note template therefore renders blank rather than a stale invoice figure.
-      "lineItem.discount": "",
-      "lineItem.taxPercentage": `${item.taxPercentageSnapshot}%`,
+      "lineItem.discount": mergeDiscount(item, { currency: creditNote.currency, locale }),
+      "lineItem.taxPercentage": mergePercentage(item.taxPercentageSnapshot, locale),
       "lineItem.subtotal": money(item.subtotalCents),
       "lineItem.taxAmount": money(item.taxAmountCents),
       "lineItem.total": money(item.totalCents)

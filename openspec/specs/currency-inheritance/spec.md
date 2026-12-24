@@ -61,8 +61,8 @@ charged by the first run after the cap is removed or the default currency become
 The owner can adjust only a fee that was charged, and enters the new one in the currency of the
 invoice.
 
-A fee that would make the total of its invoice too large to hold is refused by the `money`
-capability.
+A fee that would make the total of its invoice too large to hold is refused by the
+`document-pricing` capability.
 
 ## Decisions
 

@@ -6,7 +6,7 @@ import { headers } from "next/headers"
 
 import { eq } from "drizzle-orm"
 
-import { parseAmountToCents } from "@remit/core"
+import { normalizeDecimal, parseAmountToCents } from "@remit/core"
 
 import { t } from "@/lib/i18n/server"
 
@@ -196,10 +196,12 @@ function buildInvoicingSettingsWritePlan(
       toComparable(lateFee.lateFeeEnabled)
     ],
     ["lateFeeType", existing?.lateFeeType ?? null, lateFee.lateFeeType],
+    // `numeric` round-trips padded, so "5" written and "5.000000" read back are the same percentage
+    // and must not register as a change on every save.
     [
       "lateFeePercentage",
-      toComparablePercentage(existing?.lateFeePercentage ?? null),
-      toComparablePercentage(lateFee.lateFeePercentage)
+      normalizeDecimal(existing?.lateFeePercentage ?? null),
+      normalizeDecimal(lateFee.lateFeePercentage)
     ],
     ["lateFeeAmountCents", existing?.lateFeeAmountCents ?? null, lateFee.lateFeeAmountCents],
     ["lateFeeGraceDays", existing?.lateFeeGraceDays ?? null, lateFee.lateFeeGraceDays],
@@ -249,16 +251,10 @@ function toLateFeeColumns(values: InvoicingSettingsValues): LateFeeColumns {
   return { ...graceAndCap, lateFeeType: null, lateFeePercentage: null, lateFeeAmountCents: null }
 }
 
-// `getChangedFields` compares strings and numbers, and the two late-fee columns it cannot take
-// directly are folded to that shape here rather than widening its signature for one caller.
+// `getChangedFields` compares strings and numbers, so the one boolean column is folded to that
+// shape here rather than widening its signature for it.
 function toComparable(value: boolean | null): string | null {
   return value === null ? null : String(value)
-}
-
-// `numeric` round-trips as a padded string, so "5" written and "5.00" read back are the same
-// percentage and must not register as a change on every save.
-function toComparablePercentage(value: string | null): number | null {
-  return value === null ? null : Number(value)
 }
 
 function getChangedFields(

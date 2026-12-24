@@ -68,7 +68,7 @@ export async function createTaxRate(input: unknown): Promise<TaxRateWriteResult>
       .insert(taxRates)
       .values({
         name: parsed.data.name,
-        percentage: toTaxRatePercentageValue(parsed.data.percentage)
+        percentage: parsed.data.percentage
       })
       .returning(taxRateReturnColumns)
 
@@ -109,7 +109,7 @@ export async function updateTaxRate(input: unknown): Promise<TaxRateWriteResult>
       .update(taxRates)
       .set({
         name: parsed.data.name,
-        percentage: toTaxRatePercentageValue(parsed.data.percentage)
+        percentage: parsed.data.percentage
       })
       .where(and(eq(taxRates.id, parsed.data.id), isNull(taxRates.deletedAt)))
       .returning(taxRateReturnColumns)
@@ -290,10 +290,6 @@ async function requireTaxRatesWrite(): Promise<TaxRatesWriteGate> {
 
 function toTaxRateAuditEntry(context: TaxRatesWriteContext, taxRateId: string): SessionAuditEntry {
   return toSessionAuditEntry(context, { type: "tax_rate", id: taxRateId })
-}
-
-function toTaxRatePercentageValue(percentage: number): string {
-  return percentage.toFixed(2)
 }
 
 function handleTaxRateActionError(

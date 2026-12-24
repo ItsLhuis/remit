@@ -52,7 +52,9 @@ export function getTaxRateColumns({
       cell: ({ row }) => <span className="font-medium">{row.original.name}</span>
     },
     {
-      accessorKey: "percentage",
+      id: "percentage",
+      // A number only to sort by: as text, 9.975 comes after 23.
+      accessorFn: (taxRate) => Number(taxRate.percentage),
       meta: {
         align: "end",
         label: t("settings.taxRates.tableRate"),
@@ -64,7 +66,7 @@ export function getTaxRateColumns({
       cell: ({ row }) => (
         <span className="font-mono text-sm tabular-nums">
           {t("settings.taxRates.percentageValue", {
-            percentage: formatPercentage(String(row.original.percentage), locale)
+            percentage: formatPercentage(row.original.percentage, locale)
           })}
         </span>
       )

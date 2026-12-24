@@ -67,7 +67,7 @@ export const settings = pgTable(
     // they never agreed to on the first night the upgraded worker ran.
     lateFeeEnabled: boolean("late_fee_enabled").notNull().default(false),
     lateFeeType: lateFeeType("late_fee_type"),
-    lateFeePercentage: numeric("late_fee_percentage", { precision: 5, scale: 2 }),
+    lateFeePercentage: numeric("late_fee_percentage", { precision: 9, scale: 6 }),
     lateFeeAmountCents: bigint("late_fee_amount_cents", { mode: "number" }),
     lateFeeGraceDays: integer("late_fee_grace_days").notNull().default(0),
     lateFeeMaxCents: bigint("late_fee_max_cents", { mode: "number" }),

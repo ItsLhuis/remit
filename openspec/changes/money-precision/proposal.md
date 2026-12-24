@@ -281,6 +281,8 @@ them with.
 ## Capabilities touched
 
 - `money` (new): currencies, exact arithmetic, rounding, storage, input and display.
+- `document-pricing` (new): how an invoice, a proposal or a credit note is priced from its lines,
+  and what a line shows. Split from `money`, which would pass the 300-line limit.
 - `currency-inheritance` (new): which currency an amount without its own takes, and what happens
   when that currency changes. Late fees belong here.
 - `card-payments` (new): only the amount conversion at the Stripe boundary.
@@ -296,6 +298,9 @@ them with.
   - Input that cannot be stored exactly is refused.
   - Amounts outside the safe integer range are refused.
   - Amounts in different currencies are compared in major units and never added together.
+- Added, in `document-pricing`:
+  - A document is priced exactly and its lines add up to its total.
+  - A line shows the numbers it was priced from.
   - API v1 returns unit prices and quantities as decimal strings.
 - Added, in `currency-inheritance`:
   - A project keeps its own currency.

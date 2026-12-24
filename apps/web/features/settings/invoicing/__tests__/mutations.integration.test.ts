@@ -260,12 +260,36 @@ describe("late fee policy", () => {
     expect(settingsRow).toMatchObject({
       lateFeeEnabled: true,
       lateFeeType: "percentage",
-      lateFeePercentage: "7.50",
+      lateFeePercentage: "7.500000",
       lateFeeAmountCents: null,
       lateFeeGraceDays: 5,
       lateFeeMaxCents: 4_000
     })
   })
+
+  test.each([
+    { typed: "7.50", shown: "7.5" },
+    { typed: "1.234567", shown: "1.234567" }
+  ])(
+    "shows the percentage $typed as $shown and finds no change when it is saved again",
+    async ({ typed, shown }) => {
+      const { saveInvoicingSettings } = await import("../mutations")
+      const { getInvoicingSettings } = await import("../queries")
+
+      await saveInvoicingSettings({
+        ...validInvoicingSettings,
+        lateFeeEnabled: true,
+        lateFeePercentage: typed
+      })
+
+      const form = await getInvoicingSettings()
+
+      await saveInvoicingSettings(form)
+
+      expect(form.lateFeePercentage).toBe(shown)
+      expect(await database.select().from(auditLogs)).toHaveLength(1)
+    }
+  )
 
   test("stores a flat policy as cents and clears the percentage", async () => {
     const { saveInvoicingSettings } = await import("../mutations")
@@ -323,7 +347,7 @@ describe("late fee policy", () => {
     expect(settingsRow).toMatchObject({
       lateFeeEnabled: false,
       lateFeeType: "percentage",
-      lateFeePercentage: "5.00"
+      lateFeePercentage: "5.000000"
     })
   })
 })

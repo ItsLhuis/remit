@@ -194,7 +194,7 @@ describe("billing unbilled work", () => {
 
     expect(lines[0]).toEqual(
       expect.objectContaining({
-        quantity: "1.50",
+        quantity: "1.500000",
         unitPriceCents: 10_000,
         totalCents: 15_000
       })
@@ -249,7 +249,9 @@ describe("billing unbilled work", () => {
     const lines = await listInvoiceLines(created.data.invoice.id)
 
     expect(lines).toHaveLength(1)
-    expect(lines[0]).toEqual(expect.objectContaining({ sourceTimeEntryId: null, quantity: "1.50" }))
+    expect(lines[0]).toEqual(
+      expect.objectContaining({ sourceTimeEntryId: null, quantity: "1.500000" })
+    )
 
     const stamped = await database
       .select({ id: timeEntries.id, invoicedInId: timeEntries.invoicedInId })
@@ -286,7 +288,7 @@ describe("billing unbilled work", () => {
     expect(lines[0]).toEqual(
       expect.objectContaining({
         unitPriceCents: 11_500,
-        quantity: "1.00",
+        quantity: "1.000000",
         sourceExpenseId: expense.id
       })
     )
@@ -341,7 +343,7 @@ describe("billing unbilled work", () => {
 
     const lines = await listInvoiceLines(created.data.invoice.id)
 
-    expect(lines[0]?.taxPercentageSnapshot).toBe("23.00")
+    expect(lines[0]?.taxPercentageSnapshot).toBe("23.000000")
     expect(lines[0]?.taxAmountCents).toBe(2300)
   })
 

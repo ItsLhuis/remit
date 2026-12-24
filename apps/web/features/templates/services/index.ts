@@ -168,9 +168,12 @@ export {
   buildClientMergeValues,
   buildPaymentMergeValues,
   mergeDay,
+  mergeDiscount,
+  mergePercentage,
   mergeText,
   type MergeBusiness,
   type MergeClient,
+  type MergeDiscount,
   type MergePayment
 } from "./mergeFields"
 

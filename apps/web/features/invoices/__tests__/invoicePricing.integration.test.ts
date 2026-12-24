@@ -210,7 +210,7 @@ describe("the amounts of an invoice", () => {
     const [line] = await database.select().from(lineItems)
 
     expect(stored?.totalCents).toBe(15)
-    expect(line).toMatchObject({ quantity: "0.29", unitPriceCents: 50, totalCents: 15 })
+    expect(line).toMatchObject({ quantity: "0.290000", unitPriceCents: 50, totalCents: 15 })
   })
 
   test("gives the edit form the numbers that were typed, without trailing zeros", async () => {
@@ -333,7 +333,7 @@ describe("the amounts of an invoice", () => {
 
     const [line] = await database.select().from(lineItems)
 
-    expect(line).toMatchObject({ quantity: "0.82", unitPriceCents: 9500, totalCents: 7790 })
+    expect(line).toMatchObject({ quantity: "0.820000", unitPriceCents: 9500, totalCents: 7790 })
   })
 
   test("refuses entries that are too large to hold on one line and bills neither", async () => {

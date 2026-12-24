@@ -1,6 +1,14 @@
 import { z } from "zod"
 
-import { hasCurrencyDigits, isValidAmount, parseAmountToCents } from "@remit/core"
+import {
+  hasCurrencyDigits,
+  isMarkup,
+  isValidAmount,
+  normalizeDecimal,
+  parseAmountToCents,
+  PERCENTAGE_DECIMALS,
+  PERCENTAGE_WHOLE_DIGITS
+} from "@remit/core"
 
 import i18n from "@/lib/i18n/i18n"
 
@@ -20,11 +28,6 @@ const EXPENSE_FILENAME_MAX_LENGTH = 255
 const EXPENSE_OBJECT_KEY_MAX_LENGTH = 512
 
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/
-const MARKUP_PATTERN = /^\d+(\.\d{1,2})?$/
-
-// `chk_expenses_markup` restated at the trust boundary, so an out-of-range markup is a field error
-// rather than a database exception.
-const EXPENSE_MARKUP_MAX = 1000
 
 export const EXPENSE_RECEIPT_MAX_BYTES = 10 * 1024 * 1024
 
@@ -87,11 +90,15 @@ const optionalUuidSchema = (message: string) =>
 const optionalMarkupSchema = z
   .string()
   .trim()
-  .refine(
-    (value) => value === "" || (MARKUP_PATTERN.test(value) && Number(value) <= EXPENSE_MARKUP_MAX),
-    { message: i18n.t("expenses.validation.markupInvalid", { max: EXPENSE_MARKUP_MAX }) }
-  )
-  .transform((value) => (value === "" ? null : Number(value)))
+  // `chk_expenses_markup` restated at the trust boundary, so an out-of-range markup is a field
+  // error rather than a database exception.
+  .refine((value) => value === "" || isMarkup(value), {
+    message: i18n.t("expenses.validation.markupInvalid", {
+      max: 10 ** PERCENTAGE_WHOLE_DIGITS,
+      decimals: PERCENTAGE_DECIMALS
+    })
+  })
+  .transform(normalizeDecimal)
 
 export const expenseReceiptSchema = z.object({
   objectKey: z
@@ -165,7 +172,7 @@ const expenseFieldsShape = {
 // nullable precisely so a non-rebillable expense carries none. Refusing the combination here keeps
 // `calculateRebillableCents` from ever seeing a markup it must decide to ignore.
 function refineExpenseFields(
-  values: { rebillable: boolean; markupPercentage: number | null },
+  values: { rebillable: boolean; markupPercentage: string | null },
   context: z.RefinementCtx
 ): void {
   if (values.rebillable || values.markupPercentage === null) return

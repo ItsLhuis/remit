@@ -1,4 +1,4 @@
-import { formatCurrency } from "@remit/core"
+import { formatCurrency, formatQuantity } from "@remit/core"
 
 // The pure services entry rather than the feature barrel: that barrel re-exports components, which
 // reach `lib/auth` and validate the environment at import time — a runtime dependency a pure service
@@ -8,9 +8,12 @@ import {
   buildClientMergeValues,
   buildPaymentMergeValues,
   mergeDay,
+  mergeDiscount,
+  mergePercentage,
   mergeText,
   type MergeBusiness,
   type MergeClient,
+  type MergeDiscount,
   type MergePayment,
   type TemplateRenderData
 } from "@/features/templates/services"
@@ -50,14 +53,11 @@ export type InvoiceRenderBusiness = MergeBusiness
 
 export type InvoiceRenderPayment = MergePayment
 
-export type InvoiceRenderLineItem = {
+export type InvoiceRenderLineItem = MergeDiscount & {
   description: string
   unit: string | null
   quantity: string
   unitPriceCents: number
-  discountType: "percentage" | "fixed" | null
-  discountPercentage: string | null
-  discountAmountCents: number | null
   taxPercentageSnapshot: string
   subtotalCents: number
   taxAmountCents: number
@@ -116,28 +116,13 @@ export function buildInvoiceRenderData({
     lineItems: lineItems.map((item) => ({
       "lineItem.description": item.description,
       "lineItem.unit": mergeText(item.unit),
-      "lineItem.quantity": item.quantity,
+      "lineItem.quantity": formatQuantity(item.quantity, locale),
       "lineItem.unitPrice": money(item.unitPriceCents),
-      "lineItem.discount": lineItemDiscount(item, money),
-      "lineItem.taxPercentage": `${item.taxPercentageSnapshot}%`,
+      "lineItem.discount": mergeDiscount(item, { currency: invoice.currency, locale }),
+      "lineItem.taxPercentage": mergePercentage(item.taxPercentageSnapshot, locale),
       "lineItem.subtotal": money(item.subtotalCents),
       "lineItem.taxAmount": money(item.taxAmountCents),
       "lineItem.total": money(item.totalCents)
     }))
   }
-}
-
-// A percentage discount prints as a percentage and a fixed one as money, because that is what the
-// line was authored as. Rendering a percentage line as its computed cash value would make two
-// invoices with the same total look like they were discounted differently.
-function lineItemDiscount(item: InvoiceRenderLineItem, money: (cents: number) => string): string {
-  if (item.discountType === "percentage" && item.discountPercentage !== null) {
-    return `${item.discountPercentage}%`
-  }
-
-  if (item.discountType === "fixed" && item.discountAmountCents !== null) {
-    return money(item.discountAmountCents)
-  }
-
-  return ""
 }

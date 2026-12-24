@@ -1,8 +1,8 @@
 # Money
 
 The rules for currencies and amounts: which currencies a record can take, how many decimals each one
-has, how an amount is computed without losing a minor unit, and how it is written for a reader, an
-input or a file.
+has, how many a quantity or a percentage can have, how an amount is computed without losing a minor
+unit, and how it is written for a reader, an input or a file.
 
 ## Status
 
@@ -101,61 +101,46 @@ rounding is an amount split over lines, whose shares SHALL be rounded so that th
 
 Enforced by: `packages/core/__tests__/decimal.test.ts` `packages/core/__tests__/money.test.ts`
 
-### Requirement: A document is priced exactly and its lines add up to its total
+### Requirement: Input that cannot be stored exactly is refused
 
-The lines, discounts and tax of an invoice, a proposal and a credit note SHALL be computed by the
-core operations from the decimal text of its quantities, prices and percentages.
+A quantity or a percentage SHALL be stored exactly as it was typed or refused with a message on its
+field. It SHALL NOT be rounded.
 
-- The totals of the lines SHALL add up to the total of the document, a late fee charged on an
-  invoice aside.
-- An invoice raised from a proposal SHALL start with the lines and totals of the proposal.
-- A write that prices the lines of a document, or charges or adjusts a late fee on an invoice, SHALL
-  be refused when an amount on the document would be outside the safe integer range.
+- The quantity of a line of an invoice, a proposal or a credit note SHALL be above zero, with at
+  most 14 digits before the decimal point and six after it.
+- The percentage of a tax rate, a late fee, or a discount on one of those documents SHALL be from 0
+  to 100, with at most six decimals.
+- The markup of an expense SHALL be 0 or more and below 1000, with at most six decimals.
+- A form SHALL show a stored quantity or percentage without trailing zeros, in text it accepts back.
 
-#### Scenario: A document discount that does not divide evenly
+#### Scenario: Six decimals
 
-- WHEN 25.00 is taken off an invoice or a proposal with lines of 10.00, 10.00 and 100.00
-- THEN the lines give up 2.09, 2.08 and 20.83, and each is taxed on what is left of it
+- WHEN a line of 1.234567 hours taxed at 9.975 % is saved on an invoice
+- THEN the invoice, its document and the API give back 1.234567 and 9.975, and saving the form again
+  changes nothing
 
-#### Scenario: A proposal that is invoiced
+#### Scenario: One decimal too many
 
-- WHEN an accepted proposal in EUR, JPY or KWD is turned into an invoice
-- THEN each line, the discount, the tax and the total of the invoice are those of the proposal
+- WHEN a quantity of 1.2345678 or a percentage of 9.1234567 is entered
+- THEN it is refused with a message that names the limit, and nothing is stored
 
-#### Scenario: A credit note for exactly what is left
+#### Scenario: More digits than are stored
 
-- WHEN 0.29 units at 0.50 are credited on an invoice of 0.15
-- THEN the credit note is 0.15 and the invoice is settled
+- WHEN a quantity of 100,000,000,000,000 is entered on a line that costs nothing
+- THEN it is refused with a message about the quantity, nothing is stored and no error is logged
 
-#### Scenario: A document in a currency whose decimals are not two
+#### Scenario: The largest markup
 
-- WHEN three units at 500 JPY are invoiced, proposed or credited
-- THEN the document is 1,500 JPY
+- WHEN an expense is saved with a markup of 999.999999 %, and another with one of 1000 %
+- THEN the first is saved and the second is refused
 
-#### Scenario: A document too large to hold
+#### Scenario: A stored percentage that is edited
 
-- WHEN an invoice, a proposal or a credit note is saved and an amount on the document would be above
-  9,007,199,254,740,991 minor units
-- THEN it is refused with a message, nothing is stored and no document number is used
-
-#### Scenario: A late fee that makes the total too large to hold
-
-- WHEN a late fee that is charged or adjusted would take the total of its invoice above
-  9,007,199,254,740,991 minor units
-- THEN the invoice keeps its fee and its total, and the other overdue invoices are still charged
-
-#### Scenario: Live totals while a value is being typed
-
-- WHEN a quantity, price or discount typed in the form of a document cannot be read or is negative
-- THEN it counts as zero in the live totals
-
-#### Scenario: Live totals of a document too large to hold
-
-- WHEN what is typed in the form of a document makes the document too large to hold
-- THEN every live total reads zero, and the form stays usable
+- WHEN a tax rate saved as 23.00 is opened again
+- THEN its form shows 23
 
 <!-- prettier-ignore -->
-Enforced by: `apps/web/features/invoices/services/__tests__/calculateInvoiceTotal.test.ts` `apps/web/features/invoices/__tests__/schemas.test.ts` `apps/web/features/invoices/__tests__/invoicePricing.integration.test.ts` `apps/web/features/invoices/__tests__/lateFees.integration.test.ts` `apps/web/features/invoices/__tests__/lateFeeAdjustment.integration.test.ts` `apps/web/features/invoices/components/InvoiceForm/__tests__/InvoicePricingSection.test.tsx` `apps/web/features/recurringInvoices/__tests__/generation.integration.test.ts` `apps/web/features/proposals/services/__tests__/calculateProposalTotal.test.ts` `apps/web/features/proposals/__tests__/schemas.test.ts` `apps/web/features/proposals/__tests__/proposalPricing.integration.test.ts` `apps/web/features/proposals/components/ProposalForm/__tests__/ProposalPricingSection.test.tsx` `apps/web/features/creditNotes/services/__tests__/calculateCreditNoteTotal.test.ts` `apps/web/features/creditNotes/__tests__/schemas.test.ts` `apps/web/features/creditNotes/__tests__/creditNotePricing.integration.test.ts` `apps/web/features/creditNotes/components/CreditNoteForm/__tests__/CreditNotePricingSection.test.tsx`
+Enforced by: `packages/core/__tests__/decimal.test.ts` `packages/core/__tests__/money.test.ts` `apps/web/database/__tests__/decimalColumns.test.ts` `apps/web/features/invoices/__tests__/schemas.test.ts` `apps/web/features/invoices/__tests__/invoiceDecimals.integration.test.ts` `apps/web/features/api/__tests__/routes.integration.test.ts` `apps/web/features/proposals/__tests__/schemas.test.ts` `apps/web/features/proposals/__tests__/proposalPricing.integration.test.ts` `apps/web/features/creditNotes/__tests__/schemas.test.ts` `apps/web/features/creditNotes/__tests__/creditNotePricing.integration.test.ts` `apps/web/features/expenses/__tests__/schemas.test.ts` `apps/web/features/expenses/__tests__/mutations.integration.test.ts` `apps/web/features/settings/tax-rates/__tests__/schemas.test.ts` `apps/web/features/settings/tax-rates/__tests__/mutations.integration.test.ts` `apps/web/features/settings/tax-rates/components/TaxRatesSettingsPage/__tests__/TaxRateFormDialog.test.tsx` `apps/web/features/settings/invoicing/__tests__/schemas.test.ts` `apps/web/features/settings/invoicing/__tests__/mutations.integration.test.ts`
 
 ### Requirement: Displayed digits follow the table
 
@@ -232,26 +217,19 @@ range, so the refusal of a result too large to hold does not cover them: `parseA
 sum of many credit notes or of much unbilled work beyond the safe range, instead of failing the page
 that shows it. The operations and `toMajorUnits` refuse such a number.
 
-Each kind of document has its own calculator, because their rules may come to differ:
-`calculateInvoiceTotal.ts`, `calculateProposalTotal.ts` and `calculateCreditNoteTotal.ts`. Each
-prices what is stored and the live totals of its form. The invoice one prices every invoice, whether
-typed, raised from a proposal, billed from unbilled work or generated from a recurring schedule. A
-credit note has no discount of its own, only those of its lines, and is priced in the currency of
-its invoice. A line's unit price is stored as an amount and reaches the calculator through
-`toMajorUnits`.
+A quantity or a percentage is decimal text from the control to its column and from the column to the
+formatter. Its limits are those of the column, `QUANTITY_DECIMALS` and the constants beside it in
+`packages/core/money.ts`, and the length of the text is checked before its value. A column pads what
+it returns with zeros, which `toPlainDecimal` and the formatters drop. The line items of a recurring
+schedule are numbers instead, and its form checks them itself: it takes two decimals, and any number
+of digits before them.
 
-A document too large to hold is refused by the action that saves it. A job has no action to answer:
-that of a recurring schedule fails and raises no invoice, and the nightly sweep skips the invoice it
-cannot add a late fee to and logs it.
+Every page, document, report and CSV file shows quantities and percentages without trailing zeros.
+The public API returns them as numbers, which hold every percentage, and a quantity of up to 15
+digits. The archive of a data export holds the text of the column as it is.
 
-The `unbilled-work` capability values time, expenses and the overage of a retainer with the same
-operations.
-
-The average on the credit notes page is the mean of the notes in the currency with the largest sum,
-rounded once (`summarizeCreditNotes.ts`).
-
-The tax-rate list shows percentages through `formatPercentage`. Documents print the quantity and the
-percentages of a line as the database returns them, and print unit prices as amounts.
+The `document-pricing` capability prices documents with these operations, and `unbilled-work` values
+time, expenses and the overage of a retainer.
 
 ## Decisions
 
@@ -282,6 +260,12 @@ a scale stored beside each amount, or a constant at each call site.
 A client whose currency is withdrawn, as the lev was, still has a phone number to correct and
 invoices to settle. Rejected: refusing every write in it, which would freeze those records;
 accepting it on a new record, which would start new business in a currency that has ended.
+
+### D6: Refuse a value that would have to be rounded
+
+PostgreSQL rounds a value with more decimals than its column keeps, and says nothing. The document
+would then be priced from a quantity or a percentage nobody typed. Rejected: rounding with a
+warning, which leaves the user to find out what was stored.
 
 ## Known limits
 

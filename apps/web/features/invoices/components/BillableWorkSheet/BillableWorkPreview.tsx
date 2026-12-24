@@ -2,6 +2,7 @@
 
 import {
   formatCurrency,
+  formatQuantity,
   getAmountDigits,
   priceLine,
   toMajorUnits,
@@ -108,7 +109,7 @@ const BillableWorkPreview = ({ plan, locale }: BillableWorkPreviewProps) => {
               <TableRow key={toLineKey(line)}>
                 <TableCell>{line.description}</TableCell>
                 <TableCell className="text-right tabular-nums">
-                  {line.quantity}
+                  {formatQuantity(line.quantity, locale)}
                   {line.unit ? ` ${line.unit}` : ""}
                 </TableCell>
                 <TableCell className="text-right tabular-nums">

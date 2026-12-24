@@ -4,7 +4,7 @@ import { Fragment, useMemo, useState, useTransition } from "react"
 
 import { useRouter } from "next/navigation"
 
-import { formatCentsForInput } from "@remit/core"
+import { formatCentsForInput, formatPercentage } from "@remit/core"
 
 import { useTranslation } from "@/lib/i18n"
 
@@ -321,7 +321,9 @@ const ExpensesListPage = ({ data }: ExpensesListPageProps) => {
               expense,
               expense.markupPercentage === null || expense.markupPercentage === "0"
                 ? null
-                : t("invoices.billable.markupSuffix", { percentage: expense.markupPercentage })
+                : t("invoices.billable.markupSuffix", {
+                    percentage: formatPercentage(expense.markupPercentage, locale)
+                  })
             )
           )}
           targets={data.billableTargets}

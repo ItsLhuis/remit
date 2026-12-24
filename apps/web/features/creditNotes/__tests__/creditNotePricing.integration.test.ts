@@ -10,6 +10,7 @@ import {
   makeLineItem,
   makeSettings,
   makeTaxRate,
+  makeTemplate,
   makeUser
 } from "@/tests/factories"
 import { database } from "@/tests/integration/database"
@@ -124,7 +125,7 @@ describe("the amounts of a credit note", () => {
 
     expect(creditNote.totalCents).toBe(15)
     expect(lines).toEqual([
-      expect.objectContaining({ quantity: "0.29", unitPriceCents: 50, totalCents: 15 })
+      expect.objectContaining({ quantity: "0.290000", unitPriceCents: 50, totalCents: 15 })
     ])
     expect(settled?.status).toBe("paid")
   })
@@ -153,15 +154,15 @@ describe("the amounts of a credit note", () => {
 
     expect(lines).toEqual([
       expect.objectContaining({
-        discountPercentage: "10.00",
-        taxPercentageSnapshot: "23.00",
+        discountPercentage: "10.000000",
+        taxPercentageSnapshot: "23.000000",
         subtotalCents: 9000,
         taxAmountCents: 2070,
         totalCents: 11_070
       }),
       expect.objectContaining({
         discountAmountCents: 500,
-        taxPercentageSnapshot: "0.00",
+        taxPercentageSnapshot: "0.000000",
         subtotalCents: 9500,
         taxAmountCents: 0,
         totalCents: 9500
@@ -172,6 +173,66 @@ describe("the amounts of a credit note", () => {
       taxAmountCents: 2070,
       totalCents: 20_570
     })
+  })
+
+  // 1.234567 × 100.00 is 123.46, which 12.5 % takes 15.43 off, and 9.975 % of the 108.03 left is
+  // 10.78. The built-in layout has no discount column, so the owner's template has to place it.
+  test("prints six decimals and the discount of a line on the document", async () => {
+    const { createCreditNote } = await import("../mutations")
+    const { buildCreditNotePdfDocument } = await import("../pdfDocument")
+
+    const invoice = await makeInvoice({ status: "sent", currency: "EUR", totalCents: 30_000 })
+    const taxRate = await makeTaxRate({ percentage: "9.975" })
+
+    await makeTemplate({
+      type: "credit_note",
+      isDefault: true,
+      blocks: [
+        {
+          id: "line-items",
+          type: "table",
+          layout: { x: 0, y: 0, width: 696, height: 240 },
+          hidden: false,
+          locked: false,
+          content: {
+            source: "lineItems",
+            columns: [
+              { id: "quantity", header: "Qty", width: null, binding: "lineItem.quantity" },
+              { id: "discount", header: "Discount", width: null, binding: "lineItem.discount" },
+              { id: "tax", header: "Tax", width: null, binding: "lineItem.taxPercentage" },
+              { id: "total", header: "Total", width: null, binding: "lineItem.total" }
+            ],
+            rows: []
+          }
+        }
+      ]
+    })
+
+    await createCreditNote({
+      invoiceId: invoice.id,
+      reason: "",
+      lineItems: [
+        makeLineItemInput({
+          quantity: "1.234567",
+          discountKind: "percentage",
+          discountPercentage: "12.5",
+          taxRateId: taxRate.id
+        }),
+        makeLineItemInput({ discountKind: "fixed", discountAmount: "5.00" })
+      ]
+    })
+
+    const { creditNote } = await readCreditNote()
+    const document = await buildCreditNotePdfDocument(creditNote.id)
+
+    const cells = [...(document?.html ?? "").matchAll(/<td[^>]*>([^<]*)<\/td>/g)].map(
+      ([, text]) => text
+    )
+
+    expect(cells).toEqual([
+      ...["1.234567", "12.5%", "9.975%", "€118.81"],
+      ...["1", "€5.00", "0%", "€95.00"]
+    ])
   })
 
   test("shows the quantities and percentages of a credit note without trailing zeros", async () => {

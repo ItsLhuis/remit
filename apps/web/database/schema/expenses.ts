@@ -36,7 +36,7 @@ export const expenses = pgTable(
       onDelete: "set null"
     }),
     rebillable: boolean("rebillable").notNull().default(false),
-    markupPercentage: numeric("markup_percentage", { precision: 5, scale: 2 }),
+    markupPercentage: numeric("markup_percentage", { precision: 9, scale: 6 }),
     invoicedInId: uuid("invoiced_in_id").references(() => invoices.id, { onDelete: "set null" }),
     ...softDelete,
     ...timestamps
@@ -61,7 +61,7 @@ export const expenses = pgTable(
     check("chk_expenses_amount", sql`${table.amountCents} >= 0`),
     check(
       "chk_expenses_markup",
-      sql`${table.markupPercentage} IS NULL OR (${table.markupPercentage} >= 0 AND ${table.markupPercentage} <= 1000)`
+      sql`${table.markupPercentage} IS NULL OR (${table.markupPercentage} >= 0 AND ${table.markupPercentage} < 1000)`
     )
   ]
 )

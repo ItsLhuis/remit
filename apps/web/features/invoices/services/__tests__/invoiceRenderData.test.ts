@@ -54,12 +54,12 @@ function makeLineItem(overrides: Partial<InvoiceRenderLineItem> = {}): InvoiceRe
   return {
     description: "Design work",
     unit: "hour",
-    quantity: "10.00",
+    quantity: "10.000000",
     unitPriceCents: 10_000,
     discountType: null,
     discountPercentage: null,
     discountAmountCents: null,
-    taxPercentageSnapshot: "23.00",
+    taxPercentageSnapshot: "23.000000",
     subtotalCents: 100_000,
     taxAmountCents: 23_000,
     totalCents: 123_000,
@@ -106,14 +106,54 @@ describe("buildInvoiceRenderData", () => {
     expect(buildInvoiceRenderData(makeInput()).values["invoice.credited"]).toBe("")
   })
 
-  test("renders a percentage line discount as a percentage", () => {
+  test("prints the quantity and the percentages of a line without trailing zeros", () => {
     const data = buildInvoiceRenderData(
       makeInput({
-        lineItems: [makeLineItem({ discountType: "percentage", discountPercentage: "10.00" })]
+        lineItems: [
+          makeLineItem(),
+          makeLineItem({ quantity: "1.234567", taxPercentageSnapshot: "9.975000" })
+        ]
       })
     )
 
-    expect(data.lineItems?.[0]?.["lineItem.discount"]).toBe("10.00%")
+    expect(
+      data.lineItems?.map((item) => [item["lineItem.quantity"], item["lineItem.taxPercentage"]])
+    ).toEqual([
+      ["10", "23%"],
+      ["1.234567", "9.975%"]
+    ])
+  })
+
+  test("prints numbers the way the locale of the document does", () => {
+    const data = buildInvoiceRenderData(
+      makeInput({
+        locale: "de-DE",
+        lineItems: [
+          makeLineItem({
+            quantity: "1.500000",
+            taxPercentageSnapshot: "9.975000",
+            discountType: "percentage",
+            discountPercentage: "12.500000"
+          })
+        ]
+      })
+    )
+
+    expect(data.lineItems?.[0]).toMatchObject({
+      "lineItem.quantity": "1,5",
+      "lineItem.taxPercentage": "9,975%",
+      "lineItem.discount": "12,5%"
+    })
+  })
+
+  test("renders a percentage line discount as a percentage", () => {
+    const data = buildInvoiceRenderData(
+      makeInput({
+        lineItems: [makeLineItem({ discountType: "percentage", discountPercentage: "10.000000" })]
+      })
+    )
+
+    expect(data.lineItems?.[0]?.["lineItem.discount"]).toBe("10%")
   })
 
   test("renders a fixed line discount as money", () => {

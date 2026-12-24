@@ -1,6 +1,6 @@
 import { z } from "zod"
 
-import { isValidAmount } from "@remit/core"
+import { isPercentage, isValidAmount, PERCENTAGE_DECIMALS } from "@remit/core"
 
 import i18n from "@/lib/i18n/i18n"
 
@@ -55,17 +55,16 @@ const defaultHourlyRateSchema = z
     message: i18n.t("settings.invoicing.validation.defaultHourlyRateInvalid")
   })
 
-const LATE_FEE_PERCENTAGE_PATTERN = /^\d+(\.\d{1,2})?$/
-
 const lateFeeTypeSchema = z.enum(["percentage", "fixed"])
 
 const lateFeePercentageSchema = z
   .string()
   .trim()
-  .refine(
-    (value) => value === "" || (LATE_FEE_PERCENTAGE_PATTERN.test(value) && Number(value) <= 100),
-    { message: i18n.t("settings.invoicing.validation.lateFeePercentageInvalid") }
-  )
+  .refine((value) => value === "" || isPercentage(value), {
+    message: i18n.t("settings.invoicing.validation.lateFeePercentageInvalid", {
+      decimals: PERCENTAGE_DECIMALS
+    })
+  })
 
 const lateFeeAmountSchema = z
   .string()

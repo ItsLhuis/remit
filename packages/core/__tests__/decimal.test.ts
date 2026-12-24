@@ -36,6 +36,13 @@ describe("parseDecimal", () => {
     expect(parseDecimal("1.0", { scale: 0 })).toBeNull()
   })
 
+  test("refuses more digits before the point than it is told to take, leading zeros aside", () => {
+    expect(parseDecimal("-99.5", { scale: 1, wholeDigits: 2 })).toEqual({ units: -995n, scale: 1 })
+    expect(parseDecimal("0099", { scale: 0, wholeDigits: 2 })).toEqual({ units: 99n, scale: 0 })
+    expect(parseDecimal("100", { scale: 1, wholeDigits: 2 })).toBeNull()
+    expect(parseDecimal("-100", { scale: 1, wholeDigits: 2 })).toBeNull()
+  })
+
   test.each([
     "",
     " ",

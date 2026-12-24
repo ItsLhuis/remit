@@ -1,5 +1,7 @@
 import { asc, desc, isNull } from "drizzle-orm"
 
+import { toPlainDecimal } from "@remit/core"
+
 import { database } from "@/database"
 import { taxRates } from "@/database/schema"
 
@@ -45,7 +47,7 @@ export function toTaxRateListItem(row: TaxRateRow): TaxRateListItem {
   return {
     id: row.id,
     name: row.name,
-    percentage: Number(row.percentage),
+    percentage: toPlainDecimal(row.percentage),
     isDefault: row.isDefault
   }
 }

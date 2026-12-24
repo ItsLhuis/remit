@@ -7,6 +7,9 @@ import {
   isValidAmount,
   normalizeDecimal,
   parseAmountToCents,
+  PERCENTAGE_DECIMALS,
+  QUANTITY_DECIMALS,
+  QUANTITY_WHOLE_DIGITS,
   toPlainDecimal
 } from "@remit/core"
 
@@ -30,10 +33,6 @@ const PROPOSAL_REJECTION_REASON_MAX_LENGTH = 1000
 const PROPOSAL_TOKEN_MAX_LENGTH = 128
 const PROPOSAL_EMAIL_MAX_LENGTH = 320
 const OTP_CODE_PATTERN = /^\d{6}$/
-
-// The decimals the `numeric` columns keep.
-const QUANTITY_SCALE = 2
-const PERCENTAGE_SCALE = 2
 
 export const PROPOSAL_STATUS_VALUES = ["draft", "sent", "accepted", "rejected"] as const
 export type ProposalStatus = (typeof PROPOSAL_STATUS_VALUES)[number]
@@ -63,16 +62,19 @@ const optionalAmountSchema = z
 const quantitySchema = z
   .string()
   .trim()
-  .refine((value) => isQuantity(value, QUANTITY_SCALE), {
-    message: i18n.t("proposals.validation.quantityInvalid")
+  .refine(isQuantity, {
+    message: i18n.t("proposals.validation.quantityInvalid", {
+      digits: QUANTITY_WHOLE_DIGITS,
+      decimals: QUANTITY_DECIMALS
+    })
   })
   .transform(toPlainDecimal)
 
 const optionalPercentageSchema = z
   .string()
   .trim()
-  .refine((value) => value === "" || isPercentage(value, PERCENTAGE_SCALE), {
-    message: i18n.t("proposals.validation.percentageInvalid")
+  .refine((value) => value === "" || isPercentage(value), {
+    message: i18n.t("proposals.validation.percentageInvalid", { decimals: PERCENTAGE_DECIMALS })
   })
   .transform(normalizeDecimal)
 

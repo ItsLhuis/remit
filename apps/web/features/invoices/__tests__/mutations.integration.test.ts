@@ -263,7 +263,7 @@ describe("invoice mutations", () => {
     const [stored] = await database.select().from(invoices)
     const lines = await listInvoiceLines(stored?.id ?? "")
 
-    expect(lines[0]?.taxPercentageSnapshot).toBe("23.00")
+    expect(lines[0]?.taxPercentageSnapshot).toBe("23.000000")
     expect(stored?.taxAmountCents).toBe(23000)
     expect(stored?.totalCents).toBe(123000)
   })
@@ -597,7 +597,7 @@ describe("invoice conversion from an accepted proposal", () => {
     expect(stored?.projectId).toBe(project.id)
     expect(stored?.totalCents).toBe(123000)
     expect(lines[0]?.description).toBe("Discovery workshop")
-    expect(lines[0]?.taxPercentageSnapshot).toBe("23.00")
+    expect(lines[0]?.taxPercentageSnapshot).toBe("23.000000")
   })
 
   test("keeps the proposal's snapshot even when the tax rate has since changed", async () => {
@@ -625,7 +625,7 @@ describe("invoice conversion from an accepted proposal", () => {
     const [stored] = await database.select().from(invoices)
     const lines = await listInvoiceLines(stored?.id ?? "")
 
-    expect(lines[0]?.taxPercentageSnapshot).toBe("23.00")
+    expect(lines[0]?.taxPercentageSnapshot).toBe("23.000000")
     expect(stored?.taxAmountCents).toBe(23000)
   })
 

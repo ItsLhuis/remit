@@ -95,27 +95,27 @@ describe("expenseFormSchema markup", () => {
       markupPercentage: "0"
     })
 
-    expect(result.markupPercentage).toBe(0)
+    expect(result.markupPercentage).toBe("0")
   })
 
-  test("accepts a markup at the upper bound the check constraint allows", () => {
-    const result = expenseFormSchema.parse({
-      ...formInput,
-      rebillable: true,
-      markupPercentage: "1000"
-    })
+  test("keeps the six decimals of a markup and drops its trailing zeros", () => {
+    const parse = (markupPercentage: string) =>
+      expenseFormSchema.parse({ ...formInput, rebillable: true, markupPercentage }).markupPercentage
 
-    expect(result.markupPercentage).toBe(1000)
+    expect(parse("999.999999")).toBe("999.999999")
+    expect(parse("12.500000")).toBe("12.5")
   })
 
-  test("rejects a markup above the upper bound", () => {
+  test.each(["1000", "1000.01", "12.3456789", "1e2"])("refuses the markup %j", (markup) => {
     const result = expenseFormSchema.safeParse({
       ...formInput,
       rebillable: true,
-      markupPercentage: "1000.01"
+      markupPercentage: markup
     })
 
-    expect(result.success).toBe(false)
+    expect(result.error?.issues.map(({ message }) => message)).toEqual([
+      "Markup must be 0 or more, below 1000, with at most 6 decimals"
+    ])
   })
 
   test("rejects a negative markup", () => {

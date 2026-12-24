@@ -24,7 +24,8 @@ vi.mock("../../../mutations", () => ({
 
 vi.mock("@/lib/i18n", () => ({
   useTranslation: () => ({
-    t: (key: string) => key,
+    t: (key: string, values?: Record<string, unknown>) =>
+      values ? `${key} ${JSON.stringify(values)}` : key,
     i18n: {},
     ready: true,
     locales: {}
@@ -73,6 +74,14 @@ describe("invoice late fee card", () => {
   })
 
   afterEach(cleanup)
+
+  test("shows the percentage a fee was charged at with every decimal it has", () => {
+    renderCard(makeLateFee({ policy: { kind: "percentage", percentage: "1.234567" } }))
+
+    expect(
+      screen.getByText('invoices.detail.lateFeePercentagePolicy {"percentage":"1.234567"}')
+    ).toBeInTheDocument()
+  })
 
   test("flags a charged fee the invoice's template leaves off the PDF", () => {
     renderCard(makeLateFee({ shownOnDocument: false }))

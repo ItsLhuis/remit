@@ -35,12 +35,12 @@ export const lineItems = pgTable(
     position: integer("position").notNull(),
     description: text("description").notNull(),
     unit: text("unit"),
-    quantity: numeric("quantity", { precision: 10, scale: 2 }).notNull(),
+    quantity: numeric("quantity", { precision: 20, scale: 6 }).notNull(),
     unitPriceCents: bigint("unit_price_cents", { mode: "number" }).notNull(),
     discountType: discountType("discount_type"),
-    discountPercentage: numeric("discount_percentage", { precision: 5, scale: 2 }),
+    discountPercentage: numeric("discount_percentage", { precision: 9, scale: 6 }),
     discountAmountCents: bigint("discount_amount_cents", { mode: "number" }),
-    taxPercentageSnapshot: numeric("tax_percentage_snapshot", { precision: 5, scale: 2 })
+    taxPercentageSnapshot: numeric("tax_percentage_snapshot", { precision: 9, scale: 6 })
       .notNull()
       .default("0"),
     subtotalCents: bigint("subtotal_cents", { mode: "number" }).notNull().default(0),

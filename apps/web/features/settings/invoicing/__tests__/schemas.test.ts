@@ -156,15 +156,30 @@ test("accepts an enabled percentage policy with a grace period and a cap", () =>
   expect(result.success).toBe(true)
 })
 
-test("rejects a late-fee percentage above one hundred", () => {
+test("accepts a late-fee percentage of six decimals", () => {
   const result = invoicingSettingsSchema.safeParse({
     ...validInvoicingSettings,
     lateFeeEnabled: true,
-    lateFeePercentage: "120"
+    lateFeePercentage: "1.234567"
   })
 
-  expect(result.success).toBe(false)
+  expect(result.success).toBe(true)
 })
+
+test.each(["120", "100.000001", "1.2345678", "-1", "7."])(
+  "refuses the late-fee percentage %j",
+  (lateFeePercentage) => {
+    const result = invoicingSettingsSchema.safeParse({
+      ...validInvoicingSettings,
+      lateFeeEnabled: true,
+      lateFeePercentage
+    })
+
+    expect(result.error?.issues.map(({ message }) => message)).toEqual([
+      "Enter a percentage between 0 and 100 with at most 6 decimals."
+    ])
+  }
+)
 
 test("rejects a grace period longer than a year", () => {
   const result = invoicingSettingsSchema.safeParse({

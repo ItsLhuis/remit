@@ -1,4 +1,4 @@
-import { formatCentsForInput } from "@remit/core"
+import { formatCentsForInput, normalizeDecimal } from "@remit/core"
 
 import { database } from "@/database"
 
@@ -62,7 +62,7 @@ export function toInvoicingSettingsFormData(
     // `percentage` is the shape a statutory late fee usually takes. It reaches the column only when
     // the operator fills the amount beside it.
     lateFeeType: row?.lateFeeType ?? "percentage",
-    lateFeePercentage: row?.lateFeePercentage ?? "",
+    lateFeePercentage: normalizeDecimal(row?.lateFeePercentage ?? null) ?? "",
     lateFeeAmount: formatCentsForInput(row?.lateFeeAmountCents ?? null),
     lateFeeGraceDays: row?.lateFeeGraceDays ?? 0,
     lateFeeMax: formatCentsForInput(row?.lateFeeMaxCents ?? null)

@@ -4316,8 +4316,6 @@ export type Translations = {
         nameRequired: string
         nameTooLong: string
         percentageInvalid: string
-        percentageRange: string
-        percentagePrecision: string
         idInvalid: string
       }
     }

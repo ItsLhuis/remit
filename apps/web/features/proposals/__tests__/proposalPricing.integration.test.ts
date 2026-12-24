@@ -140,7 +140,7 @@ describe("the amounts of a proposal", () => {
 
     expect(proposal.totalCents).toBe(15)
     expect(lines).toEqual([
-      expect.objectContaining({ quantity: "0.29", unitPriceCents: 50, totalCents: 15 })
+      expect.objectContaining({ quantity: "0.290000", unitPriceCents: 50, totalCents: 15 })
     ])
   })
 
@@ -178,6 +178,40 @@ describe("the amounts of a proposal", () => {
         })
       }
     })
+  })
+
+  // 1.234567 × 100.00 is 123.46, and 9.975 % of that is 12.32.
+  test("carries six decimals from the form to the document and back", async () => {
+    const { createProposal, updateProposal } = await import("../mutations")
+    const { getProposalForEdit } = await import("../queries")
+    const { buildProposalDocumentData } = await import("../documentData")
+
+    const project = await makeProject()
+    const taxRate = await makeTaxRate({ percentage: "9.975" })
+
+    await createProposal(
+      makeProposalInput({
+        projectId: project.id,
+        lineItems: [makeLineItemInput({ quantity: "1.234567", taxRateId: taxRate.id })]
+      })
+    )
+
+    const { proposal } = await readProposal()
+    const form = await getProposalForEdit({ id: proposal.id })
+    const document = await buildProposalDocumentData(proposal.id)
+
+    expect(form?.lineItems).toEqual([expect.objectContaining({ quantity: "1.234567" })])
+    expect(document?.renderData.lineItems).toEqual([
+      expect.objectContaining({
+        "lineItem.quantity": "1.234567",
+        "lineItem.taxPercentage": "9.975%",
+        "lineItem.total": "€135.78"
+      })
+    ])
+
+    const saved = await updateProposal(form)
+
+    expect(saved).toEqual({ data: { proposal: form } })
   })
 
   test("shows the quantities and percentages of a proposal without trailing zeros", async () => {

@@ -1,7 +1,7 @@
 import { and, eq, gte, inArray, isNotNull, isNull, lt, sql, type SQL } from "drizzle-orm"
 import { alias } from "drizzle-orm/pg-core"
 
-import { formatMonthYear } from "@remit/core"
+import { formatMonthYear, formatPercentage } from "@remit/core"
 
 import { t } from "@/lib/i18n/server"
 
@@ -63,7 +63,7 @@ export async function getReportsPageData(input: unknown): Promise<ReportsPageDat
 
   const [result, filterOptions] = await Promise.all([
     getReportResult(query, defaults),
-    getReportFilterOptions()
+    getReportFilterOptions(defaults.defaultLocale)
   ])
 
   return { query, result, filterOptions, defaults }
@@ -99,7 +99,7 @@ export async function getReportResult(
     case "revenueByMonth":
       return aggregateRevenue(await listRevenueRows(query, defaults, "month"), "key")
     case "revenueByTaxRate":
-      return aggregateRevenueByTaxRate(await listTaxRows(query))
+      return aggregateRevenueByTaxRate(await listTaxRows(query, defaults))
     case "timeByProject":
       return aggregateTimeByProject(await listTimeRows(query, defaults), {
         billable: t("reports.time.billable"),
@@ -108,7 +108,7 @@ export async function getReportResult(
     case "expensesByCategory":
       return aggregateExpensesByCategory(await listExpenseRows(query))
     case "taxSummary":
-      return aggregateTaxSummary(await listTaxRows(query))
+      return aggregateTaxSummary(await listTaxRows(query, defaults))
   }
 }
 
@@ -155,7 +155,7 @@ export async function getReportExportArtifact(id: string): Promise<ReportExportA
   }
 }
 
-async function getReportFilterOptions(): Promise<ReportFilterOptions> {
+async function getReportFilterOptions(locale: string): Promise<ReportFilterOptions> {
   const [clientRows, projectRows, taxRateRows] = await Promise.all([
     database
       .select({ id: clients.id, name: clients.name })
@@ -185,7 +185,7 @@ async function getReportFilterOptions(): Promise<ReportFilterOptions> {
       id: row.id,
       label: t("reports.filters.taxRateOption", {
         name: row.name,
-        percentage: Number(row.percentage)
+        percentage: formatPercentage(row.percentage, locale)
       })
     }))
   }
@@ -292,7 +292,10 @@ function buildRevenueConditions(query: ReportQuery): SQL[] {
 // note lines that gave it back — so their totals reconcile with each other by construction. Credit
 // note lines are keyed by the same rate bucket and subtracted there rather than netted per invoice,
 // which is what lets a rate that was only ever credited still appear as a row.
-async function listTaxRows(query: ReportQuery): Promise<TaxReportRow[]> {
+async function listTaxRows(
+  query: ReportQuery,
+  { defaultLocale }: ReportDefaults
+): Promise<TaxReportRow[]> {
   const [invoiced, credited] = await Promise.all([
     listInvoiceTaxLines(query),
     listCreditNoteTaxLines(query)
@@ -300,14 +303,14 @@ async function listTaxRows(query: ReportQuery): Promise<TaxReportRow[]> {
 
   return [
     ...invoiced.map((row) => ({
-      ...toTaxBucket(row),
+      ...toTaxBucket(row, defaultLocale),
       taxableCents: row.totalCents - row.taxAmountCents,
       taxCents: row.taxAmountCents,
       creditedTaxableCents: 0,
       creditedTaxCents: 0
     })),
     ...credited.map((row) => ({
-      ...toTaxBucket(row),
+      ...toTaxBucket(row, defaultLocale),
       taxableCents: 0,
       taxCents: 0,
       creditedTaxableCents: row.totalCents - row.taxAmountCents,
@@ -319,7 +322,7 @@ async function listTaxRows(query: ReportQuery): Promise<TaxReportRow[]> {
 type TaxLineRow = {
   taxRateId: string | null
   taxRateName: string | null
-  percentage: number
+  percentage: string
   currency: string
   totalCents: number
   taxAmountCents: number
@@ -329,12 +332,15 @@ type TaxLineRow = {
 // frozen at issue time, so a rate whose percentage was edited afterwards has charged two different
 // amounts under one name, and merging them would report a base at a rate it was never taxed at.
 function toTaxBucket(
-  row: TaxLineRow
+  row: TaxLineRow,
+  locale: string
 ): Pick<TaxReportRow, "key" | "label" | "sublabel" | "currency"> {
   return {
     key: `${row.taxRateId ?? "none"}:${row.percentage}`,
     label: row.taxRateName ?? t("reports.rows.noTaxRate"),
-    sublabel: t("reports.rows.percentage", { percentage: row.percentage }),
+    sublabel: t("reports.rows.percentage", {
+      percentage: formatPercentage(row.percentage, locale)
+    }),
     currency: row.currency
   }
 }
@@ -398,7 +404,7 @@ function toTaxLineRow(row: {
   return {
     taxRateId: row.taxRateId,
     taxRateName: row.taxRateName,
-    percentage: Number(row.percentage),
+    percentage: row.percentage,
     currency: row.currency,
     totalCents: Number(row.totalCents),
     taxAmountCents: Number(row.taxAmountCents)

@@ -6,6 +6,9 @@ import {
   isValidAmount,
   normalizeDecimal,
   parseAmountToCents,
+  PERCENTAGE_DECIMALS,
+  QUANTITY_DECIMALS,
+  QUANTITY_WHOLE_DIGITS,
   toPlainDecimal
 } from "@remit/core"
 
@@ -25,10 +28,6 @@ import {
 const CREDIT_NOTE_DESCRIPTION_MAX_LENGTH = 500
 const CREDIT_NOTE_UNIT_MAX_LENGTH = 50
 const CREDIT_NOTE_REASON_MAX_LENGTH = 2000
-
-// The decimals the `numeric` columns keep.
-const QUANTITY_SCALE = 2
-const PERCENTAGE_SCALE = 2
 
 export const CREDIT_NOTE_DISCOUNT_KINDS = ["none", "percentage", "fixed"] as const
 export type CreditNoteDiscountKind = (typeof CREDIT_NOTE_DISCOUNT_KINDS)[number]
@@ -53,16 +52,19 @@ const optionalAmountSchema = z
 const quantitySchema = z
   .string()
   .trim()
-  .refine((value) => isQuantity(value, QUANTITY_SCALE), {
-    message: i18n.t("creditNotes.validation.quantityInvalid")
+  .refine(isQuantity, {
+    message: i18n.t("creditNotes.validation.quantityInvalid", {
+      digits: QUANTITY_WHOLE_DIGITS,
+      decimals: QUANTITY_DECIMALS
+    })
   })
   .transform(toPlainDecimal)
 
 const optionalPercentageSchema = z
   .string()
   .trim()
-  .refine((value) => value === "" || isPercentage(value, PERCENTAGE_SCALE), {
-    message: i18n.t("creditNotes.validation.percentageInvalid")
+  .refine((value) => value === "" || isPercentage(value), {
+    message: i18n.t("creditNotes.validation.percentageInvalid", { decimals: PERCENTAGE_DECIMALS })
   })
   .transform(normalizeDecimal)
 

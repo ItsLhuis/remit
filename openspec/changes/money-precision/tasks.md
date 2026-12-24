@@ -19,8 +19,9 @@ before task 21. Until then every rescale between two currencies is exact, so the
 step or an upgrade note (`AGENTS.md`, owner decision 2).
 
 "Spec:" names the requirement a task adds or extends, with `write-spec`. Task 3 creates
-`openspec/specs/money/spec.md`, task 4 `card-payments`, task 8 `unbilled-work`, because `money`
-would pass the 300-line limit, and task 9 `currency-inheritance`, each as `draft`.
+`openspec/specs/money/spec.md`, task 4 `card-payments`, task 8 `unbilled-work` and task 10
+`document-pricing`, both because `money` would pass the 300-line limit, and task 9
+`currency-inheritance`, each as `draft`.
 
 ## Core
 
@@ -170,7 +171,7 @@ would pass the 300-line limit, and task 9 `currency-inheritance`, each as `draft
     and
     `IT features/invoices/__tests__/lateFees.integration.test.ts features/invoices/__tests__/lateFeeAdjustment.integration.test.ts`
 
-- [ ] 10. Widen quantities, percentages and exchange rates
+- [x] 10. Widen quantities, percentages and exchange rates
   - Do:
     - Schema scales from proposal section 1, with `pnpm database:generate`.
     - The three render-data services, the line-item tables, `InvoiceLateFeeCard.tsx`, the billing
@@ -182,7 +183,8 @@ would pass the 300-line limit, and task 9 `currency-inheritance`, each as `draft
       such a quantity reaches the insert and fails with the generic message and a logged error.
     - A credit note's PDF prints the discount of its lines. `creditNoteRenderData.ts` leaves it
       blank, on the belief that a credit note line has none.
-    - Spec: `money`, input that cannot be stored exactly is refused.
+    - Spec: `money`, input that cannot be stored exactly is refused. How a document is priced moves
+      to a new `document-pricing`, with what a line shows.
   - Done when: a line of 1.234567 hours at 9.975 % round-trips through the form, the PDF data and
     the API; seven decimals are refused in each form; "2.000000" and "23.000000%" appear nowhere.
   - Verify: `RESET`,
@@ -201,7 +203,7 @@ would pass the 300-line limit, and task 9 `currency-inheritance`, each as `draft
       while the server stores it, and the type checker cannot tell.
     - API v1 returns `unitPrice` and `quantity` as decimal strings, with the OpenAPI text and the
       MCP instructions to match.
-    - Spec: `money`, the API requirement, and unit prices in the input one.
+    - Spec: `document-pricing`, the API requirement. `money`, unit prices in the input one.
   - Done when: 0.0042 × 12,345 is billed as 51.85; the API returns `"0.0042"`; outside the
     migrations, `git grep -niE "unit_?price_?cents" -- apps packages tests` finds only the recurring
     blueprint.
@@ -374,7 +376,7 @@ would pass the 300-line limit, and task 9 `currency-inheritance`, each as `draft
     - `CHANGELOG.md` Unreleased, under Added, Changed and Fixed: correct amounts and card charges in
       every currency, prices below a cent, the API change, and the currency-change, client-balance
       and late-fee behaviour. No entry under Upgrade notes.
-    - Read the four specs against the code.
+    - Read the five specs against the code.
   - Done when: `git grep -nE "Math\.round|/ 100\b" -- apps/web packages` shows no money left outside
     `packages/core`; no rule tells a reader to use `Math.round`, `Number(...)` or `Intl` for money.
   - Verify:

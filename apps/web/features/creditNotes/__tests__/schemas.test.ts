@@ -81,18 +81,23 @@ test("gives quantities and percentages back as decimal text without trailing zer
     ...formInput,
     lineItems: [
       { ...lineItem, quantity: " 2.00 " },
-      { ...lineItem, quantity: "0.29", discountKind: "percentage", discountPercentage: "10.50" }
+      {
+        ...lineItem,
+        quantity: "1.234567",
+        discountKind: "percentage",
+        discountPercentage: "9.975000"
+      }
     ]
   })
 
-  expect(result.data?.lineItems.map(({ quantity }) => quantity)).toEqual(["2", "0.29"])
+  expect(result.data?.lineItems.map(({ quantity }) => quantity)).toEqual(["2", "1.234567"])
   expect(result.data?.lineItems.map(({ discountPercentage }) => discountPercentage)).toEqual([
     null,
-    "10.5"
+    "9.975"
   ])
 })
 
-test.each(["", "0", "0.00", "-1", "1.", "1.234", "1,5", "1e3"])(
+test.each(["", "0", "0.00", "-1", "1.", "1.2345678", "100000000000000", "1,5", "1e3"])(
   "refuses the quantity %j",
   (quantity) => {
     const result = creditNoteFormSchema.safeParse({
@@ -101,12 +106,12 @@ test.each(["", "0", "0.00", "-1", "1.", "1.234", "1,5", "1e3"])(
     })
 
     expect(result.error?.issues.map(({ message }) => message)).toEqual([
-      "Quantity must be a positive number"
+      "Quantity must be a positive number with at most 14 digits before the decimal point and 6 after it"
     ])
   }
 )
 
-test.each(["-5", "100.01", "7.", "9.975", "abc"])(
+test.each(["-5", "100.000001", "7.", "9.1234567", "abc"])(
   "refuses the discount percentage %j",
   (discountPercentage) => {
     const result = creditNoteFormSchema.safeParse({
@@ -115,7 +120,7 @@ test.each(["-5", "100.01", "7.", "9.975", "abc"])(
     })
 
     expect(result.error?.issues.map(({ message }) => message)).toEqual([
-      "Enter a percentage between 0 and 100"
+      "Enter a percentage between 0 and 100 with at most 6 decimals"
     ])
   }
 )

@@ -173,21 +173,24 @@ describe("expense mutations", () => {
   test("stores a markup on a rebillable expense", async () => {
     const { createExpense } = await import("../mutations")
 
-    await createExpense(expenseInput({ rebillable: true, markupPercentage: "12.5" }))
+    await createExpense(expenseInput({ rebillable: true, markupPercentage: "999.999999" }))
     const [row] = await database.select().from(expenses)
 
     expect(row?.rebillable).toBe(true)
-    expect(Number(row?.markupPercentage)).toBe(12.5)
+    expect(row?.markupPercentage).toBe("999.999999")
   })
 
   test("refuses a markup above the bound the check constraint enforces", async () => {
     const { createExpense } = await import("../mutations")
 
-    const result = await createExpense(expenseInput({ rebillable: true, markupPercentage: "1001" }))
+    const result = await createExpense(expenseInput({ rebillable: true, markupPercentage: "1000" }))
     const rows = await database.select().from(expenses)
 
-    expect("error" in result).toBe(true)
+    expect(result).toEqual({
+      error: "Markup must be 0 or more, below 1000, with at most 6 decimals"
+    })
     expect(rows).toHaveLength(0)
+    expect(mocks.loggerError).not.toHaveBeenCalled()
   })
 
   test("stores an expense whose marked-up amount is the largest there is", async () => {

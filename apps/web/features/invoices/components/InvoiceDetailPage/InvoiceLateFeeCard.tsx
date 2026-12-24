@@ -7,7 +7,7 @@ import { useRouter } from "next/navigation"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { Controller, useForm } from "react-hook-form"
 
-import { formatCentsForInput, formatCurrency, formatDate } from "@remit/core"
+import { formatCentsForInput, formatCurrency, formatDate, formatPercentage } from "@remit/core"
 
 import { useTranslation } from "@/lib/i18n"
 
@@ -44,7 +44,7 @@ import { InvoiceLateFeeOffDocumentAlert } from "./InvoiceLateFeeOffDocumentAlert
 // file-private helper sits above the component and cannot reach its `useTranslation` hook.
 type LateFeePolicyCopy = {
   unknown: string
-  percentage: (percentage: number) => string
+  percentage: (percentage: string) => string
   fixed: (amount: string) => string
 }
 
@@ -56,7 +56,9 @@ function describeLateFeePolicy(
 ): string {
   if (policy === null) return copy.unknown
 
-  if (policy.kind === "percentage") return copy.percentage(policy.percentage)
+  if (policy.kind === "percentage") {
+    return copy.percentage(formatPercentage(policy.percentage, locale))
+  }
 
   return copy.fixed(formatCurrency(policy.amountCents, currency, locale))
 }

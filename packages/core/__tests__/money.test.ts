@@ -7,6 +7,7 @@ import {
   compareAmounts,
   formatCentsForInput,
   getAmountDigits,
+  isMarkup,
   isPercentage,
   isQuantity,
   isValidAmount,
@@ -139,32 +140,42 @@ describe("isValidAmount", () => {
 })
 
 describe("isQuantity", () => {
-  test.each(["1", "0.01", "2.50", "99999999.99"])("accepts %j", (value) => {
-    expect(isQuantity(value, 2)).toBe(true)
+  test.each(["1", "0.01", "2.50", "1.234567", "0.000001", "99999999999999.999999"])(
+    "accepts %j",
+    (value) => {
+      expect(isQuantity(value)).toBe(true)
+    }
+  )
+
+  test.each(["", "0", "0.000000", "-1", "1.", "1,5", "1e3", " 1"])("refuses %j", (value) => {
+    expect(isQuantity(value)).toBe(false)
   })
 
-  test.each(["", "0", "0.00", "-1", "1.", "1.234", "1,5", "1e3", " 1"])("refuses %j", (value) => {
-    expect(isQuantity(value, 2)).toBe(false)
-  })
-
-  test("takes as many decimals as the caller stores", () => {
-    expect(isQuantity("1.234567", 6)).toBe(true)
-    expect(isQuantity("1.2345678", 6)).toBe(false)
+  test("refuses more digits than are stored on either side of the point", () => {
+    expect(isQuantity("1.2345678")).toBe(false)
+    expect(isQuantity("2.0000000")).toBe(false)
+    expect(isQuantity("100000000000000")).toBe(false)
+    expect(isQuantity("9".repeat(900_000))).toBe(false)
   })
 })
 
 describe("isPercentage", () => {
-  test.each(["0", "7.5", "99.99", "100", "100.00"])("accepts %j", (value) => {
-    expect(isPercentage(value, 2)).toBe(true)
+  test.each(["0", "7.5", "9.975", "99.999999", "100", "100.000000"])("accepts %j", (value) => {
+    expect(isPercentage(value)).toBe(true)
   })
 
-  test.each(["", "-5", "100.01", "7.", "9.975", "abc"])("refuses %j", (value) => {
-    expect(isPercentage(value, 2)).toBe(false)
+  test.each(["", "-5", "100.000001", "7.", "9.1234567", "1000", "abc"])("refuses %j", (value) => {
+    expect(isPercentage(value)).toBe(false)
+  })
+})
+
+describe("isMarkup", () => {
+  test.each(["0", "12.5", "250", "999.999999"])("accepts %j", (value) => {
+    expect(isMarkup(value)).toBe(true)
   })
 
-  test("takes as many decimals as the caller stores", () => {
-    expect(isPercentage("9.975", 6)).toBe(true)
-    expect(isPercentage("100.000001", 6)).toBe(false)
+  test.each(["", "-5", "1000", "0.1234567", "7.", "abc"])("refuses %j", (value) => {
+    expect(isMarkup(value)).toBe(false)
   })
 })
 

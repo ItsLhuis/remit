@@ -13,14 +13,20 @@ export function isDecimalText(value: string): value is `${number}` {
 
 // Given a scale, the result is at that scale and `scale` is the most decimals the text may write.
 // Trailing zeros count towards it: "1.500" typed as an amount of euros may mean one thousand five
-// hundred, so it is refused instead of read as 1.50.
-export function parseDecimal(value: string, options: { scale?: number } = {}): Decimal | null {
+// hundred, so it is refused instead of read as 1.50. `wholeDigits` is the most digits it may have
+// before the point, leading zeros aside. Both limits are checked on the length of the text, because
+// a BigInt of the hundreds of thousands of digits a request can carry is slow to make.
+export function parseDecimal(
+  value: string,
+  { scale: maxDecimals, wholeDigits }: { scale?: number; wholeDigits?: number } = {}
+): Decimal | null {
   if (!isDecimalText(value)) return null
 
   const [whole, fraction = ""] = value.split(".")
-  const scale = options.scale ?? fraction.length
+  const scale = maxDecimals ?? fraction.length
 
   if (fraction.length > scale) return null
+  if (wholeDigits !== undefined && whole.replace(/^-?0*/, "").length > wholeDigits) return null
 
   return { units: BigInt(`${whole}${fraction.padEnd(scale, "0")}`), scale }
 }

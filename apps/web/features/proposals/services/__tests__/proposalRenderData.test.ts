@@ -48,12 +48,12 @@ function makeLineItem(overrides: Partial<ProposalRenderLineItem> = {}): Proposal
   return {
     description: "Discovery workshop",
     unit: "day",
-    quantity: "2.00",
+    quantity: "2.000000",
     unitPriceCents: 50_000,
     discountType: null,
     discountPercentage: null,
     discountAmountCents: null,
-    taxPercentageSnapshot: "23.00",
+    taxPercentageSnapshot: "23.000000",
     subtotalCents: 100_000,
     taxAmountCents: 23_000,
     totalCents: 123_000,
@@ -88,14 +88,32 @@ describe("buildProposalRenderData", () => {
     expect(values["proposal.validUntil"]).not.toBe("")
   })
 
-  test("renders a percentage line discount as a percentage", () => {
+  test("prints the quantity and the percentages of a line without trailing zeros", () => {
     const data = buildProposalRenderData(
       makeInput({
-        lineItems: [makeLineItem({ discountType: "percentage", discountPercentage: "15.00" })]
+        lineItems: [
+          makeLineItem(),
+          makeLineItem({ quantity: "1.234567", taxPercentageSnapshot: "9.975000" })
+        ]
       })
     )
 
-    expect(data.lineItems?.[0]?.["lineItem.discount"]).toBe("15.00%")
+    expect(
+      data.lineItems?.map((item) => [item["lineItem.quantity"], item["lineItem.taxPercentage"]])
+    ).toEqual([
+      ["2", "23%"],
+      ["1.234567", "9.975%"]
+    ])
+  })
+
+  test("renders a percentage line discount as a percentage", () => {
+    const data = buildProposalRenderData(
+      makeInput({
+        lineItems: [makeLineItem({ discountType: "percentage", discountPercentage: "15.000000" })]
+      })
+    )
+
+    expect(data.lineItems?.[0]?.["lineItem.discount"]).toBe("15%")
   })
 
   test("renders a fixed line discount as money", () => {

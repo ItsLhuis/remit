@@ -1843,7 +1843,7 @@ export const english: Language = {
         dateInvalid: "Enter a valid date",
         projectInvalid: "Select a valid project",
         clientInvalid: "Select a valid client",
-        markupInvalid: "Markup must be between 0 and {max}",
+        markupInvalid: "Markup must be 0 or more, below {max}, with at most {decimals} decimals",
         markupRequiresRebillable: "A markup only applies to a rebillable expense",
         receiptKeyInvalid: "Invalid receipt",
         receiptFilenameRequired: "The receipt needs a filename",
@@ -2069,10 +2069,11 @@ export const english: Language = {
         descriptionRequired: "Description is required.",
         descriptionTooLong:
           "Description must be {count, plural, one {# character} other {# characters}} or fewer.",
-        quantityInvalid: "Enter a quantity greater than zero, such as 1 or 2.50.",
+        quantityInvalid:
+          "Enter a quantity greater than zero with at most {digits} digits before the decimal point and {decimals} after it.",
         amountInvalid: "Enter a valid amount such as 1500 or 1500.00.",
         amountRequired: "Enter an amount.",
-        percentageInvalid: "Enter a percentage between 0 and 100.",
+        percentageInvalid: "Enter a percentage between 0 and 100 with at most {decimals} decimals.",
         dateInvalid: "Enter a valid date.",
         idInvalid: "Invalid proposal.",
         projectRequired: "Select a project.",
@@ -2702,10 +2703,11 @@ export const english: Language = {
       validation: {
         descriptionRequired: "Description is required",
         descriptionTooLong: "Description must be {count} characters or fewer",
-        quantityInvalid: "Quantity must be a positive number",
+        quantityInvalid:
+          "Quantity must be a positive number with at most {digits} digits before the decimal point and {decimals} after it",
         amountInvalid: "Enter a valid amount",
         amountRequired: "Amount is required",
-        percentageInvalid: "Enter a percentage between 0 and 100",
+        percentageInvalid: "Enter a percentage between 0 and 100 with at most {decimals} decimals",
         dateInvalid: "Enter a valid date",
         dueDateBeforeIssueDate: "Due date cannot be before the issue date",
         idInvalid: "Invoice not found",
@@ -2960,10 +2962,11 @@ export const english: Language = {
         descriptionRequired: "Description is required",
         descriptionTooLong: "Description must be {count} characters or fewer",
         unitTooLong: "Unit must be {count} characters or fewer",
-        quantityInvalid: "Quantity must be a positive number",
+        quantityInvalid:
+          "Quantity must be a positive number with at most {digits} digits before the decimal point and {decimals} after it",
         amountRequired: "Amount is required",
         amountInvalid: "Enter a valid amount",
-        percentageInvalid: "Enter a percentage between 0 and 100",
+        percentageInvalid: "Enter a percentage between 0 and 100 with at most {decimals} decimals",
         discountPercentageRequired: "Enter a discount percentage",
         discountAmountRequired: "Enter a discount amount",
         reasonTooLong: "Reason must be {count} characters or fewer",
@@ -3398,7 +3401,7 @@ export const english: Language = {
         taxRate: "Tax rate",
         allTaxRates: "All tax rates",
         projectOption: "{client} — {project}",
-        taxRateOption: "{name} ({percentage, number}%)"
+        taxRateOption: "{name} ({percentage}%)"
       },
       dimensions: {
         client: "Client",
@@ -3433,7 +3436,7 @@ export const english: Language = {
         noClient: "No client",
         noProject: "No project",
         noTaxRate: "No tax rate",
-        percentage: "{percentage, number}%"
+        percentage: "{percentage}%"
       },
       table: {
         currency: "Currency",
@@ -4401,7 +4404,8 @@ export const english: Language = {
         lateFeeGraceDaysHelp:
           "Days after the due date before a fee applies. 0 charges the day after.",
         lateFeeMax: "Maximum fee",
-        lateFeeMaxHelp: "Leave empty for no cap.",
+        lateFeeMaxHelp:
+          "Leave empty for no cap. A capped fee is charged only on invoices in your default currency.",
         lateFeeMaxPlaceholder: "No cap",
         documentDefaultsSection: "Document defaults",
         documentDefaultsSectionDescription:
@@ -4427,7 +4431,8 @@ export const english: Language = {
             "Next invoice number cannot be lower than the current next number ({number}).",
           paymentTermsDaysInvalid: "Payment terms must be a whole number from 0 to 365.",
           defaultHourlyRateInvalid: "Enter a valid hourly rate.",
-          lateFeePercentageInvalid: "Enter a percentage between 0 and 100.",
+          lateFeePercentageInvalid:
+            "Enter a percentage between 0 and 100 with at most {decimals} decimals.",
           lateFeeAmountInvalid: "Enter a valid amount.",
           lateFeeAmountRequired: "Enter the fee to charge.",
           lateFeeGraceDaysInvalid: "Enter a grace period between 0 and 365 days.",
@@ -4450,7 +4455,7 @@ export const english: Language = {
         name: "Name",
         namePlaceholder: "IVA 23%",
         percentage: "Percentage",
-        percentageHelp: "Use a value from 0 to 100 with up to two decimal places.",
+        percentageHelp: "Use a value from 0 to 100 with up to six decimal places.",
         percentageValue: "{percentage}%",
         defaultBadge: "Default",
         notDefaultBadge: "Available",
@@ -4485,9 +4490,8 @@ export const english: Language = {
           nameRequired: "Tax rate name is required.",
           nameTooLong:
             "Tax rate name must be {count, plural, one {# character} other {# characters}} or fewer.",
-          percentageInvalid: "Tax rate percentage must be a number.",
-          percentageRange: "Tax rate percentage must be from 0 to 100.",
-          percentagePrecision: "Tax rate percentage can use at most two decimal places.",
+          percentageInvalid:
+            "Tax rate percentage must be a number from 0 to 100 with at most {decimals} decimals.",
           idInvalid: "Invalid tax rate."
         }
       },

@@ -28,19 +28,14 @@ import {
 } from "@/components/ui"
 
 import { createTaxRate, updateTaxRate } from "../../mutations"
-import {
-  taxRateFormSchema,
-  type TaxRateFormInputValues,
-  type TaxRateFormValues,
-  type TaxRateListItem
-} from "../../schemas"
+import { taxRateFormSchema, type TaxRateFormInputValues, type TaxRateListItem } from "../../schemas"
 
 export type TaxRateFormState =
   { mode: "create" } | { mode: "edit"; taxRate: TaxRateListItem } | null
 
-const emptyTaxRateValues: TaxRateFormValues = {
+const emptyTaxRateValues: TaxRateFormInputValues = {
   name: "",
-  percentage: 0
+  percentage: "0"
 }
 
 type TaxRateFormDialogProps = {
@@ -56,8 +51,8 @@ const TaxRateFormDialog = ({ formState, onOpenChange, onSaved }: TaxRateFormDial
 
   const [isSaving, startSaving] = useTransition()
 
-  const form = useForm<TaxRateFormInputValues, unknown, TaxRateFormValues>({
-    resolver: zodResolver(taxRateFormSchema),
+  const form = useForm<TaxRateFormInputValues>({
+    resolver: zodResolver(taxRateFormSchema, {}, { raw: true }),
     mode: "onChange",
     defaultValues: emptyTaxRateValues
   })
@@ -78,7 +73,7 @@ const TaxRateFormDialog = ({ formState, onOpenChange, onSaved }: TaxRateFormDial
 
   const submitDisabled = isSaving || !isValid || (isEdit && !isDirty)
 
-  const onSubmit = (values: TaxRateFormValues) => {
+  const onSubmit = (values: TaxRateFormInputValues) => {
     if (!formState || submitDisabled) return
 
     const target = formState
@@ -147,10 +142,6 @@ const TaxRateFormDialog = ({ formState, onOpenChange, onSaved }: TaxRateFormDial
                 </Field>
               )}
             />
-            {/* An empty input becomes `NaN`, not `0` or `undefined`: `taxRateFormSchema` accepts 0
-                as a real rate, so mapping the empty field to it would let a blank input save as a
-                0% tax rate. `NaN` fails `z.number()` instead, which is what keeps the field
-                invalid until something is typed. */}
             <Controller
               name="percentage"
               control={form.control}
@@ -158,16 +149,8 @@ const TaxRateFormDialog = ({ formState, onOpenChange, onSaved }: TaxRateFormDial
                 <Field data-invalid={fieldState.invalid}>
                   <FieldLabel htmlFor={field.name}>{t("settings.taxRates.percentage")}</FieldLabel>
                   <NumberInput
+                    {...field}
                     id={field.name}
-                    name={field.name}
-                    ref={field.ref}
-                    value={Number.isNaN(field.value) ? "" : field.value}
-                    onBlur={field.onBlur}
-                    onChange={(event) =>
-                      field.onChange(
-                        event.target.value === "" ? Number.NaN : Number(event.target.value)
-                      )
-                    }
                     min={0}
                     max={100}
                     step={0.01}

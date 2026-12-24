@@ -166,6 +166,24 @@ describe("getReportsPageData: tax summary", () => {
     expect(getTotal(group, 0) + getTotal(group, 1)).toBe(invoice.totalCents)
   })
 
+  test("names a rate with every decimal it has", async () => {
+    const taxRate = await makeTaxRate({ name: "Combined", percentage: "9.123456" })
+    const invoice = await makeIssuedInvoice()
+
+    await makeLineItem({
+      invoiceId: invoice.id,
+      taxRateId: taxRate.id,
+      taxPercentageSnapshot: "9.123456"
+    })
+
+    const data = await getReportsPageData({ report: "taxSummary" })
+
+    expect(findGroup(data.result.groups, "EUR")?.rows).toEqual([
+      expect.objectContaining({ label: "Combined", sublabel: "9.123456%" })
+    ])
+    expect(data.filterOptions.taxRates).toEqual([{ id: taxRate.id, label: "Combined (9.123456%)" }])
+  })
+
   test("subtracts a credit note's tax from the rate it was raised at", async () => {
     const standard = await makeTaxRate({ name: "Standard", percentage: "23" })
     const invoice = await makeIssuedInvoice({ totalCents: 123_000, taxAmountCents: 23_000 })

@@ -7,6 +7,9 @@ import {
   isValidAmount,
   normalizeDecimal,
   parseAmountToCents,
+  PERCENTAGE_DECIMALS,
+  QUANTITY_DECIMALS,
+  QUANTITY_WHOLE_DIGITS,
   toPlainDecimal
 } from "@remit/core"
 
@@ -27,10 +30,6 @@ const INVOICE_DESCRIPTION_MAX_LENGTH = 500
 const INVOICE_UNIT_MAX_LENGTH = 50
 const INVOICE_NOTES_MAX_LENGTH = 5000
 const INVOICE_TOKEN_MAX_LENGTH = 128
-
-// The decimals the `numeric` columns keep.
-const QUANTITY_SCALE = 2
-const PERCENTAGE_SCALE = 2
 
 export const INVOICE_STATUS_VALUES = ["draft", "sent", "paid"] as const
 export type InvoiceStatus = (typeof INVOICE_STATUS_VALUES)[number]
@@ -71,16 +70,19 @@ const optionalAmountSchema = z
 const quantitySchema = z
   .string()
   .trim()
-  .refine((value) => isQuantity(value, QUANTITY_SCALE), {
-    message: i18n.t("invoices.validation.quantityInvalid")
+  .refine(isQuantity, {
+    message: i18n.t("invoices.validation.quantityInvalid", {
+      digits: QUANTITY_WHOLE_DIGITS,
+      decimals: QUANTITY_DECIMALS
+    })
   })
   .transform(toPlainDecimal)
 
 const optionalPercentageSchema = z
   .string()
   .trim()
-  .refine((value) => value === "" || isPercentage(value, PERCENTAGE_SCALE), {
-    message: i18n.t("invoices.validation.percentageInvalid")
+  .refine((value) => value === "" || isPercentage(value), {
+    message: i18n.t("invoices.validation.percentageInvalid", { decimals: PERCENTAGE_DECIMALS })
   })
   .transform(normalizeDecimal)
 
@@ -291,10 +293,7 @@ export const lateFeeAuditMetadataSchema = z.object({
   policy: z.discriminatedUnion("kind", [
     z.object({
       kind: z.literal("percentage"),
-      percentage: z
-        .string()
-        .regex(/^\d+(\.\d+)?$/)
-        .transform(Number)
+      percentage: z.string().regex(/^\d+(\.\d+)?$/)
     }),
     z.object({ kind: z.literal("fixed"), amountCents: z.number().int() })
   ])

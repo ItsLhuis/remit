@@ -108,8 +108,8 @@ export function handleInvoiceActionError(
 ): { error: string } {
   if (error instanceof ExpectedInvoiceError) return { error: error.message }
 
-  // The schema bounds neither a quantity nor a price, and a product of the two is only known to be
-  // too large once it is priced.
+  // The schema bounds no price, and the product of a quantity and a price is only known to be too
+  // large once it is priced.
   if (error instanceof UnsafeAmountError) return { error: t("invoices.errors.amountTooLarge") }
 
   logger.error({ action, userId, invoiceId, err: error }, "Invoice action failed")

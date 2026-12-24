@@ -193,7 +193,7 @@ describe("proposal mutations", () => {
     const [stored] = await database.select().from(proposals)
     const lines = await listProposalLines(stored?.id ?? "")
 
-    expect(lines[0]?.taxPercentageSnapshot).toBe("23.00")
+    expect(lines[0]?.taxPercentageSnapshot).toBe("23.000000")
     expect(stored?.taxAmountCents).toBe(23000)
     expect(stored?.totalCents).toBe(123000)
   })
@@ -289,7 +289,7 @@ describe("proposal mutations", () => {
     const [stored] = await database.select().from(proposals)
     const lines = await listProposalLines(stored?.id ?? "")
 
-    expect(lines[0]?.taxPercentageSnapshot).toBe("23.00")
+    expect(lines[0]?.taxPercentageSnapshot).toBe("23.000000")
     expect(stored?.taxAmountCents).toBe(23000)
   })
 

@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm"
 
-import { formatDay, formatNumber } from "@remit/core"
+import { formatDay, formatNumber, formatPercentage } from "@remit/core"
 
 import { t } from "@/lib/i18n/server"
 
@@ -78,7 +78,7 @@ async function buildDocumentFilters(
   const entityFilters = await Promise.all(
     REPORT_FILTERS[query.report].map(async (filter) => ({
       label: t(reportFilterLabelKeys[filter].label),
-      value: (await readFilterName(filter, query)) ?? t(reportFilterLabelKeys[filter].all)
+      value: (await readFilterName(filter, query, locale)) ?? t(reportFilterLabelKeys[filter].all)
     }))
   )
 
@@ -102,7 +102,11 @@ function formatRange(query: ReportQuery, locale: string, timeZone: string): stri
 // A filter pointing at a record that has since been deleted resolves to nothing, and the caller
 // falls back to the "all" label. Naming the id instead would print a uuid on a document handed to an
 // accountant; the audit entry keeps the id.
-async function readFilterName(filter: ReportFilterId, query: ReportQuery): Promise<string | null> {
+async function readFilterName(
+  filter: ReportFilterId,
+  query: ReportQuery,
+  locale: string
+): Promise<string | null> {
   if (filter === "client" && query.clientId) {
     const row = await database.query.clients.findFirst({
       columns: { name: true },
@@ -128,7 +132,10 @@ async function readFilterName(filter: ReportFilterId, query: ReportQuery): Promi
     })
 
     return row
-      ? t("reports.filters.taxRateOption", { name: row.name, percentage: Number(row.percentage) })
+      ? t("reports.filters.taxRateOption", {
+          name: row.name,
+          percentage: formatPercentage(row.percentage, locale)
+        })
       : null
   }
 

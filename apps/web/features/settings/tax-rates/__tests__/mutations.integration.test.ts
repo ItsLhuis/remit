@@ -49,7 +49,7 @@ const ownerEmail = "owner-tax-rates@example.com"
 
 const validTaxRate = {
   name: "IVA 23%",
-  percentage: 23
+  percentage: "23"
 }
 
 describe("tax rate mutations", () => {
@@ -82,7 +82,7 @@ describe("tax rate mutations", () => {
       data: {
         taxRate: expect.objectContaining({
           name: "IVA 23%",
-          percentage: 23,
+          percentage: "23",
           isDefault: false
         })
       }
@@ -90,7 +90,7 @@ describe("tax rate mutations", () => {
     expect(taxRateRow).toEqual(
       expect.objectContaining({
         name: "IVA 23%",
-        percentage: "23.00",
+        percentage: "23.000000",
         isDefault: false,
         deletedAt: null
       })
@@ -120,7 +120,7 @@ describe("tax rate mutations", () => {
     const result = await updateTaxRate({
       id: existingTaxRate?.id,
       name: "Standard VAT",
-      percentage: 21.5
+      percentage: "9.975"
     })
     const [taxRateRow] = await database.select().from(taxRates)
 
@@ -129,7 +129,7 @@ describe("tax rate mutations", () => {
         taxRate: expect.objectContaining({
           id: existingTaxRate?.id,
           name: "Standard VAT",
-          percentage: 21.5,
+          percentage: "9.975",
           isDefault: true
         })
       }
@@ -137,7 +137,7 @@ describe("tax rate mutations", () => {
     expect(taxRateRow).toEqual(
       expect.objectContaining({
         name: "Standard VAT",
-        percentage: "21.50",
+        percentage: "9.975000",
         isDefault: true
       })
     )

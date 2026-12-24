@@ -44,7 +44,7 @@ export const proposals = pgTable(
     status: proposalStatus("status").notNull().default("draft"),
     currency: varchar("currency", { length: 3 }).notNull().default("EUR"),
     discountType: discountType("discount_type"),
-    discountPercentage: numeric("discount_percentage", { precision: 5, scale: 2 }),
+    discountPercentage: numeric("discount_percentage", { precision: 9, scale: 6 }),
     discountAmountCents: bigint("discount_amount_cents", { mode: "number" }),
     subtotalCents: bigint("subtotal_cents", { mode: "number" }).notNull().default(0),
     discountAmountTotalCents: bigint("discount_amount_total_cents", { mode: "number" })

@@ -13,6 +13,7 @@ import {
   makeClient,
   makeExpense,
   makeInvoice,
+  makeLineItem,
   makeMember,
   makeOrganization,
   makeTimeEntry,
@@ -126,6 +127,35 @@ describe("public API reads", () => {
     expect(response.status).toBe(200)
     expect(JSON.parse(text).data.lineItems).toEqual([])
     expect(text).not.toContain(String(invoice.publicToken))
+  })
+
+  test("returns every decimal of a quantity and of a percentage", async () => {
+    const { token } = await makeCaller("owner", ["invoices:read", "expenses:read"])
+    const { GET: getInvoice } = await import("@/app/api/v1/invoices/[id]/route")
+    const { GET: getExpenses } = await import("@/app/api/v1/expenses/route")
+
+    const invoice = await makeInvoice()
+
+    await makeLineItem({
+      invoiceId: invoice.id,
+      quantity: "1.234567",
+      discountType: "percentage",
+      discountPercentage: "0.000001",
+      taxPercentageSnapshot: "9.975"
+    })
+    await makeExpense({ rebillable: true, markupPercentage: "999.999999" })
+
+    const document = await getInvoice(apiRequest(`/api/v1/invoices/${invoice.id}`, token.token), {
+      params: Promise.resolve({ id: invoice.id })
+    })
+    const spending = await getExpenses(apiRequest("/api/v1/expenses", token.token))
+
+    expect(await document.json()).toMatchObject({
+      data: {
+        lineItems: [{ quantity: 1.234567, discountPercentage: 0.000001, taxPercentage: 9.975 }]
+      }
+    })
+    expect(await spending.json()).toMatchObject({ data: [{ markupPercentage: 999.999999 }] })
   })
 
   test("values time and expenses to the cent their lists show", async () => {

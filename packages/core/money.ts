@@ -19,6 +19,12 @@ export const QUANTITY_DECIMALS = 6
 export const UNIT_PRICE_DECIMALS = 10
 export const PERCENTAGE_DECIMALS = 6
 
+// The most digits each value may have before the decimal point. With the decimals above, these are
+// the limits of the `numeric` columns that store it, and
+// `apps/web/database/__tests__/decimalColumns.test.ts` keeps the two the same.
+export const QUANTITY_WHOLE_DIGITS = 14
+export const PERCENTAGE_WHOLE_DIGITS = 3
+
 // The scale amounts are stored at, and the only place a helper given a currency reads it from.
 // Given none, `parseAmountToCents`, `isValidAmount` and `formatCentsForInput` assume two decimals.
 // The scale is not the number of decimals a currency has, which is `getCurrencyDigits`: 500 JPY is
@@ -55,19 +61,24 @@ export function parseAmountToCents(value: string, currency?: string): number | n
   return Number(whole) * 100 + fractionCents
 }
 
-// `maxDecimals` is what the column that stores the value keeps, which can be fewer than the
-// operations below take.
-export function isQuantity(value: string, maxDecimals: number): boolean {
-  const quantity = parseDecimal(value, { scale: maxDecimals })
+export function isQuantity(value: string): boolean {
+  const quantity = parseDecimal(value, {
+    scale: QUANTITY_DECIMALS,
+    wholeDigits: QUANTITY_WHOLE_DIGITS
+  })
 
   return quantity !== null && quantity.units > 0n
 }
 
-export function isPercentage(value: string, maxDecimals: number): boolean {
-  const percentage = parseDecimal(value, { scale: maxDecimals })
-  const hundred = 100n * powerOfTen(maxDecimals)
+export function isPercentage(value: string): boolean {
+  const percentage = parsePercentage(value)
 
-  return percentage !== null && percentage.units >= 0n && percentage.units <= hundred
+  return percentage !== null && percentage.units <= 100n * powerOfTen(percentage.scale)
+}
+
+// A markup is a percentage that can be more than 100. Only its column bounds it, below 1000.
+export function isMarkup(value: string): boolean {
+  return parsePercentage(value) !== null
 }
 
 // The `readTyped` functions read a value for a total shown while a form is filled in, long before
@@ -81,7 +92,7 @@ export function readTypedQuantity(value = ""): string {
 export function readTypedPercentage(value = ""): string {
   const percentage = readTypedDecimal(value, PERCENTAGE_DECIMALS)
 
-  return isPercentage(percentage, PERCENTAGE_DECIMALS) ? percentage : "100"
+  return isPercentage(percentage) ? percentage : "100"
 }
 
 export function readTypedUnitPrice(value = ""): string {
@@ -212,6 +223,15 @@ export function allocateAmount(amount: number, weights: readonly number[]): numb
   return shares.map((share, index) =>
     toSafeAmount(raisedLines.includes(index) ? share + 1n : share)
   )
+}
+
+function parsePercentage(value: string): Decimal | null {
+  const percentage = parseDecimal(value, {
+    scale: PERCENTAGE_DECIMALS,
+    wholeDigits: PERCENTAGE_WHOLE_DIGITS
+  })
+
+  return percentage && percentage.units >= 0n ? percentage : null
 }
 
 // The text may have the decimals the currency has, and the amount must then fit the scale it is

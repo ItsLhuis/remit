@@ -8,7 +8,7 @@ export const taxRates = pgTable(
   {
     id: uuid("id").primaryKey().defaultRandom(),
     name: text("name").notNull(),
-    percentage: numeric("percentage", { precision: 5, scale: 2 }).notNull(),
+    percentage: numeric("percentage", { precision: 9, scale: 6 }).notNull(),
     isDefault: boolean("is_default").notNull().default(false),
     ...softDelete,
     ...timestamps

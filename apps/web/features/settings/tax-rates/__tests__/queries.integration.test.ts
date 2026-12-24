@@ -27,7 +27,7 @@ test("excludes soft-deleted tax rates from the settings list", async () => {
   const result = await getTaxRates()
 
   expect(result).toEqual([
-    expect.objectContaining({ name: "IVA 23%", percentage: 23, isDefault: true }),
-    expect.objectContaining({ name: "Reduced", percentage: 6, isDefault: false })
+    expect.objectContaining({ name: "IVA 23%", percentage: "23", isDefault: true }),
+    expect.objectContaining({ name: "Reduced", percentage: "6", isDefault: false })
   ])
 })

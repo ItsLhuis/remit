@@ -296,8 +296,8 @@ describe("late fee application", () => {
     })
   })
 
-  test("records a fractional rate as text the invoice detail reads back as a number", async () => {
-    await enablePercentagePolicy({ lateFeePercentage: "1.50" })
+  test("records every decimal of a rate for the invoice detail to show", async () => {
+    await enablePercentagePolicy({ lateFeePercentage: "1.234567" })
 
     const invoice = await makeOverdueInvoice()
 
@@ -317,7 +317,7 @@ describe("late fee application", () => {
 
     expect(lateFeeAuditMetadataSchema.parse(entry?.metadata).policy).toEqual({
       kind: "percentage",
-      percentage: 1.5
+      percentage: "1.234567"
     })
   })
 

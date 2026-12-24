@@ -77,22 +77,27 @@ test("gives quantities and percentages back as decimal text without trailing zer
 
   const result = proposalFormSchema.safeParse({
     ...formInput,
-    discountPercentage: "10.50",
+    discountPercentage: "9.975000",
     lineItems: [
       { ...lineItem, quantity: " 2.00 " },
-      { ...lineItem, quantity: "0.29", discountKind: "percentage", discountPercentage: "100.00" }
+      {
+        ...lineItem,
+        quantity: "1.234567",
+        discountKind: "percentage",
+        discountPercentage: "100.00"
+      }
     ]
   })
 
-  expect(result.data?.discountPercentage).toBe("10.5")
-  expect(result.data?.lineItems.map(({ quantity }) => quantity)).toEqual(["2", "0.29"])
+  expect(result.data?.discountPercentage).toBe("9.975")
+  expect(result.data?.lineItems.map(({ quantity }) => quantity)).toEqual(["2", "1.234567"])
   expect(result.data?.lineItems.map(({ discountPercentage }) => discountPercentage)).toEqual([
     null,
     "100"
   ])
 })
 
-test.each(["", "0", "0.00", "-1", "1.", "1.234", "1,5", "1e3"])(
+test.each(["", "0", "0.00", "-1", "1.", "1.2345678", "100000000000000", "1,5", "1e3"])(
   "refuses the quantity %j",
   (quantity) => {
     const result = proposalFormSchema.safeParse({
@@ -101,18 +106,18 @@ test.each(["", "0", "0.00", "-1", "1.", "1.234", "1,5", "1e3"])(
     })
 
     expect(result.error?.issues.map(({ message }) => message)).toEqual([
-      "Enter a quantity greater than zero, such as 1 or 2.50."
+      "Enter a quantity greater than zero with at most 14 digits before the decimal point and 6 after it."
     ])
   }
 )
 
-test.each(["-5", "100.01", "7.", "9.975", "abc"])(
+test.each(["-5", "100.000001", "7.", "9.1234567", "abc"])(
   "refuses the discount percentage %j",
   (discountPercentage) => {
     const result = proposalFormSchema.safeParse({ ...formInput, discountPercentage })
 
     expect(result.error?.issues.map(({ message }) => message)).toEqual([
-      "Enter a percentage between 0 and 100."
+      "Enter a percentage between 0 and 100 with at most 6 decimals."
     ])
   }
 )

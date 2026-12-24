@@ -4,7 +4,11 @@ import { describe, expect, test } from "vitest"
 // them `lib/auth`, which validates the environment at import time and exits a unit-test process.
 import { MERGE_VARIABLES } from "@/features/templates/services"
 
-import { buildCreditNoteRenderData, type CreditNoteRenderDataInput } from "../creditNoteRenderData"
+import {
+  buildCreditNoteRenderData,
+  type CreditNoteRenderDataInput,
+  type CreditNoteRenderLineItem
+} from "../creditNoteRenderData"
 
 function makeInput(overrides: Partial<CreditNoteRenderDataInput> = {}): CreditNoteRenderDataInput {
   return {
@@ -44,6 +48,23 @@ function makeInput(overrides: Partial<CreditNoteRenderDataInput> = {}): CreditNo
   }
 }
 
+function makeLineItem(overrides: Partial<CreditNoteRenderLineItem> = {}): CreditNoteRenderLineItem {
+  return {
+    description: "Cancelled sprint",
+    unit: "day",
+    quantity: "2.000000",
+    unitPriceCents: 25_000,
+    discountType: null,
+    discountPercentage: null,
+    discountAmountCents: null,
+    taxPercentageSnapshot: "23.000000",
+    subtotalCents: 50_000,
+    taxAmountCents: 11_500,
+    totalCents: 61_500,
+    ...overrides
+  }
+}
+
 describe("buildCreditNoteRenderData", () => {
   test("provides a value for every merge variable the credit note type whitelists", () => {
     const values = buildCreditNoteRenderData(makeInput()).values
@@ -71,5 +92,41 @@ describe("buildCreditNoteRenderData", () => {
     const values = buildCreditNoteRenderData(makeInput()).values
 
     expect(values["creditNote.total"]).toBe("€615.00")
+  })
+
+  test("prints the quantity and the percentages of a line without trailing zeros", () => {
+    const data = buildCreditNoteRenderData(
+      makeInput({
+        lineItems: [
+          makeLineItem(),
+          makeLineItem({ quantity: "1.234567", taxPercentageSnapshot: "9.975000" })
+        ]
+      })
+    )
+
+    expect(
+      data.lineItems?.map((item) => [item["lineItem.quantity"], item["lineItem.taxPercentage"]])
+    ).toEqual([
+      ["2", "23%"],
+      ["1.234567", "9.975%"]
+    ])
+  })
+
+  test("prints the discount of a line as it was typed, and nothing on a line that has none", () => {
+    const data = buildCreditNoteRenderData(
+      makeInput({
+        lineItems: [
+          makeLineItem({ discountType: "percentage", discountPercentage: "12.500000" }),
+          makeLineItem({ discountType: "fixed", discountAmountCents: 7_500 }),
+          makeLineItem()
+        ]
+      })
+    )
+
+    expect(data.lineItems?.map((item) => item["lineItem.discount"])).toEqual([
+      "12.5%",
+      "€75.00",
+      ""
+    ])
   })
 })

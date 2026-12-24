@@ -64,8 +64,8 @@ export type BillableConversionPlan =
       unbillableTimeEntryIds: string[]
     }
 
-// Time is billed in hundredths of an hour. `line_items.quantity` is numeric(10,2), so that is the
-// finest unit that survives the write. Rounding coarser — to the quarter hour, say — is a billing
+// Time is billed in hundredths of an hour, which is what a client reads and can check, although
+// `line_items.quantity` holds finer. Rounding coarser — to the quarter hour, say — is a billing
 // policy nobody has agreed to here, and inventing one would move a client's total.
 //
 // Time is summed first and rounded once per line, never rounded per entry and then summed: a line
@@ -224,8 +224,6 @@ function toGroupDescription(row: BillableTimeEntryRow, grouping: BillableGroupin
 // grouped line would assert of that line a fact true of only part of it, and
 // `time_entries.invoiced_in_id` already carries the complete "billed on that invoice" answer for
 // every entry in the group (ARCHITECTURE.md, "Data model principles").
-//
-// The quantity has no trailing zeros because the billing sheet prints it as it is.
 function toTimeLineDraft(group: TimeEntryGroup, hourUnit: string): BillableLineDraft {
   return {
     description: group.description,
