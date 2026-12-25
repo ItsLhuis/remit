@@ -1,9 +1,9 @@
 # money-precision — design
 
-The change adds five capabilities: `money`, `document-pricing`, `currency-inheritance`,
-`card-payments` and `unbilled-work`. It has no new screen. The proposal fixes the what; this file
-fixes the order, the code paths and the choices made while planning. Paths are under `apps/web/`
-unless they start at the root.
+The change adds six capabilities: `money`, `amount-input`, `document-pricing`,
+`currency-inheritance`, `card-payments` and `unbilled-work`. It has no new screen. The proposal
+fixes the what; this file fixes the order, the code paths and the choices made while planning. Paths
+are under `apps/web/` unless they start at the root.
 
 ## Approach
 

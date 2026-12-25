@@ -12,7 +12,7 @@ import { getCurrentRole, type Role } from "@/lib/auth/session"
 
 import { logger } from "@/lib/logger"
 
-import { getIpAddress } from "@/lib/utils"
+import { getIpAddress, RefusedAmountError } from "@/lib/utils"
 
 import { enqueueJob } from "@/lib/jobs"
 
@@ -107,6 +107,7 @@ export function handleInvoiceActionError(
   { action, userId, invoiceId, fallbackMessage }: InvoiceActionErrorContext
 ): { error: string } {
   if (error instanceof ExpectedInvoiceError) return { error: error.message }
+  if (error instanceof RefusedAmountError) return { error: error.message }
 
   // The schema bounds no price, and the product of a quantity and a price is only known to be too
   // large once it is priced.

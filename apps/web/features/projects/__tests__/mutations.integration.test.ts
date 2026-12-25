@@ -6,6 +6,7 @@ import { auditLogs, clients, projects, settings } from "@/database/schema"
 
 import { makeClient, makeInvoice, makeProject, makeSettings, makeUser } from "@/tests/factories"
 import { database } from "@/tests/integration/database"
+import { toStoredAmount } from "@/tests/support/storedAmount"
 
 const mocks = vi.hoisted(() => ({
   emit: vi.fn(),
@@ -51,6 +52,19 @@ vi.mock("@/lib/logger", () => ({
 const ownerId = "00000000-0000-4000-8000-000000000901"
 const ownerSessionId = "session-projects-owner"
 const ownerEmail = "owner-projects@example.com"
+
+function projectInput(clientId: string, overrides?: Record<string, unknown>) {
+  return {
+    clientId,
+    name: "Website redesign",
+    budget: "",
+    hourlyRate: "",
+    startDate: "",
+    endDate: "",
+    description: "",
+    ...overrides
+  }
+}
 
 describe("project mutations", () => {
   beforeEach(async () => {
@@ -254,6 +268,108 @@ describe("project mutations", () => {
       clientId: otherClient.id,
       budgetCents: 75000,
       currency: "USD"
+    })
+  })
+
+  // The form sends the currency it shows. Each payload below names another one, which would read
+  // the amount differently or accept what the project cannot store.
+  test.each([
+    { currency: "JPY", claimed: "EUR", typed: "500" },
+    { currency: "KWD", claimed: "EUR", typed: "1.250" }
+  ])(
+    "reads the budget and the rate of a project as $currency when its form claims $claimed",
+    async ({ currency, claimed, typed }) => {
+      const { createProject, updateProject } = await import("../mutations")
+
+      const client = await makeClient({ currency })
+      const input = projectInput(client.id, {
+        currency: claimed,
+        budget: typed,
+        hourlyRate: typed
+      })
+
+      const created = await createProject(input)
+
+      if ("error" in created) throw new Error(created.error)
+
+      await database.update(clients).set({ currency: "EUR" })
+
+      const saved = await updateProject({ ...input, id: created.data.project.id })
+      const [projectRow] = await database.select().from(projects)
+
+      expect(created.data.project).toMatchObject({ currency, budget: typed, hourlyRate: typed })
+      expect(saved).toEqual(created)
+      expect(projectRow).toMatchObject({
+        currency,
+        budgetCents: toStoredAmount(typed, currency),
+        hourlyRateCents: toStoredAmount(typed, currency)
+      })
+    }
+  )
+
+  const refusedAmounts = [
+    { currency: "EUR", amount: "12.345", message: "Amounts in EUR can have at most 2 decimals" },
+    { currency: "JPY", amount: "12.34", message: "Amounts in JPY cannot have decimals" },
+    { currency: "EUR", amount: "90071992547409.92", message: "This amount is too large" }
+  ].flatMap((refused) => [
+    { ...refused, field: "budget" },
+    { ...refused, field: "hourlyRate" }
+  ])
+
+  test.each(refusedAmounts)(
+    "refuses a new project whose $field is $amount $currency and stores nothing",
+    async ({ currency, amount, message, field }) => {
+      const { createProject } = await import("../mutations")
+
+      const client = await makeClient({ currency })
+
+      const result = await createProject(
+        projectInput(client.id, { currency: "KWD", [field]: amount })
+      )
+
+      expect(result).toEqual({ error: message })
+      expect(await database.select().from(projects)).toEqual([])
+      expect(await database.select().from(auditLogs)).toEqual([])
+      expect(mocks.emit).not.toHaveBeenCalled()
+      expect(mocks.loggerError).not.toHaveBeenCalled()
+    }
+  )
+
+  test.each(refusedAmounts)(
+    "keeps a project as it was when its $field is saved as $amount $currency",
+    async ({ currency, amount, message, field }) => {
+      const { updateProject } = await import("../mutations")
+
+      const project = await makeProject({ currency, budgetCents: 150_000, hourlyRateCents: 9000 })
+
+      const result = await updateProject({
+        ...projectInput(project.clientId, { currency: "KWD", [field]: amount }),
+        id: project.id
+      })
+
+      expect(result).toEqual({ error: message })
+      expect(await database.select().from(projects)).toEqual([project])
+      expect(await database.select().from(auditLogs)).toEqual([])
+      expect(mocks.loggerError).not.toHaveBeenCalled()
+    }
+  )
+
+  test("reads the amounts of a moved project in the currency of its new client", async () => {
+    const { updateProject } = await import("../mutations")
+
+    const project = await makeProject({ currency: "EUR", budgetCents: 75_000 })
+    const newClient = await makeClient({ currency: "JPY", email: "yen@example.com" })
+    const input = { ...projectInput(newClient.id, { currency: "EUR" }), id: project.id }
+
+    const refused = await updateProject({ ...input, budget: "750.00" })
+
+    expect(refused).toEqual({ error: "Amounts in JPY cannot have decimals" })
+    expect(await database.select().from(projects)).toEqual([project])
+
+    const moved = await updateProject({ ...input, budget: "750" })
+
+    expect(moved).toEqual({
+      data: { project: expect.objectContaining({ currency: "JPY", budget: "750" }) }
     })
   })
 

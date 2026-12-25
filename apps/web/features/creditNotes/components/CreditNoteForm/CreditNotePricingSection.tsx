@@ -5,7 +5,7 @@ import { Fragment, useMemo } from "react"
 import { useWatch, type Control } from "react-hook-form"
 
 import {
-  parseAmountToCents,
+  readTypedAmount,
   readTypedPercentage,
   readTypedQuantity,
   readTypedUnitPrice,
@@ -26,32 +26,36 @@ import { type CreditNoteTaxRateOption } from "../../types"
 import { CreditNoteLineItemsField } from "./CreditNoteLineItemsField"
 import { CreditNoteTotalsPanel } from "./CreditNoteTotalsPanel"
 
+type PreviewLineValues = Partial<CreditNoteFormInputValues["lineItems"][number]>
+
 // Mirrors the schema's coercion without its validation: the live totals panel has to price a row
 // the moment it is typed, long before the row is valid, so a value that cannot be read, a negative
 // one included, reads as zero rather than blocking the preview. The committed numbers always come
 // from the server, which runs the same pure service over the parsed values.
 function toPreviewDiscount(
-  kind: string | undefined,
-  percentage: string | undefined,
-  amount: string | undefined
+  item: PreviewLineValues | undefined,
+  currency: string
 ): CreditNoteDiscount | null {
-  if (kind === "percentage") {
-    return { type: "percentage", percentage: readTypedPercentage(percentage) }
+  if (item?.discountKind === "percentage") {
+    return { type: "percentage", percentage: readTypedPercentage(item.discountPercentage) }
   }
 
-  if (kind === "fixed") return { type: "fixed", amountCents: parseAmountToCents(amount ?? "") ?? 0 }
+  if (item?.discountKind === "fixed") {
+    return { type: "fixed", amountCents: readTypedAmount(item.discountAmount, currency) }
+  }
 
   return null
 }
 
 function toPreviewLine(
-  item: Partial<CreditNoteFormInputValues["lineItems"][number]> | undefined,
+  item: PreviewLineValues | undefined,
+  currency: string,
   taxPercentages: Map<string, string>
 ): CreditNoteLineItemInput {
   return {
     quantity: readTypedQuantity(item?.quantity),
     unitPrice: readTypedUnitPrice(item?.unitPrice),
-    discount: toPreviewDiscount(item?.discountKind, item?.discountPercentage, item?.discountAmount),
+    discount: toPreviewDiscount(item, currency),
     taxPercentage: taxPercentages.get(item?.taxRateId ?? "") ?? "0"
   }
 }
@@ -88,6 +92,7 @@ type CreditNotePricingSectionProps = {
   outstandingCents: number
   errorMessage?: string
   disabled: boolean
+  onDiscountTermsChange: () => void
 }
 
 const CreditNotePricingSection = ({
@@ -97,7 +102,8 @@ const CreditNotePricingSection = ({
   locale,
   outstandingCents,
   errorMessage,
-  disabled
+  disabled,
+  onDiscountTermsChange
 }: CreditNotePricingSectionProps) => {
   // Named fields, never the whole form: an unnamed useWatch subscribes to every field, so a
   // keystroke in the reason textarea would re-price the document and re-render every line-item row.
@@ -109,8 +115,8 @@ const CreditNotePricingSection = ({
   )
 
   const previewLines = useMemo(
-    () => (lineItems ?? []).map((item) => toPreviewLine(item, taxPercentages)),
-    [lineItems, taxPercentages]
+    () => (lineItems ?? []).map((item) => toPreviewLine(item, currency, taxPercentages)),
+    [lineItems, currency, taxPercentages]
   )
 
   const { totals, lineTotals } = previewCreditNote(previewLines, currency)
@@ -126,6 +132,7 @@ const CreditNotePricingSection = ({
         discountKinds={(lineItems ?? []).map((item) => item?.discountKind ?? "none")}
         errorMessage={errorMessage}
         disabled={disabled}
+        onDiscountTermsChange={onDiscountTermsChange}
       />
       <CreditNoteTotalsPanel
         totals={totals}

@@ -19,9 +19,9 @@ before task 21. Until then every rescale between two currencies is exact, so the
 step or an upgrade note (`AGENTS.md`, owner decision 2).
 
 "Spec:" names the requirement a task adds or extends, with `write-spec`. Task 3 creates
-`openspec/specs/money/spec.md`, task 4 `card-payments`, task 8 `unbilled-work` and task 10
-`document-pricing`, both because `money` would pass the 300-line limit, and task 9
-`currency-inheritance`, each as `draft`.
+`openspec/specs/money/spec.md`, task 4 `card-payments` and task 9 `currency-inheritance`. Task 8
+creates `unbilled-work`, task 10 `document-pricing` and task 15 `amount-input`, because `money`
+would pass the 300-line limit. Each is `draft`.
 
 ## Core
 
@@ -253,7 +253,7 @@ step or an upgrade note (`AGENTS.md`, owner decision 2).
     and
     `IT features/invoices features/proposals features/recurringInvoices features/expenses features/clients`
 
-- [ ] 15. Parse amounts in the currency the database holds, and require it everywhere
+- [x] 15. Parse amounts in the currency the database holds, and require it everywhere
   - Do:
     - Projects, tasks, time entries, payments, credit notes, the late-fee adjustment and the
       invoicing settings convert in the action, with the currency read from the row's owner.
@@ -349,7 +349,7 @@ step or an upgrade note (`AGENTS.md`, owner decision 2).
       derives lines and totals with the core operations, and prints money with the core formatter.
       No rounding or division by 100 of its own remains.
     - Spec: `money`, the stored scale. Remove the GAP-8 row, and that limit from `money`,
-      `card-payments`, `unbilled-work` and `document-pricing`.
+      `amount-input`, `card-payments`, `unbilled-work` and `document-pricing`.
   - Done when:
     - The scale agreement test passes unchanged.
     - An integration test stores a typed 500 JPY as `500`, 1.250 KWD as `1250` and 12.34 EUR as
@@ -376,7 +376,7 @@ step or an upgrade note (`AGENTS.md`, owner decision 2).
     - `CHANGELOG.md` Unreleased, under Added, Changed and Fixed: correct amounts and card charges in
       every currency, prices below a cent, the API change, and the currency-change, client-balance
       and late-fee behaviour. No entry under Upgrade notes.
-    - Read the five specs against the code.
+    - Read the six specs against the code.
   - Done when: `git grep -nE "Math\.round|/ 100\b" -- apps/web packages` shows no money left outside
     `packages/core`; no rule tells a reader to use `Math.round`, `Number(...)` or `Intl` for money.
   - Verify:

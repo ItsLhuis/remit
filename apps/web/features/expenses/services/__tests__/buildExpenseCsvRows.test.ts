@@ -2,6 +2,8 @@ import { describe, expect, test } from "vitest"
 
 import { serializeCsv } from "@remit/core"
 
+import { toStoredAmount } from "@/tests/support/storedAmount"
+
 import { buildExpenseCsvRows, type ExpenseCsvRow } from "../buildExpenseCsvRows"
 
 const headers = {
@@ -51,6 +53,22 @@ describe("buildExpenseCsvRows", () => {
     expect(row?.[0]).toBe("2026-08-06")
     expect(row?.[5]).toBe("120.50")
     expect(row?.[6]).toBe("EUR")
+  })
+
+  test.each([
+    { currency: "JPY", typed: "500", markedUp: "550" },
+    { currency: "KWD", typed: "1.200", markedUp: "1.320" }
+  ])("writes amounts with the decimals of $currency", ({ currency, typed, markedUp }) => {
+    const amountCents = toStoredAmount(typed, currency)
+
+    const [, row] = buildExpenseCsvRows({
+      expenses: [expense({ amountCents, currency, markupPercentage: "10" })],
+      headers,
+      booleans
+    })
+
+    expect(row?.[5]).toBe(typed)
+    expect(row?.[9]).toBe(markedUp)
   })
 
   test("writes the marked-up amount rather than the raw cost when a markup applies", () => {

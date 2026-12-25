@@ -5,6 +5,7 @@ import { database } from "@/database"
 import { type InvoicingSettingsValues } from "./schemas"
 
 type InvoicingSettingsRow = {
+  defaultCurrency: string
   invoicePrefix: string
   numberPaddingWidth: number
   nextInvoiceNumber: number
@@ -23,6 +24,7 @@ type InvoicingSettingsRow = {
 export async function getInvoicingSettings(): Promise<InvoicingSettingsValues> {
   const row = await database.query.settings.findFirst({
     columns: {
+      defaultCurrency: true,
       invoicePrefix: true,
       numberPaddingWidth: true,
       nextInvoiceNumber: true,
@@ -49,6 +51,8 @@ export async function getInvoicingSettings(): Promise<InvoicingSettingsValues> {
 export function toInvoicingSettingsFormData(
   row: InvoicingSettingsRow | null
 ): InvoicingSettingsValues {
+  const currency = row?.defaultCurrency ?? "EUR"
+
   return {
     invoicePrefix: row?.invoicePrefix ?? "INV-",
     numberPaddingWidth: row?.numberPaddingWidth ?? 4,
@@ -56,15 +60,15 @@ export function toInvoicingSettingsFormData(
     paymentTermsDays: row?.paymentTermsDays ?? 30,
     defaultNotesInvoice: row?.defaultNotesInvoice ?? "",
     defaultInvoiceFooter: row?.defaultInvoiceFooter ?? "",
-    defaultHourlyRate: formatCentsForInput(row?.defaultHourlyRateCents ?? null),
+    defaultHourlyRate: formatCentsForInput(row?.defaultHourlyRateCents ?? null, currency),
     lateFeeEnabled: row?.lateFeeEnabled ?? false,
     // The control needs one of the two types selected even when nothing is configured, and
     // `percentage` is the shape a statutory late fee usually takes. It reaches the column only when
     // the operator fills the amount beside it.
     lateFeeType: row?.lateFeeType ?? "percentage",
     lateFeePercentage: normalizeDecimal(row?.lateFeePercentage ?? null) ?? "",
-    lateFeeAmount: formatCentsForInput(row?.lateFeeAmountCents ?? null),
+    lateFeeAmount: formatCentsForInput(row?.lateFeeAmountCents ?? null, currency),
     lateFeeGraceDays: row?.lateFeeGraceDays ?? 0,
-    lateFeeMax: formatCentsForInput(row?.lateFeeMaxCents ?? null)
+    lateFeeMax: formatCentsForInput(row?.lateFeeMaxCents ?? null, currency)
   }
 }

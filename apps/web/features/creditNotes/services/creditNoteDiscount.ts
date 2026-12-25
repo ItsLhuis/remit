@@ -4,7 +4,9 @@ import { type CreditNoteDiscount } from "./calculateCreditNoteTotal"
 
 // The three shapes a line discount takes in this feature and the mapping between them:
 //
-//   form    — a kind plus two optional fields, because a select cannot carry a variant
+//   form    — a kind plus two optional fields, because a select cannot carry a variant; the text
+//             of the amount is already converted, by `createCreditNote` in mutations.ts, which
+//             knows the currency of the invoice
 //   columns — the `discount_type` / `discount_percentage` / `discount_amount_cents` triple that
 //             `chk_line_items_discount_shape` constrains
 //   value   — the discriminated union the totals service takes

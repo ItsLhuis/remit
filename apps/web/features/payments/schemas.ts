@@ -1,6 +1,6 @@
 import { z } from "zod"
 
-import { isValidAmount, parseAmountToCents } from "@remit/core"
+import { isAmountText } from "@remit/core"
 
 import i18n from "@/lib/i18n/i18n"
 
@@ -18,15 +18,16 @@ export type PaymentMethod = (typeof PAYMENT_METHOD_VALUES)[number]
 export const MANUAL_PAYMENT_METHOD_VALUES = ["bank_transfer", "cash", "other"] as const
 export type ManualPaymentMethod = (typeof MANUAL_PAYMENT_METHOD_VALUES)[number]
 
+// Checks only that this is an amount above zero. How many decimals it may have and how large it may
+// be follow the currency of the invoice, which `paymentWrites.ts` reads under its lock.
 const amountSchema = z
   .string()
   .trim()
   .min(1, i18n.t("payments.validation.amountRequired"))
-  .refine((value) => isValidAmount(value), {
-    message: i18n.t("payments.validation.amountInvalid")
+  .refine(isAmountText, { message: i18n.t("payments.validation.amountInvalid"), abort: true })
+  .refine((value) => Number(value) > 0, {
+    message: i18n.t("payments.validation.amountPositive")
   })
-  .transform((value) => parseAmountToCents(value) ?? 0)
-  .refine((value) => value > 0, { message: i18n.t("payments.validation.amountPositive") })
 
 // Pinned to UTC midnight for the same reason the invoice dates are (`money-and-dates.md`): handing
 // a bare "YYYY-MM-DD" to `new Date` reads it in the server's local zone, so an instance west of UTC

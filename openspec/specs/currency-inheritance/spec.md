@@ -125,8 +125,8 @@ has no default, so nothing that reads it falls back to the client or to the sett
 its own currency, with or without a project.
 
 `updateProject` writes the currency only when the client changes, and converts nothing: the budget
-and the rate are those of the form, and the rates of the tasks and of the time already logged keep
-their numbers.
+and the rate are those of the form, as `amount-input` states, and the rates of the tasks and of the
+time already logged keep their numbers.
 
 The form of a client gets two currencies (`ClientFormData`): the one it shows, and the one the row
 holds, which is null for a client that follows the default.
@@ -139,8 +139,7 @@ an invoice that has another reason for owing no fee is not reported.
 A skipped invoice stays unassessed, so every run looks at it again. If it is still unpaid, it is
 charged by the first run after the cap is removed or the default currency becomes its own.
 
-The owner can adjust only a fee that was charged, and enters the new one in the currency of the
-invoice.
+The owner can adjust only a fee that was charged.
 
 A fee that would make the total of its invoice too large to hold is refused by the
 `document-pricing` capability.

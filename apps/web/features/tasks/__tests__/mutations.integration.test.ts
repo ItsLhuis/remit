@@ -4,8 +4,9 @@ import { beforeEach, describe, expect, test, vi } from "vitest"
 
 import { auditLogs, tasks } from "@/database/schema"
 
-import { makeProject, makeTask, makeUser } from "@/tests/factories"
+import { makeClient, makeProject, makeTask, makeUser } from "@/tests/factories"
 import { database } from "@/tests/integration/database"
+import { toStoredAmount } from "@/tests/support/storedAmount"
 
 const mocks = vi.hoisted(() => ({
   emit: vi.fn(),
@@ -58,6 +59,18 @@ async function listColumn(projectId: string) {
     .from(tasks)
     .where(and(eq(tasks.projectId, projectId), isNull(tasks.deletedAt)))
     .orderBy(asc(tasks.position), asc(tasks.createdAt))
+}
+
+function taskInput(overrides?: Record<string, unknown>) {
+  return {
+    title: "Draft the brief",
+    description: "",
+    status: "todo",
+    priority: "normal",
+    dueDate: "",
+    hourlyRate: "",
+    ...overrides
+  }
 }
 
 describe("task mutations", () => {
@@ -149,6 +162,90 @@ describe("task mutations", () => {
     const column = await listColumn(project.id)
 
     expect(column.map((task) => task.position)).toEqual([1000, 2000])
+  })
+
+  // Neither the currency of the client nor the one a payload claims is the project's.
+  test.each([
+    { currency: "JPY", typed: "500" },
+    { currency: "KWD", typed: "1.250" }
+  ])(
+    "reads the rate $typed in $currency, the currency of the project",
+    async ({ currency, typed }) => {
+      const { createTask, updateTask } = await import("../mutations")
+
+      const client = await makeClient({ currency: "EUR" })
+      const project = await makeProject({ clientId: client.id, currency })
+      const input = taskInput({ currency: "EUR", hourlyRate: typed })
+
+      const created = await createTask({ ...input, projectId: project.id })
+
+      if ("error" in created) throw new Error(created.error)
+
+      const saved = await updateTask({ ...input, id: created.data.task.id })
+      const [taskRow] = await database.select().from(tasks)
+
+      expect(created.data.task.hourlyRate).toBe(typed)
+      expect(saved).toEqual(created)
+      expect(taskRow?.hourlyRateCents).toBe(toStoredAmount(typed, currency))
+    }
+  )
+
+  const refusedRates = [
+    { currency: "EUR", rate: "12.345", message: "Amounts in EUR can have at most 2 decimals" },
+    { currency: "JPY", rate: "12.34", message: "Amounts in JPY cannot have decimals" },
+    { currency: "EUR", rate: "90071992547409.92", message: "This amount is too large" }
+  ]
+
+  test.each(refusedRates)(
+    "refuses a new task at $rate $currency and stores nothing",
+    async ({ currency, rate, message }) => {
+      const { createTask } = await import("../mutations")
+
+      const project = await makeProject({ currency })
+
+      const result = await createTask({
+        ...taskInput({ currency: "KWD", hourlyRate: rate }),
+        projectId: project.id
+      })
+
+      expect(result).toEqual({ error: message })
+      expect(await database.select().from(tasks)).toEqual([])
+      expect(await database.select().from(auditLogs)).toEqual([])
+      expect(mocks.emit).not.toHaveBeenCalled()
+      expect(mocks.loggerError).not.toHaveBeenCalled()
+    }
+  )
+
+  test.each(refusedRates)(
+    "keeps a task as it was when its rate is saved as $rate $currency",
+    async ({ currency, rate, message }) => {
+      const { updateTask } = await import("../mutations")
+
+      const project = await makeProject({ currency })
+      const task = await makeTask({ projectId: project.id, hourlyRateCents: 9000 })
+
+      const result = await updateTask({
+        ...taskInput({ currency: "KWD", hourlyRate: rate }),
+        id: task.id
+      })
+
+      expect(result).toEqual({ error: message })
+      expect(await database.select().from(tasks)).toEqual([task])
+      expect(await database.select().from(auditLogs)).toEqual([])
+      expect(mocks.loggerError).not.toHaveBeenCalled()
+    }
+  )
+
+  test("clears the rate of a task whose rate is left empty", async () => {
+    const { updateTask } = await import("../mutations")
+
+    const task = await makeTask({ hourlyRateCents: 9000 })
+
+    const result = await updateTask({ ...taskInput(), id: task.id })
+    const [taskRow] = await database.select().from(tasks)
+
+    expect("data" in result).toBe(true)
+    expect(taskRow?.hourlyRateCents).toBeNull()
   })
 
   test("marks a task done and records the completion time", async () => {

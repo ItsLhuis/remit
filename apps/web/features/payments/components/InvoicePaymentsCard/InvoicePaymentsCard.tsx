@@ -40,7 +40,7 @@ import { PaymentRow } from "./PaymentRow"
 function toPaymentFormData(payment: PaymentListItem): PaymentFormData {
   return {
     id: payment.id,
-    amount: formatCentsForInput(payment.amountCents),
+    amount: formatCentsForInput(payment.amountCents, payment.currency),
     paidAt: payment.paidAt.toISOString().slice(0, 10),
     method: toManualPaymentMethod(payment.method),
     reference: payment.reference,
@@ -155,7 +155,7 @@ const InvoicePaymentsCard = ({
         mode="create"
         open={recordOpen}
         invoiceId={invoiceId}
-        defaultAmount={formatCentsForInput(outstandingCents)}
+        defaultAmount={formatCentsForInput(outstandingCents, currency)}
         onOpenChange={setRecordOpen}
       />
       {editing ? (

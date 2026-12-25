@@ -80,7 +80,7 @@ describe("createManualTimeEntrySchema", () => {
     expect(result.taskId).toBeNull()
   })
 
-  test("parses a decimal rate into whole cents", () => {
+  test("keeps a rate as it was typed, for the action to read in the currency of the project", () => {
     const result = createManualTimeEntrySchema.parse({
       ...formInput,
       hourlyRate: "82.50",
@@ -88,7 +88,7 @@ describe("createManualTimeEntrySchema", () => {
       endedAt: "2026-08-05T10:30:00.000Z"
     })
 
-    expect(result.hourlyRate).toBe(8250)
+    expect(result.hourlyRate).toBe("82.50")
   })
 
   test("keeps an explicit zero rate as an override rather than dropping it", () => {
@@ -99,7 +99,7 @@ describe("createManualTimeEntrySchema", () => {
       endedAt: "2026-08-05T10:30:00.000Z"
     })
 
-    expect(result.hourlyRate).toBe(0)
+    expect(result.hourlyRate).toBe("0")
   })
 
   test("rejects a datetime that is not an instant", () => {

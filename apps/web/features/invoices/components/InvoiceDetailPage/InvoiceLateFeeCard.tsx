@@ -89,7 +89,7 @@ const InvoiceLateFeeCard = ({
   const form = useForm<AdjustInvoiceLateFeeValues>({
     resolver: zodResolver(adjustInvoiceLateFeeSchema),
     mode: "onSubmit",
-    defaultValues: { id: invoiceId, lateFee: formatCentsForInput(lateFee.feeCents) }
+    defaultValues: { id: invoiceId, lateFee: formatCentsForInput(lateFee.feeCents, currency) }
   })
 
   const { isSubmitting } = form.formState
@@ -106,13 +106,13 @@ const InvoiceLateFeeCard = ({
     if (isSaving) return
 
     setServerError(null)
-    form.reset({ id: invoiceId, lateFee: formatCentsForInput(lateFee.feeCents) })
+    form.reset({ id: invoiceId, lateFee: formatCentsForInput(lateFee.feeCents, currency) })
     setAdjustOpen(open)
   }
 
   const onWaive = () => {
     setServerError(null)
-    form.reset({ id: invoiceId, lateFee: formatCentsForInput(0) })
+    form.reset({ id: invoiceId, lateFee: formatCentsForInput(0, currency) })
     setAdjustOpen(true)
   }
 

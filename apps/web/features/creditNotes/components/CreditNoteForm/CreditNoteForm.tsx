@@ -1,6 +1,6 @@
 "use client"
 
-import { useMemo, useState, useTransition } from "react"
+import { useCallback, useMemo, useState, useTransition } from "react"
 
 import { useRouter } from "next/navigation"
 
@@ -8,6 +8,8 @@ import { zodResolver } from "@hookform/resolvers/zod"
 import { Controller, useForm } from "react-hook-form"
 
 import { useTranslation } from "@/lib/i18n"
+
+import { revalidateAmounts } from "@/lib/utils"
 
 import {
   Button,
@@ -54,10 +56,10 @@ const CreditNoteForm = ({ editor }: CreditNoteFormProps) => {
   }, [editor.taxRates])
 
   const form = useForm<CreditNoteFormInputValues>({
-    // `raw: true`, so the values that reach `onSubmit` are the strings the controls hold rather than
-    // the schema's transformed output. createCreditNote re-validates with a schema built from the
-    // same string-input shape (schemas.ts's creditNoteFieldsShape), so sending the transformed cents
-    // would fail that re-parse at the trust boundary.
+    // `raw: true`, so the values that reach `onSubmit` are the strings the controls hold rather
+    // than the schema's transformed output. createCreditNote re-validates with a schema built from
+    // the same string-input shape (schemas.ts's creditNoteFieldsShape), so sending the transformed
+    // nulls would fail that re-parse at the trust boundary.
     resolver: zodResolver(creditNoteFormSchema, {}, { raw: true }),
     // onChange, not onBlur: `submitDisabled` gates on `isValid`, which only leaves its initial
     // `false` once validation has run.
@@ -72,6 +74,19 @@ const CreditNoteForm = ({ editor }: CreditNoteFormProps) => {
   const listHref = editor.projectId
     ? `/projects/${editor.projectId}/invoices/${editor.invoiceId}`
     : "/invoices"
+
+  // What a discount may hold follows its own kind. Memoised because every line-item row takes it,
+  // and those rows are memo'd.
+  const handleDiscountTermsChange = useCallback(() => {
+    const lineDiscounts = form
+      .getValues("lineItems")
+      .flatMap(
+        (_, index) =>
+          [`lineItems.${index}.discountPercentage`, `lineItems.${index}.discountAmount`] as const
+      )
+
+    revalidateAmounts(form, lineDiscounts)
+  }, [form])
 
   const onSubmit = (values: CreditNoteFormInputValues) => {
     if (submitDisabled) return
@@ -117,6 +132,7 @@ const CreditNoteForm = ({ editor }: CreditNoteFormProps) => {
           outstandingCents={editor.outstandingCents}
           errorMessage={form.formState.errors.lineItems?.message}
           disabled={isSaving}
+          onDiscountTermsChange={handleDiscountTermsChange}
         />
       </section>
       <Separator />

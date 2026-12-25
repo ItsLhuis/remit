@@ -18,7 +18,7 @@ import { writeAuditEntryBestEffort } from "@/lib/audit"
 
 import { logger } from "@/lib/logger"
 
-import { getIpAddress } from "@/lib/utils"
+import { convertTypedAmount, getIpAddress, RefusedAmountError } from "@/lib/utils"
 
 import { database } from "@/database"
 import { clients, projects, tasks, timeEntries } from "@/database/schema"
@@ -64,6 +64,7 @@ type TimeEntryWriteGate = { context: TimeEntryWriteContext } | { error: string }
 type RateContext = {
   projectId: string
   taskId: string | null
+  overrideCents: number | null
   resolved: ResolvedHourlyRate
 }
 
@@ -115,7 +116,7 @@ export async function startTimer(input: unknown): Promise<TimerMutationResult> {
         endedAt: null,
         durationSeconds: null,
         billable: parsed.data.billable,
-        hourlyRateOverrideCents: parsed.data.hourlyRate,
+        hourlyRateOverrideCents: rate.overrideCents,
         hourlyRateSnapshotCents: rate.resolved.rateCents,
         description: parsed.data.description || null,
         source: "timer"
@@ -212,7 +213,8 @@ export async function stopTimer(input: unknown): Promise<TimerMutationResult> {
       action: "stopTimer",
       userId: context.userId,
       timeEntryId: parsed.data.id,
-      fallbackMessage: t("timeTracking.errors.updateFailed")
+      fallbackMessage: t("timeTracking.errors.updateFailed"),
+      tooLargeMessage: t("timeTracking.errors.timerTooLarge")
     })
   }
 }
@@ -244,7 +246,7 @@ export async function createManualTimeEntry(input: unknown): Promise<TimeEntryMu
         endedAt: parsed.data.endedAt,
         durationSeconds,
         billable: parsed.data.billable,
-        hourlyRateOverrideCents: parsed.data.hourlyRate,
+        hourlyRateOverrideCents: rate.overrideCents,
         hourlyRateSnapshotCents: rate.resolved.rateCents,
         description: parsed.data.description || null,
         source: "manual"
@@ -324,7 +326,7 @@ export async function updateTimeEntry(input: unknown): Promise<TimeEntryMutation
         endedAt: parsed.data.endedAt,
         durationSeconds,
         billable: parsed.data.billable,
-        hourlyRateOverrideCents: parsed.data.hourlyRate,
+        hourlyRateOverrideCents: rate.overrideCents,
         hourlyRateSnapshotCents: rate.resolved.rateCents,
         description: parsed.data.description || null
       })
@@ -527,6 +529,7 @@ async function resolveEntryRate(values: RateInput): Promise<RateContext> {
   const project = await database
     .select({
       id: projects.id,
+      currency: projects.currency,
       hourlyRateCents: projects.hourlyRateCents,
       clientDefaultHourlyRateCents: clients.defaultHourlyRateCents
     })
@@ -552,6 +555,8 @@ async function resolveEntryRate(values: RateInput): Promise<RateContext> {
     throw new ExpectedTimeEntryError(t("timeTracking.errors.taskProjectMismatch"))
   }
 
+  const overrideCents = convertTypedAmount(values.hourlyRate, project.currency)
+
   const settingsRow = await database.query.settings.findFirst({
     columns: { defaultHourlyRateCents: true }
   })
@@ -559,8 +564,9 @@ async function resolveEntryRate(values: RateInput): Promise<RateContext> {
   return {
     projectId: project.id,
     taskId: task?.id ?? null,
+    overrideCents,
     resolved: resolveHourlyRate({
-      entry: { hourlyRateOverrideCents: values.hourlyRate },
+      entry: { hourlyRateOverrideCents: overrideCents },
       task: task ? { hourlyRateCents: task.hourlyRateCents } : null,
       project: { hourlyRateCents: project.hourlyRateCents },
       client: { defaultHourlyRateCents: project.clientDefaultHourlyRateCents },
@@ -601,20 +607,30 @@ function toTimeEntryAuditEntry(
   return toSessionAuditEntry(context, { type: "time_entry", id: timeEntryId })
 }
 
+type TimeEntryErrorContext = {
+  action: string
+  userId: string | null
+  timeEntryId?: string
+  fallbackMessage: string
+  tooLargeMessage?: string
+}
+
 function handleTimeEntryError(
   error: unknown,
   {
     action,
     userId,
     timeEntryId,
-    fallbackMessage
-  }: { action: string; userId: string | null; timeEntryId?: string; fallbackMessage: string }
+    fallbackMessage,
+    tooLargeMessage = t("timeTracking.errors.amountTooLarge")
+  }: TimeEntryErrorContext
 ): { error: string } {
   if (error instanceof ExpectedTimeEntryError) return { error: error.message }
+  if (error instanceof RefusedAmountError) return { error: error.message }
 
-  // The schema bounds neither the rate nor the duration, and their product is only known to be too
-  // large once it is priced.
-  if (error instanceof UnsafeAmountError) return { error: t("timeTracking.errors.amountTooLarge") }
+  // Nothing bounds the product of the rate and the duration, which is only known to be too large
+  // once it is priced.
+  if (error instanceof UnsafeAmountError) return { error: tooLargeMessage }
 
   logger.error({ action, userId, timeEntryId, err: error }, "Time entry action failed")
 

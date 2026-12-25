@@ -1,12 +1,10 @@
 import { z } from "zod"
 
 import {
+  isAmountText,
   isPercentage,
   isQuantity,
   isUnitPrice,
-  isValidAmount,
-  normalizeDecimal,
-  parseAmountToCents,
   PERCENTAGE_DECIMALS,
   QUANTITY_DECIMALS,
   QUANTITY_WHOLE_DIGITS,
@@ -35,14 +33,6 @@ const CREDIT_NOTE_REASON_MAX_LENGTH = 2000
 export const CREDIT_NOTE_DISCOUNT_KINDS = ["none", "percentage", "fixed"] as const
 export type CreditNoteDiscountKind = (typeof CREDIT_NOTE_DISCOUNT_KINDS)[number]
 
-const optionalAmountSchema = z
-  .string()
-  .trim()
-  .refine((value) => isValidAmount(value), {
-    message: i18n.t("creditNotes.validation.amountInvalid")
-  })
-  .transform((value) => parseAmountToCents(value))
-
 const quantitySchema = z
   .string()
   .trim()
@@ -66,13 +56,21 @@ const unitPriceSchema = z
   })
   .transform(toPlainDecimal)
 
-const optionalPercentageSchema = z
+// Neither value of a discount is refused here, because whether it is checked depends on the kind of
+// the discount (`refineDiscountShape`).
+const discountPercentageSchema = z
   .string()
   .trim()
-  .refine((value) => value === "" || isPercentage(value), {
-    message: i18n.t("creditNotes.validation.percentageInvalid", { decimals: PERCENTAGE_DECIMALS })
+  .transform((value) => {
+    if (value === "") return null
+
+    return isPercentage(value) ? toPlainDecimal(value) : value
   })
-  .transform(normalizeDecimal)
+
+const discountAmountSchema = z
+  .string()
+  .trim()
+  .transform((value) => (value === "" ? null : value))
 
 const optionalUuidSchema = z
   .string()
@@ -86,27 +84,38 @@ const discountKindSchema = z.enum(CREDIT_NOTE_DISCOUNT_KINDS)
 
 // `chk_line_items_discount_shape` demands that exactly the columns matching the discount kind are
 // populated. This refinement is that constraint restated at the trust boundary, so an inconsistent
-// shape is a field error rather than a database exception.
+// shape is a field error rather than a database exception. The value of another kind is not
+// checked: it is not on screen, so refusing one left behind would block the form with nothing to
+// correct. The decimals and the size of an amount follow the currency of the invoice, which the
+// payload does not carry, so `createCreditNote` checks them.
 function refineDiscountShape<
   TValues extends {
     discountKind: CreditNoteDiscountKind
     discountPercentage: string | null
-    discountAmount: number | null
+    discountAmount: string | null
   }
 >(values: TValues, context: z.RefinementCtx): void {
-  if (values.discountKind === "percentage" && values.discountPercentage === null) {
+  const { discountKind, discountPercentage, discountAmount } = values
+
+  if (discountKind === "percentage" && !isPercentage(discountPercentage ?? "")) {
     context.addIssue({
       code: "custom",
       path: ["discountPercentage"],
-      message: i18n.t("creditNotes.validation.discountPercentageRequired")
+      message:
+        discountPercentage === null
+          ? i18n.t("creditNotes.validation.discountPercentageRequired")
+          : i18n.t("creditNotes.validation.percentageInvalid", { decimals: PERCENTAGE_DECIMALS })
     })
   }
 
-  if (values.discountKind === "fixed" && values.discountAmount === null) {
+  if (discountKind === "fixed" && !isAmountText(discountAmount ?? "")) {
     context.addIssue({
       code: "custom",
       path: ["discountAmount"],
-      message: i18n.t("creditNotes.validation.discountAmountRequired")
+      message:
+        discountAmount === null
+          ? i18n.t("creditNotes.validation.discountAmountRequired")
+          : i18n.t("creditNotes.validation.amountInvalid")
     })
   }
 }
@@ -133,8 +142,8 @@ export const creditNoteLineItemSchema = z
     quantity: quantitySchema,
     unitPrice: unitPriceSchema,
     discountKind: discountKindSchema,
-    discountPercentage: optionalPercentageSchema,
-    discountAmount: optionalAmountSchema,
+    discountPercentage: discountPercentageSchema,
+    discountAmount: discountAmountSchema,
     taxRateId: optionalUuidSchema
   })
   .superRefine(refineDiscountShape)

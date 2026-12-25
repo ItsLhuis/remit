@@ -209,9 +209,13 @@ export async function getTimeEntryForEdit(input: unknown): Promise<TimeEntryForm
 
   if (!parsed.success) return null
 
-  const row = await database.query.timeEntries.findFirst({
-    where: and(eq(timeEntries.id, parsed.data.id), isNull(timeEntries.deletedAt))
-  })
+  const [row] = await database
+    .select(timeEntryListColumns)
+    .from(timeEntries)
+    .innerJoin(projects, eq(projects.id, timeEntries.projectId))
+    .innerJoin(clients, eq(clients.id, projects.clientId))
+    .leftJoin(tasks, eq(tasks.id, timeEntries.taskId))
+    .where(and(eq(timeEntries.id, parsed.data.id), isNull(timeEntries.deletedAt)))
 
   if (!row?.endedAt) return null
 
@@ -223,7 +227,7 @@ export async function getTimeEntryForEdit(input: unknown): Promise<TimeEntryForm
     startedAt: row.startedAt.toISOString(),
     endedAt: row.endedAt.toISOString(),
     billable: row.billable,
-    hourlyRate: formatCentsForInput(row.hourlyRateOverrideCents)
+    hourlyRate: formatCentsForInput(row.hourlyRateOverrideCents, row.projectCurrency)
   }
 }
 

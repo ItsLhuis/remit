@@ -29,8 +29,8 @@ const formInput: CreditNoteFormInputValues = {
 }
 
 // CreditNoteForm resolves with `raw: true`, so these are the values that travel to the server
-// action. Without it the form would send the schema's transformed cents and nulls, and this
-// re-parse would fail with "expected string, received number".
+// action. Without it the form would send the schema's transformed nulls, and this re-parse
+// would fail with "expected string, received null".
 test("accepts the values CreditNoteForm submits", () => {
   const result = createCreditNoteSchema.safeParse({ ...formInput, invoiceId: INVOICE_ID })
 
@@ -51,12 +51,46 @@ test("parses an empty tax-rate select to null rather than rejecting it", () => {
   })
 })
 
-test("transforms an amount into integer cents and keeps the price and the quantity as text", () => {
-  const result = creditNoteFormSchema.parse(formInput)
+// The currency is the invoice's, which only the action knows, so a fixed discount leaves the schema
+// as the text that was typed, whatever its decimals.
+test.each(["5.00", "12.345", "90071992547409.92"])(
+  "keeps the fixed discount %j as it was typed",
+  (discountAmount) => {
+    const result = creditNoteFormSchema.parse({
+      ...formInput,
+      lineItems: [{ ...formInput.lineItems[0], discountAmount: ` ${discountAmount} ` }]
+    })
 
-  expect(result.lineItems[0]).toEqual(
-    expect.objectContaining({ unitPrice: "100", discountAmount: 500, quantity: "1.5" })
-  )
+    expect(result.lineItems[0]).toMatchObject({ unitPrice: "100", discountAmount, quantity: "1.5" })
+  }
+)
+
+test.each([
+  { discountAmount: "", message: "Enter a discount amount" },
+  { discountAmount: "-5", message: "Enter a valid amount" },
+  { discountAmount: "1,5", message: "Enter a valid amount" }
+])("refuses the fixed discount $discountAmount", ({ discountAmount, message }) => {
+  const result = creditNoteFormSchema.safeParse({
+    ...formInput,
+    lineItems: [{ ...formInput.lineItems[0], discountAmount }]
+  })
+
+  expect(result.error?.issues.map((issue) => issue.message)).toEqual([message])
+})
+
+// Only the value of the chosen kind is on screen, so a message on another one would leave nothing
+// to correct.
+test.each([
+  { discountKind: "none", discountPercentage: "200", discountAmount: "10,00" },
+  { discountKind: "percentage", discountPercentage: "10", discountAmount: "10,00" },
+  { discountKind: "fixed", discountPercentage: "abc", discountAmount: "5.00" }
+] as const)("does not check the discount value left behind in %j", (discount) => {
+  const result = creditNoteFormSchema.safeParse({
+    ...formInput,
+    lineItems: [{ ...formInput.lineItems[0], ...discount }]
+  })
+
+  expect(result.error?.issues).toBeUndefined()
 })
 
 test("rejects a credit note with no line items", () => {
@@ -149,7 +183,7 @@ test.each(["-5", "100.000001", "7.", "9.1234567", "abc"])(
   (discountPercentage) => {
     const result = creditNoteFormSchema.safeParse({
       ...formInput,
-      lineItems: [{ ...formInput.lineItems[0], discountPercentage }]
+      lineItems: [{ ...formInput.lineItems[0], discountKind: "percentage", discountPercentage }]
     })
 
     expect(result.error?.issues.map(({ message }) => message)).toEqual([

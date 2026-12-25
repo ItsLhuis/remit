@@ -6,7 +6,6 @@ import {
   isPercentage,
   isQuantity,
   isUnitPrice,
-  parseAmountToCents,
   PERCENTAGE_DECIMALS,
   QUANTITY_DECIMALS,
   QUANTITY_WHOLE_DIGITS,
@@ -311,17 +310,15 @@ export const invoiceIdSchema = z.object({
 
 export type InvoiceIdValues = z.infer<typeof invoiceIdSchema>
 
-// The amount stays the string the control holds and becomes cents on the server, the way every other
-// money field in this feature travels (`forms.md`). An empty string is refused rather than read as
-// "no fee": waiving is an explicit `0`.
+// The amount stays the string the control holds. The payload does not carry the currency of the
+// invoice, so `adjustInvoiceLateFee` checks its decimals and its size. An empty string is refused
+// rather than read as "no fee": waiving is an explicit `0`.
 export const adjustInvoiceLateFeeSchema = z.object({
   id: z.uuid(i18n.t("invoices.validation.idInvalid")),
   lateFee: z
     .string()
     .trim()
-    .refine((value) => parseAmountToCents(value) !== null, {
-      message: i18n.t("invoices.validation.lateFeeInvalid")
-    })
+    .refine(isAmountText, { message: i18n.t("invoices.validation.lateFeeInvalid") })
 })
 
 export type AdjustInvoiceLateFeeValues = z.infer<typeof adjustInvoiceLateFeeSchema>

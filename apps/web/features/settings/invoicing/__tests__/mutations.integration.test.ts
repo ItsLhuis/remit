@@ -4,8 +4,9 @@ import { beforeEach, describe, expect, test, vi } from "vitest"
 
 import { auditLogs, settings } from "@/database/schema"
 
-import { makeUser } from "@/tests/factories"
+import { makeSettings, makeUser } from "@/tests/factories"
 import { database } from "@/tests/integration/database"
+import { toStoredAmount } from "@/tests/support/storedAmount"
 
 const mocks = vi.hoisted(() => ({
   getCurrentRole: vi.fn(),
@@ -61,6 +62,14 @@ const validInvoicingSettings = {
   lateFeeAmount: "",
   lateFeeGraceDays: 0,
   lateFeeMax: ""
+}
+
+const fixedPolicy = {
+  ...validInvoicingSettings,
+  nextInvoiceNumber: 1,
+  lateFeeEnabled: true,
+  lateFeeType: "fixed",
+  lateFeeAmount: "40"
 }
 
 describe("invoicing settings mutations", () => {
@@ -195,6 +204,70 @@ describe("invoicing settings mutations", () => {
 
     expect(settingsRow?.defaultHourlyRateCents).toBeNull()
   })
+
+  test.each([
+    { currency: "JPY", typed: "500" },
+    { currency: "KWD", typed: "1.250" }
+  ])(
+    "reads the amounts in $currency, the default currency, when the form claims EUR",
+    async ({ currency, typed }) => {
+      const { saveInvoicingSettings } = await import("../mutations")
+      const { getInvoicingSettings } = await import("../queries")
+
+      await makeSettings({ defaultCurrency: currency })
+
+      const amounts = { defaultHourlyRate: typed, lateFeeAmount: typed, lateFeeMax: typed }
+      const claimed = { currency: "EUR", defaultCurrency: "EUR" }
+
+      const result = await saveInvoicingSettings({ ...fixedPolicy, ...amounts, ...claimed })
+      const [settingsRow] = await database.select().from(settings)
+
+      expect(result).toEqual({ data: { settings: expect.objectContaining(amounts) } })
+      expect(await getInvoicingSettings()).toMatchObject(amounts)
+      expect(settingsRow).toMatchObject({
+        defaultCurrency: currency,
+        defaultHourlyRateCents: toStoredAmount(typed, currency),
+        lateFeeAmountCents: toStoredAmount(typed, currency),
+        lateFeeMaxCents: toStoredAmount(typed, currency)
+      })
+    }
+  )
+
+  // A rate, a fee or a cap read as none would change what the instance charges without a word.
+  test.each(
+    [
+      { currency: "EUR", amount: "12.345", message: "Amounts in EUR can have at most 2 decimals" },
+      { currency: "JPY", amount: "12.34", message: "Amounts in JPY cannot have decimals" },
+      { currency: "EUR", amount: "90071992547409.92", message: "This amount is too large" }
+    ].flatMap((refused) => [
+      { ...refused, field: "defaultHourlyRate" },
+      { ...refused, field: "lateFeeAmount" },
+      { ...refused, field: "lateFeeMax" }
+    ])
+  )(
+    "keeps the settings as they were when $field is saved as $amount $currency",
+    async ({ currency, amount, message, field }) => {
+      const { saveInvoicingSettings } = await import("../mutations")
+
+      const stored = await makeSettings({
+        defaultCurrency: currency,
+        defaultHourlyRateCents: 8500,
+        lateFeeMaxCents: 4000
+      })
+
+      const result = await saveInvoicingSettings({
+        ...fixedPolicy,
+        defaultHourlyRate: "85",
+        defaultCurrency: "KWD",
+        [field]: amount
+      })
+
+      expect(result).toEqual({ error: message })
+      expect(await database.select().from(settings)).toEqual([stored])
+      expect(await database.select().from(auditLogs)).toEqual([])
+      expect(mocks.loggerError).not.toHaveBeenCalled()
+    }
+  )
 
   test("returns forbidden without writing settings when the current user is not the owner", async () => {
     const { saveInvoicingSettings } = await import("../mutations")

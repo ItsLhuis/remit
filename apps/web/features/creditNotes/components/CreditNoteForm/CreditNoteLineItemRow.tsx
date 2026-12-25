@@ -41,6 +41,7 @@ type CreditNoteLineItemRowProps = {
   discountKind: string
   canRemove: boolean
   disabled: boolean
+  onDiscountTermsChange: () => void
   onRemove: (index: number) => void
 }
 
@@ -57,6 +58,7 @@ const CreditNoteLineItemRow = memo(function CreditNoteLineItemRow({
   discountKind,
   canRemove,
   disabled,
+  onDiscountTermsChange,
   onRemove
 }: CreditNoteLineItemRowProps) {
   const { t } = useTranslation()
@@ -205,7 +207,14 @@ const CreditNoteLineItemRow = memo(function CreditNoteLineItemRow({
                 <FieldLabel htmlFor={field.name}>
                   {t("creditNotes.lineItems.discountColumn")}
                 </FieldLabel>
-                <Select value={field.value} onValueChange={field.onChange} disabled={disabled}>
+                <Select
+                  value={field.value}
+                  onValueChange={(kind) => {
+                    field.onChange(kind)
+                    onDiscountTermsChange()
+                  }}
+                  disabled={disabled}
+                >
                   <SelectTrigger id={field.name} aria-invalid={fieldState.invalid}>
                     <SelectValue />
                   </SelectTrigger>

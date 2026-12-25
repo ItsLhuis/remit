@@ -21,6 +21,7 @@ type CreditNoteLineItemsFieldProps = {
   discountKinds: string[]
   errorMessage?: string
   disabled: boolean
+  onDiscountTermsChange: () => void
 }
 
 const CreditNoteLineItemsField = ({
@@ -31,7 +32,8 @@ const CreditNoteLineItemsField = ({
   lineTotalsCents,
   discountKinds,
   errorMessage,
-  disabled
+  disabled,
+  onDiscountTermsChange
 }: CreditNoteLineItemsFieldProps) => {
   const { t } = useTranslation()
 
@@ -56,6 +58,7 @@ const CreditNoteLineItemsField = ({
           discountKind={discountKinds[index] ?? "none"}
           canRemove={fields.length > 1}
           disabled={disabled}
+          onDiscountTermsChange={onDiscountTermsChange}
           onRemove={remove}
         />
       ))}

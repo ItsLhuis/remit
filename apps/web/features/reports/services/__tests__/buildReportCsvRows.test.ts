@@ -2,6 +2,8 @@ import { describe, expect, test } from "vitest"
 
 import { serializeCsv } from "@remit/core"
 
+import { toStoredAmount } from "@/tests/support/storedAmount"
+
 import { buildReportCsvRows, type ReportCsvHeaders } from "../buildReportCsvRows"
 import { toReportResult, type ReportBucket, type ReportColumnId } from "../reportTable"
 
@@ -40,6 +42,26 @@ describe("buildReportCsvRows", () => {
     const rows = buildReportCsvRows(toReportResult(COLUMNS, [makeBucket()]), HEADERS)
 
     expect(rows[1]).toEqual(["Client A", "", "EUR", "1", "1234.50"])
+  })
+
+  test.each([
+    { currency: "JPY", amount: "500", total: "1000" },
+    { currency: "KWD", amount: "1.250", total: "2.500" }
+  ])("writes money with the decimals of $currency", ({ currency, amount, total }) => {
+    const cells = [
+      { kind: "count" as const, value: 1 },
+      { kind: "money" as const, cents: toStoredAmount(amount, currency) }
+    ]
+
+    const rows = buildReportCsvRows(
+      toReportResult(COLUMNS, [
+        makeBucket({ currency, cells }),
+        makeBucket({ key: "client-b", label: "Client B", currency, cells })
+      ]),
+      HEADERS
+    )
+
+    expect(rows.slice(1).map((row) => row[4])).toEqual([amount, amount, total])
   })
 
   test("writes a total beyond the largest amount there is instead of failing", () => {

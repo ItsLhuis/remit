@@ -14,7 +14,7 @@ import { getCurrentRole, type Role } from "@/lib/auth/session"
 
 import { logger } from "@/lib/logger"
 
-import { getIpAddress } from "@/lib/utils"
+import { getIpAddress, RefusedAmountError } from "@/lib/utils"
 
 import { type database } from "@/database"
 import { settings } from "@/database/schema"
@@ -103,6 +103,7 @@ export function handleCreditNoteActionError(
   { action, userId, creditNoteId, fallbackMessage }: CreditNoteActionErrorContext
 ): { error: string } {
   if (error instanceof ExpectedCreditNoteError) return { error: error.message }
+  if (error instanceof RefusedAmountError) return { error: error.message }
 
   // The schema bounds no price, and the product of a quantity and a price is only known to be too
   // large once it is priced.

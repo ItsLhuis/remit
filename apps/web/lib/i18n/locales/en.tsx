@@ -1696,6 +1696,8 @@ export const english: Language = {
         endBeforeStart: "The end time must be after the start time",
         amountTooLarge:
           "The amount for this time is too large. Lower the hourly rate or the duration",
+        timerTooLarge:
+          "This timer has run too long for its hourly rate, so it cannot be stopped. An owner can delete it, and the time can then be logged by hand",
         alreadyInvoiced: "This entry has already been invoiced and can no longer be changed",
         updateFailed: "Failed to save the time entry",
         deleteFailed: "Failed to delete the time entry"

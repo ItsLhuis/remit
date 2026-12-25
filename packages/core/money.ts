@@ -11,8 +11,6 @@ import {
   toPlainDecimal
 } from "./decimal"
 
-const AMOUNT_PATTERN = /^\d+(\.\d{1,2})?$/
-
 const STORED_AMOUNT_DIGITS = 2
 
 // The most decimals each value may have. A longer one is refused, because rounding it here would
@@ -28,10 +26,9 @@ export const QUANTITY_WHOLE_DIGITS = 14
 export const UNIT_PRICE_WHOLE_DIGITS = 18
 export const PERCENTAGE_WHOLE_DIGITS = 3
 
-// The scale amounts are stored at, and the only place a helper given a currency reads it from.
-// Given none, `parseAmountToCents`, `isValidAmount` and `formatCentsForInput` assume two decimals.
-// The scale is not the number of decimals a currency has, which is `getCurrencyDigits`: 500 JPY is
-// stored as 50000 and shown with none.
+// The scale amounts are stored at, and the only place a helper reads it from. It is not the number
+// of decimals a currency has, which is `getCurrencyDigits`: 500 JPY is stored as 50000 and shown
+// with none.
 export function getAmountDigits(currency: string): number {
   // Called for its refusal: an amount in a currency with no minor unit has no scale to read it at.
   getCurrencyDigits(currency)
@@ -62,34 +59,10 @@ export function getAmountRefusal(value: string, currency: string): AmountRefusal
   return "refusal" in typed ? typed.refusal : null
 }
 
-export function isValidAmount(value: string, currency?: string): boolean {
-  const normalized = value.trim()
+export function parseAmountToCents(value: string, currency: string): number | null {
+  const typed = parseAmountInCurrency(value.trim(), currency)
 
-  if (normalized === "") return true
-  if (currency !== undefined) return parseAmountToCents(normalized, currency) !== null
-
-  return AMOUNT_PATTERN.test(normalized)
-}
-
-// Parses digit-by-digit rather than multiplying the parsed float by 100: `Number("8.20") * 100`
-// is 819.9999999999999, so the obvious one-liner silently loses a cent on some inputs. The
-// right-padded slice turns "2" into 20 cents and "20" into 20 cents, which the pattern's 1-2
-// fraction digits are the only cases to cover.
-export function parseAmountToCents(value: string, currency?: string): number | null {
-  const normalized = value.trim()
-
-  if (currency !== undefined) {
-    const typed = parseAmountInCurrency(normalized, currency)
-
-    return "amount" in typed ? typed.amount : null
-  }
-
-  if (!AMOUNT_PATTERN.test(normalized)) return null
-
-  const [whole, fraction = ""] = normalized.split(".")
-  const fractionCents = Number(`${fraction}00`.slice(0, 2))
-
-  return Number(whole) * 100 + fractionCents
+  return "amount" in typed ? typed.amount : null
 }
 
 // For an amount that a schema has already accepted. It throws where `parseAmountToCents` gives null,
@@ -162,16 +135,15 @@ export function readTypedAmount(value: string | undefined, currency: string): nu
   return typed.refusal === "tooLarge" ? Number.MAX_SAFE_INTEGER : 0
 }
 
-export function formatCentsForInput(cents: number | null, currency?: string): string {
-  if (cents === null) return ""
-  if (currency !== undefined) return toMajorUnits(cents, currency)
+export function formatCentsForInput(cents: number | null, currency: string): string {
+  return cents === null ? "" : toMajorUnits(cents, currency)
+}
 
-  const sign = cents < 0 ? "-" : ""
-  const absolute = Math.abs(cents)
-  const whole = Math.floor(absolute / 100)
-  const fraction = absolute % 100
-
-  return `${sign}${whole}.${String(fraction).padStart(2, "0")}`
+// For a cell of a CSV file, which is summed and so keeps the point as its separator whatever the
+// locale. The total of a report can pass the safe integer range when no amount in it does, and is
+// written as the page shows it, where `toMajorUnits` would fail the export.
+export function formatCentsForFile(cents: number, currency: string): string {
+  return toMajorUnitsText(BigInt(cents), currency)
 }
 
 // Shows at least the decimals the currency has, as `formatUnitPrice` does, and every other one the
@@ -187,9 +159,7 @@ export function formatUnitPriceForInput(unitPrice: string, currency: string): st
 // amount that needs more keeps them: 500.50 stored in JPY stays "500.50", which the parser refuses,
 // because "501" in an input would save an amount nobody typed.
 export function toMajorUnits(amount: number, currency: string): string {
-  const stored = { units: toExactAmount(amount), scale: getAmountDigits(currency) }
-
-  return toDecimalText(rescaleDecimal(stored, getCurrencyDigits(currency)) ?? stored)
+  return toMajorUnitsText(toExactAmount(amount), currency)
 }
 
 // Keeps the number that was typed, not its worth: 50.00 an hour in EUR becomes 50 in JPY. Null when
@@ -325,6 +295,12 @@ function parseAmountInCurrency(
   const amount = Number(stored.units)
 
   return Number.isSafeInteger(amount) ? { amount } : { refusal: "tooLarge" }
+}
+
+function toMajorUnitsText(units: bigint, currency: string): string {
+  const stored = { units, scale: getAmountDigits(currency) }
+
+  return toDecimalText(rescaleDecimal(stored, getCurrencyDigits(currency)) ?? stored)
 }
 
 // "1." is on the way to "1.5", so it reads as 1 and the total does not drop to zero in between.

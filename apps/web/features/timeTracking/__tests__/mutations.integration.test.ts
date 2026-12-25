@@ -65,6 +65,8 @@ const STARTED_AT = "2026-08-05T09:00:00.000Z"
 const ENDED_AT = "2026-08-05T10:30:00.000Z"
 
 const TOO_LARGE = "The amount for this time is too large. Lower the hourly rate or the duration"
+const TIMER_TOO_LARGE =
+  "This timer has run too long for its hourly rate, so it cannot be stopped. An owner can delete it, and the time can then be logged by hand"
 
 // One hour at this rate is the largest amount that can be stored, and one second more is over it.
 const LARGEST_RATE = "90071992547409.91"
@@ -480,7 +482,7 @@ describe("time entry mutations", () => {
     const [row] = await database.select().from(timeEntries)
     const auditRows = await database.select().from(auditLogs)
 
-    expect(result).toEqual({ error: TOO_LARGE })
+    expect(result).toEqual({ error: TIMER_TOO_LARGE })
     expect(row).toMatchObject({ endedAt: null, durationSeconds: null, deletedAt: null })
     expect(auditRows.map((entry) => entry.event)).toEqual(["time_entry.timer_started"])
     expect(mocks.emit).not.toHaveBeenCalled()

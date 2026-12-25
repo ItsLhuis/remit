@@ -90,9 +90,11 @@ export async function getTaskForEdit(input: unknown): Promise<TaskFormData | nul
 
   if (!parsed.success) return null
 
-  const task = await database.query.tasks.findFirst({
-    where: and(eq(tasks.id, parsed.data.id), isNull(tasks.deletedAt))
-  })
+  const [task] = await database
+    .select(taskColumns)
+    .from(tasks)
+    .innerJoin(projects, eq(projects.id, tasks.projectId))
+    .where(and(eq(tasks.id, parsed.data.id), isNull(tasks.deletedAt)))
 
   if (!task) return null
 
@@ -103,7 +105,7 @@ export async function getTaskForEdit(input: unknown): Promise<TaskFormData | nul
     status: task.status,
     priority: task.priority,
     dueDate: task.dueAt ? task.dueAt.toISOString().slice(0, 10) : "",
-    hourlyRate: formatCentsForInput(task.hourlyRateCents)
+    hourlyRate: formatCentsForInput(task.hourlyRateCents, task.currency)
   }
 }
 

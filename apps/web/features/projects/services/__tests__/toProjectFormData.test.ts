@@ -1,5 +1,7 @@
 import { expect, test } from "vitest"
 
+import { toStoredAmount } from "@/tests/support/storedAmount"
+
 import { type ProjectDetail } from "../../types"
 import { toProjectFormData } from "../toProjectFormData"
 
@@ -37,6 +39,14 @@ test("fills the form with money as decimal input strings and dates as calendar d
     endDate: "2026-06-30",
     description: "Logo, type and colour system"
   })
+})
+
+test("shows money with the decimals of the project's currency", () => {
+  const formData = toProjectFormData(
+    makeProject({ currency: "JPY", budgetCents: toStoredAmount("500", "JPY") })
+  )
+
+  expect(formData.budget).toBe("500")
 })
 
 test("leaves an unset budget, rate and dates blank rather than zero", () => {

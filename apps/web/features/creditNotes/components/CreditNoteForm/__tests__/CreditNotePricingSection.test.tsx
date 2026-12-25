@@ -42,7 +42,12 @@ function makeLineItem(overrides?: Partial<LineItemValues>): LineItemValues {
   }
 }
 
-const PricingHarness = ({ values }: { values: Partial<CreditNoteFormInputValues> }) => {
+type PricingHarnessProps = {
+  values: Partial<CreditNoteFormInputValues>
+  currency?: string
+}
+
+const PricingHarness = ({ values, currency = "EUR" }: PricingHarnessProps) => {
   const form = useForm<CreditNoteFormInputValues>({
     defaultValues: {
       reason: "",
@@ -55,19 +60,20 @@ const PricingHarness = ({ values }: { values: Partial<CreditNoteFormInputValues>
     <CreditNotePricingSection
       control={form.control}
       taxRates={taxRates}
-      currency="EUR"
+      currency={currency}
       locale="en"
       outstandingCents={100_000}
       disabled={false}
+      onDiscountTermsChange={() => {}}
     />
   )
 }
 
 // IconButton renders a Radix Tooltip, which throws outside a provider the app supplies globally.
-function renderPricing(values: Partial<CreditNoteFormInputValues>) {
+function renderPricing(values: Partial<CreditNoteFormInputValues>, currency?: string) {
   return render(
     <TooltipProvider>
-      <PricingHarness values={values} />
+      <PricingHarness values={values} currency={currency} />
     </TooltipProvider>
   )
 }
@@ -141,6 +147,7 @@ describe("the live totals of the credit note form", () => {
     { kind: "percentage", typed: "100.01", expected: "€0.00" },
     { kind: "percentage", typed: "abc", expected: "€100.00" },
     { kind: "fixed", typed: "-5", expected: "€100.00" },
+    { kind: "fixed", typed: "12.345", expected: "€100.00" },
     { kind: "fixed", typed: "250", expected: "€0.00" },
     { kind: "fixed", typed: "99999999999999999999", expected: "€0.00" }
   ] as const)("shows $expected for a $kind discount of $typed", ({ kind, typed, expected }) => {
@@ -151,6 +158,20 @@ describe("the live totals of the credit note form", () => {
     })
 
     expectTotal(expected)
+  })
+
+  // 10 less 1.250 is 8.750.
+  test("reads a fixed discount in the currency of the invoice", () => {
+    renderPricing(
+      {
+        lineItems: [
+          makeLineItem({ unitPrice: "10", discountKind: "fixed", discountAmount: "1.250" })
+        ]
+      },
+      "KWD"
+    )
+
+    expectTotal("KWD 8.750")
   })
 
   test.each([

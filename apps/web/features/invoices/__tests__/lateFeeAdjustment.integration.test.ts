@@ -6,6 +6,7 @@ import { auditLogs, invoices } from "@/database/schema"
 
 import { makeInvoice, makeSettings, makeTemplate, makeUser } from "@/tests/factories"
 import { database } from "@/tests/integration/database"
+import { toStoredAmount } from "@/tests/support/storedAmount"
 
 const mocks = vi.hoisted(() => ({
   emit: vi.fn(),
@@ -172,6 +173,58 @@ describe("invoice late fee adjustment", () => {
 
     expect(stored).toMatchObject({ lateFeeCents: 5_000, totalCents: 9_007_199_254_740_991 })
     expect(adjustments).toEqual([])
+  })
+
+  test.each([
+    { currency: "JPY", lateFee: "300", total: "1300" },
+    { currency: "KWD", lateFee: "1.250", total: "1001.250" }
+  ])(
+    "reads a fee in $currency, the currency of the invoice, when its form claims EUR",
+    async ({ currency, lateFee, total }) => {
+      const { adjustInvoiceLateFee } = await import("../mutations")
+
+      const invoice = await makeInvoice({
+        status: "sent",
+        currency,
+        subtotalCents: toStoredAmount("1000", currency),
+        totalCents: toStoredAmount("1500", currency),
+        lateFeeCents: toStoredAmount("500", currency)
+      })
+
+      const result = await adjustInvoiceLateFee({ id: invoice.id, currency: "EUR", lateFee })
+      const [stored] = await database.select().from(invoices).where(eq(invoices.id, invoice.id))
+
+      expect(result).toEqual({
+        data: { id: invoice.id, lateFeeCents: toStoredAmount(lateFee, currency) }
+      })
+      expect(stored).toMatchObject({
+        lateFeeCents: toStoredAmount(lateFee, currency),
+        totalCents: toStoredAmount(total, currency)
+      })
+    }
+  )
+
+  test.each([
+    { currency: "EUR", lateFee: "12.345", message: "Amounts in EUR can have at most 2 decimals" },
+    { currency: "JPY", lateFee: "12.34", message: "Amounts in JPY cannot have decimals" }
+  ])("refuses a fee of $lateFee $currency", async ({ currency, lateFee, message }) => {
+    const { adjustInvoiceLateFee } = await import("../mutations")
+
+    const invoice = await makeInvoice({
+      status: "sent",
+      currency,
+      subtotalCents: 100_000,
+      totalCents: 105_000,
+      lateFeeCents: 5_000
+    })
+
+    const result = await adjustInvoiceLateFee({ id: invoice.id, currency: "KWD", lateFee })
+
+    expect(result).toEqual({ error: message })
+    expect(await database.select().from(invoices)).toEqual([invoice])
+    expect(await database.select().from(auditLogs)).toEqual([])
+    expect(mocks.enqueueJob).not.toHaveBeenCalled()
+    expect(mocks.loggerError).not.toHaveBeenCalled()
   })
 
   test("refuses an invoice that carries no late fee", async () => {

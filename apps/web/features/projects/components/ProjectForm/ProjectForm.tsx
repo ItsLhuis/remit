@@ -86,7 +86,7 @@ const ProjectForm = (props: ProjectFormProps) => {
     // `raw: true`, so the values that reach `onSubmit` are the strings the controls hold rather
     // than the schema's transformed output. createProject re-validates with a schema built from
     // the same string-input shape (schemas.ts's projectFieldsShape), so sending the transformed
-    // cents and Dates would fail that re-parse at the trust boundary.
+    // nulls and Dates would fail that re-parse at the trust boundary.
     resolver: zodResolver(projectFormSchema, {}, { raw: true }),
     mode: "onChange",
     defaultValues

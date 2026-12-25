@@ -1,6 +1,6 @@
 import { z } from "zod"
 
-import { isPercentage, isValidAmount, PERCENTAGE_DECIMALS } from "@remit/core"
+import { isAmountText, isPercentage, PERCENTAGE_DECIMALS } from "@remit/core"
 
 import i18n from "@/lib/i18n/i18n"
 
@@ -45,13 +45,13 @@ const paymentTermsDaysSchema = z
   .min(0, i18n.t("settings.invoicing.validation.paymentTermsDaysInvalid"))
   .max(365, i18n.t("settings.invoicing.validation.paymentTermsDaysInvalid"))
 
-// Kept as the string the control holds rather than transformed to cents here: this schema is the
-// action's schema too, and a transform would make the server re-parse a number where it expects a
-// string (see `forms.md`). `buildInvoicingSettingsWritePlan` is where it becomes cents.
+// The three amounts are in the instance's default currency, which the payload does not carry, so
+// only their shape is checked here. `buildInvoicingSettingsWritePlan` checks their decimals and
+// their size when it converts them.
 const defaultHourlyRateSchema = z
   .string()
   .trim()
-  .refine((value) => isValidAmount(value), {
+  .refine((value) => value === "" || isAmountText(value), {
     message: i18n.t("settings.invoicing.validation.defaultHourlyRateInvalid")
   })
 
@@ -69,14 +69,14 @@ const lateFeePercentageSchema = z
 const lateFeeAmountSchema = z
   .string()
   .trim()
-  .refine((value) => isValidAmount(value), {
+  .refine((value) => value === "" || isAmountText(value), {
     message: i18n.t("settings.invoicing.validation.lateFeeAmountInvalid")
   })
 
 const lateFeeMaxSchema = z
   .string()
   .trim()
-  .refine((value) => isValidAmount(value), {
+  .refine((value) => value === "" || isAmountText(value), {
     message: i18n.t("settings.invoicing.validation.lateFeeMaxInvalid")
   })
 

@@ -2,11 +2,13 @@
 
 import { and, eq, inArray, isNull } from "drizzle-orm"
 
-import { isSelectableCurrency, parseAmountToCents } from "@remit/core"
+import { isSelectableCurrency } from "@remit/core"
 
 import { t } from "@/lib/i18n/server"
 
 import { writeAuditEntry, writeAuditEntryBestEffort } from "@/lib/audit"
+
+import { convertTypedAmount } from "@/lib/utils"
 
 import { enqueueJob } from "@/lib/jobs"
 import { mintPublicToken } from "@/lib/publicToken"
@@ -421,12 +423,6 @@ export async function adjustInvoiceLateFee(input: unknown): Promise<AdjustInvoic
 
   const { context } = gate
 
-  const feeCents = parseAmountToCents(parsed.data.lateFee)
-
-  if (feeCents === null || feeCents < 0) {
-    return { error: t("invoices.validation.lateFeeInvalid") }
-  }
-
   try {
     const adjusted = await database.transaction(async (transaction) => {
       // `FOR UPDATE` for the same reason `features/payments/paymentWrites.ts` takes it: this write
@@ -438,6 +434,7 @@ export async function adjustInvoiceLateFee(input: unknown): Promise<AdjustInvoic
           status: invoices.status,
           projectId: invoices.projectId,
           clientId: invoices.clientId,
+          currency: invoices.currency,
           totalCents: invoices.totalCents,
           amountPaidCents: invoices.amountPaidCents,
           lateFeeCents: invoices.lateFeeCents,
@@ -453,6 +450,11 @@ export async function adjustInvoiceLateFee(input: unknown): Promise<AdjustInvoic
         throw new ExpectedInvoiceError(t("invoices.errors.lateFeeNotCharged"))
       }
 
+      const feeCents = convertTypedAmount(
+        parsed.data.lateFee,
+        existing.currency,
+        t("invoices.errors.lateFeeTooLarge")
+      )
       const previousCents = Number(existing.lateFeeCents)
       const totalCents = calculateTotalWithLateFee(
         { totalCents: Number(existing.totalCents), lateFeeCents: previousCents },
@@ -503,14 +505,19 @@ export async function adjustInvoiceLateFee(input: unknown): Promise<AdjustInvoic
         }
       })
 
-      return { id: existing.id, projectId: existing.projectId, clientId: existing.clientId }
+      return {
+        id: existing.id,
+        projectId: existing.projectId,
+        clientId: existing.clientId,
+        lateFeeCents: feeCents
+      }
     })
 
     await enqueueJob("invoice.pdf.render", { invoiceId: adjusted.id })
 
     revalidateInvoicePaths(adjusted)
 
-    return { data: { id: adjusted.id, lateFeeCents: feeCents } }
+    return { data: { id: adjusted.id, lateFeeCents: adjusted.lateFeeCents } }
   } catch (error) {
     return handleInvoiceActionError(error, {
       action: "adjustInvoiceLateFee",

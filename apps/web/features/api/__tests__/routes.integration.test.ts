@@ -16,6 +16,7 @@ import {
   makeLineItem,
   makeMember,
   makeOrganization,
+  makeProject,
   makeTimeEntry,
   makeUser
 } from "@/tests/factories"
@@ -68,6 +69,7 @@ beforeAll(async () => {
     import("@/app/api/v1/expenses/route"),
     import("@/app/api/v1/invoices/[id]/route"),
     import("@/app/api/v1/openapi.json/route"),
+    import("@/app/api/v1/projects/route"),
     import("@/app/api/v1/time-entries/route")
   ])
 }, 180_000)
@@ -112,6 +114,28 @@ describe("public API reads", () => {
     expect(response.status).toBe(200)
     expect(JSON.parse(text).data.id).toBe(client.id)
     expect(text).not.toContain("Private note")
+  })
+
+  test("lists a project with the largest budget and rate that can be saved", async () => {
+    const { token } = await makeCaller("owner", ["projects:read"])
+    const { GET } = await import("@/app/api/v1/projects/route")
+
+    await makeProject({
+      budgetCents: Number.MAX_SAFE_INTEGER,
+      hourlyRateCents: Number.MAX_SAFE_INTEGER
+    })
+
+    const response = await GET(apiRequest("/api/v1/projects", token.token))
+
+    expect(response.status).toBe(200)
+    expect(await response.json()).toMatchObject({
+      data: [
+        expect.objectContaining({
+          budgetCents: 9_007_199_254_740_991,
+          hourlyRateCents: 9_007_199_254_740_991
+        })
+      ]
+    })
   })
 
   test("returns an invoice with its line items and without its public bearer token", async () => {

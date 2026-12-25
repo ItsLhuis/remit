@@ -73,11 +73,11 @@ const PaymentForm = (props: PaymentFormProps) => {
     }
   }, [props.mode, props.payment, props.defaultAmount])
 
-  // `raw: true` because the server owns the transform. `paymentFormSchema` parses the amount into
-  // cents and the date into a `Date`, but the action re-validates the very same payload with
-  // `recordPaymentSchema`, which expects the strings the fields hold — the resolver's default
-  // (`raw: false`) hands over the transformed output and the action rejects it at the trust boundary
-  // with "expected string, received number". This keeps the schema as the single validation rule
+  // `raw: true` because the server owns the transform. `paymentFormSchema` parses the date into
+  // a `Date`, but the action re-validates the very same payload with `recordPaymentSchema`, which
+  // expects the strings the fields hold — the resolver's default (`raw: false`) hands over the
+  // transformed output and the action rejects it at the trust boundary with "expected string,
+  // received Date". This keeps the schema as the single validation rule
   // while the wire format stays the form's own input shape.
   const form = useForm<PaymentFormInputValues>({
     resolver: zodResolver(paymentFormSchema, {}, { raw: true }),

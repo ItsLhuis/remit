@@ -2,6 +2,8 @@ import { and, eq, isNotNull, isNull, ne, sql } from "drizzle-orm"
 
 import { type AuditExecutor } from "@/lib/audit"
 
+import { convertTypedAmount } from "@/lib/utils"
+
 import { database } from "@/database"
 import { creditNotes, invoices, payments } from "@/database/schema"
 
@@ -56,10 +58,13 @@ export type StripePaymentWriteResult =
   | { status: "rejected"; reason: StripePaymentRejectionReason }
   | { status: "duplicate"; paymentId: string }
 
+// The amount of a manual payment is the text that was typed. It is in the currency of the invoice,
+// so it is converted once the invoice is locked, and a refused one throws `RefusedAmountError` and
+// rolls the write back.
 export type RecordPaymentWriteInput = {
   invoiceId: string
   method: ManualPaymentMethod
-  amountCents: number
+  amount: string
   paidAt: Date
   reference: string | null
   notes: string | null
@@ -85,7 +90,7 @@ export type AppliedPaymentAudit = (
 export type UpdatePaymentWriteInput = {
   id: string
   method: ManualPaymentMethod
-  amountCents: number
+  amount: string
   paidAt: Date
   reference: string | null
   notes: string | null
@@ -125,9 +130,11 @@ export async function recordPaymentWrite(
 
     if (invoice.status === "draft") return { status: "rejected", reason: "invoice_not_issued" }
 
-    return addPayment(transaction, invoice, input.amountCents, {
+    const amountCents = convertTypedAmount(input.amount, invoice.currency)
+
+    return addPayment(transaction, invoice, amountCents, {
       method: input.method,
-      amountCents: input.amountCents,
+      amountCents,
       paidAt: input.paidAt,
       reference: input.reference,
       notes: input.notes,
@@ -203,8 +210,9 @@ export async function updatePaymentWrite(
     // recorded against the wrong invoice is removed instead.
     if (existing.stripePaymentIntentId) return { status: "rejected", reason: "provider_owned" }
 
+    const amountCents = convertTypedAmount(input.amount, invoice.currency)
     const { amountPaidCents, settlement } = await decideSettlement(transaction, invoice, {
-      addedCents: input.amountCents,
+      addedCents: amountCents,
       replacedPaymentId: input.id
     })
 
@@ -214,7 +222,7 @@ export async function updatePaymentWrite(
       .update(payments)
       .set({
         method: input.method,
-        amountCents: input.amountCents,
+        amountCents,
         paidAt: input.paidAt,
         reference: input.reference,
         notes: input.notes
@@ -231,7 +239,7 @@ export async function updatePaymentWrite(
       status: "applied",
       payment: toAppliedPayment(invoice, {
         paymentId: input.id,
-        amountCents: input.amountCents,
+        amountCents,
         amountPaidCents,
         settlement
       })

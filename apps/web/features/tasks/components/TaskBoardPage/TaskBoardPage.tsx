@@ -41,7 +41,7 @@ function toTaskFormData(task: TaskItem): TaskFormData {
     status: task.status,
     priority: task.priority,
     dueDate: task.dueAt ? task.dueAt.toISOString().slice(0, 10) : "",
-    hourlyRate: formatCentsForInput(task.hourlyRateCents)
+    hourlyRate: formatCentsForInput(task.hourlyRateCents, task.currency)
   }
 }
 

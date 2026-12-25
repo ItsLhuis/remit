@@ -6,6 +6,8 @@ import { t } from "@/lib/i18n/server"
 
 import { writeAuditEntry } from "@/lib/audit"
 
+import { convertTypedAmount } from "@/lib/utils"
+
 import { enqueueJob } from "@/lib/jobs"
 
 import { database } from "@/database"
@@ -37,6 +39,12 @@ import {
 } from "./services"
 import { type CreditNoteMutationResult } from "./types"
 
+type TypedCreditNoteLine = CreateCreditNoteValues["lineItems"][number]
+
+type CreditNoteLineValues = Omit<TypedCreditNoteLine, "discountAmount"> & {
+  discountAmount: number | null
+}
+
 export async function createCreditNote(input: unknown): Promise<CreditNoteMutationResult> {
   const gate = await requireCreditNoteWrite()
 
@@ -62,9 +70,10 @@ export async function createCreditNote(input: unknown): Promise<CreditNoteMutati
       throw new ExpectedCreditNoteError(t("creditNotes.errors.invoiceNotIssued"))
     }
 
-    const taxPercentages = await getTaxPercentages(parsed.data)
+    const lines = parsed.data.lineItems.map((item) => toLineValues(item, invoice.currency))
+    const taxPercentages = await getTaxPercentages(lines)
     const totals = calculateCreditNoteTotal(
-      toLineItemInputs(parsed.data, taxPercentages),
+      toLineItemInputs(lines, taxPercentages),
       invoice.currency
     )
 
@@ -95,7 +104,7 @@ export async function createCreditNote(input: unknown): Promise<CreditNoteMutati
       await writeCreditNoteLineItems(
         transaction,
         { id: created.id, currency: invoice.currency },
-        parsed.data,
+        lines,
         taxPercentages
       )
 
@@ -111,7 +120,7 @@ export async function createCreditNote(input: unknown): Promise<CreditNoteMutati
           clientId: invoice.clientId,
           currency: invoice.currency,
           totalCents: totals.totalCents,
-          lineItemCount: parsed.data.lineItems.length
+          lineItemCount: lines.length
         }
       })
 
@@ -290,16 +299,16 @@ export async function softDeleteCreditNote(input: unknown): Promise<CreditNoteMu
 async function writeCreditNoteLineItems(
   transaction: CreditNoteTransaction,
   creditNote: { id: string; currency: string },
-  values: CreateCreditNoteValues,
+  lines: CreditNoteLineValues[],
   taxPercentages: Map<string, string>
 ): Promise<void> {
   const lineTotals = calculateCreditNoteLineTotals(
-    toLineItemInputs(values, taxPercentages),
+    toLineItemInputs(lines, taxPercentages),
     creditNote.currency
   )
 
   await transaction.insert(lineItems).values(
-    values.lineItems.map((item, index) => ({
+    lines.map((item, index) => ({
       // `credit_note_id` is the only parent set: `chk_line_items_parent` requires exactly one of
       // proposal / invoice / credit note, and the omitted columns default to null.
       creditNoteId: creditNote.id,
@@ -320,12 +329,10 @@ async function writeCreditNoteLineItems(
   )
 }
 
-async function getTaxPercentages(values: CreateCreditNoteValues): Promise<Map<string, string>> {
+async function getTaxPercentages(lines: CreditNoteLineValues[]): Promise<Map<string, string>> {
   const ids = [
     ...new Set(
-      values.lineItems
-        .map((item) => item.taxRateId)
-        .filter((id): id is string => typeof id === "string")
+      lines.map((item) => item.taxRateId).filter((id): id is string => typeof id === "string")
     )
   ]
 
@@ -343,11 +350,19 @@ async function getTaxPercentages(values: CreateCreditNoteValues): Promise<Map<st
   return new Map(rows.map((row) => [row.id, row.percentage]))
 }
 
+// Only a fixed discount is read. An amount left behind by another kind is not on screen, so it is
+// dropped here instead of being refused.
+function toLineValues(item: TypedCreditNoteLine, currency: string): CreditNoteLineValues {
+  const typedAmount = item.discountKind === "fixed" ? item.discountAmount : null
+
+  return { ...item, discountAmount: convertTypedAmount(typedAmount, currency) }
+}
+
 function toLineItemInputs(
-  values: CreateCreditNoteValues,
+  lines: CreditNoteLineValues[],
   taxPercentages: Map<string, string>
 ): CreditNoteLineItemInput[] {
-  return values.lineItems.map((item) => ({
+  return lines.map((item) => ({
     quantity: item.quantity,
     unitPrice: item.unitPrice,
     discount: toCreditNoteDiscount(item),

@@ -1,6 +1,6 @@
 import { z } from "zod"
 
-import { isValidAmount, parseAmountToCents } from "@remit/core"
+import { isAmountText } from "@remit/core"
 
 import i18n from "@/lib/i18n/i18n"
 
@@ -27,13 +27,15 @@ export type ProjectSortField = (typeof PROJECT_SORT_FIELDS)[number]
 
 const projectStatusSchema = z.enum(PROJECT_STATUS_VALUES)
 
+// Checks only that this is an amount. How many decimals it may have and how large it may be follow
+// the currency of the project, which only the database knows, so `mutations.ts` checks them.
 const optionalAmountSchema = z
   .string()
   .trim()
-  .refine((value) => isValidAmount(value), {
+  .refine((value) => value === "" || isAmountText(value), {
     message: i18n.t("projects.validation.amountInvalid")
   })
-  .transform((value) => parseAmountToCents(value))
+  .transform((value) => (value === "" ? null : value))
 
 const optionalDateSchema = z
   .string()

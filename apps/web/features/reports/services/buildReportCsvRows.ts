@@ -1,4 +1,4 @@
-import { formatCentsForInput, formatHundredthHours, toHundredthHours } from "@remit/core"
+import { formatCentsForFile, formatHundredthHours, toHundredthHours } from "@remit/core"
 
 import { type ReportCell, type ReportResult } from "./reportTable"
 
@@ -21,21 +21,21 @@ export type ReportCsvHeaders = {
 export function buildReportCsvRows(result: ReportResult, headers: ReportCsvHeaders): string[][] {
   const headerRow = [headers.label, headers.sublabel, headers.currency, ...headers.columns]
 
-  const body = result.groups.flatMap((group) => [
-    ...group.rows.map((row) => [
+  const body = result.groups.flatMap(({ currency, rows, totals }) => [
+    ...rows.map((row) => [
       row.label,
       row.sublabel ?? "",
-      group.currency,
-      ...row.cells.map(toCsvCell)
+      currency,
+      ...row.cells.map((cell) => toCsvCell(cell, currency))
     ]),
-    [headers.total, "", group.currency, ...group.totals.map(toCsvCell)]
+    [headers.total, "", currency, ...totals.map((cell) => toCsvCell(cell, currency))]
   ])
 
   return [headerRow, ...body]
 }
 
-function toCsvCell(cell: ReportCell): string {
-  if (cell.kind === "money") return formatCentsForInput(cell.cents)
+function toCsvCell(cell: ReportCell, currency: string): string {
+  if (cell.kind === "money") return formatCentsForFile(cell.cents, currency)
   if (cell.kind === "duration") return formatHundredthHours(toHundredthHours(cell.seconds))
 
   return String(cell.value)

@@ -1,0 +1,155 @@
+import { beforeEach, describe, expect, test, vi } from "vitest"
+
+import { auditLogs, timeEntries } from "@/database/schema"
+
+import { makeClient, makeProject, makeTimeEntry, makeUser } from "@/tests/factories"
+import { database } from "@/tests/integration/database"
+import { toStoredAmount } from "@/tests/support/storedAmount"
+
+const mocks = vi.hoisted(() => ({
+  emit: vi.fn(),
+  getCurrentRole: vi.fn(),
+  getSession: vi.fn(),
+  headers: vi.fn(),
+  loggerError: vi.fn(),
+  revalidatePath: vi.fn()
+}))
+
+vi.mock("next/cache", () => ({
+  revalidatePath: mocks.revalidatePath
+}))
+
+vi.mock("next/headers", () => ({
+  headers: mocks.headers
+}))
+
+vi.mock("@/lib/auth", () => ({
+  auth: {
+    api: {
+      getSession: mocks.getSession
+    }
+  }
+}))
+
+vi.mock("@/lib/auth/session", () => ({
+  getCurrentRole: mocks.getCurrentRole,
+  getSession: mocks.getSession
+}))
+
+vi.mock("@/lib/events", () => ({
+  emit: mocks.emit
+}))
+
+vi.mock("@/lib/logger", () => ({
+  logger: {
+    error: mocks.loggerError,
+    fatal: vi.fn(),
+    warn: vi.fn()
+  }
+}))
+
+const ownerId = "00000000-0000-4000-8000-000000000b41"
+const ownerSessionId = "session-time-rates-owner"
+const ownerEmail = "owner-time-rates@example.com"
+
+function timerInput(projectId: string, overrides?: Record<string, unknown>) {
+  return {
+    projectId,
+    taskId: "",
+    description: "Kickoff",
+    billable: true,
+    hourlyRate: "",
+    ...overrides
+  }
+}
+
+function manualInput(projectId: string, overrides?: Record<string, unknown>) {
+  return {
+    ...timerInput(projectId, overrides),
+    startedAt: "2026-08-05T09:00:00.000Z",
+    endedAt: "2026-08-05T10:30:00.000Z"
+  }
+}
+
+describe("the rate typed on a time entry", () => {
+  beforeEach(async () => {
+    vi.clearAllMocks()
+
+    await makeUser({ id: ownerId, email: ownerEmail })
+
+    mocks.headers.mockResolvedValue(new Headers({ "user-agent": "Vitest" }))
+    mocks.getSession.mockResolvedValue({
+      session: { id: ownerSessionId },
+      user: { id: ownerId, email: ownerEmail }
+    })
+    mocks.getCurrentRole.mockResolvedValue("owner")
+  })
+
+  // Neither the currency of the client nor the one a payload claims is the project's.
+  test.each([
+    { currency: "JPY", typed: "500" },
+    { currency: "KWD", typed: "1.250" }
+  ])(
+    "reads the rate $typed in $currency, the currency of the project",
+    async ({ currency, typed }) => {
+      const { createManualTimeEntry, startTimer, updateTimeEntry } = await import("../mutations")
+
+      const client = await makeClient({ currency: "EUR" })
+      const project = await makeProject({ clientId: client.id, currency })
+      const overrides = { currency: "EUR", hourlyRate: typed }
+
+      const created = await createManualTimeEntry(manualInput(project.id, overrides))
+
+      if ("error" in created) throw new Error(created.error)
+
+      const saved = await updateTimeEntry({
+        ...manualInput(project.id, overrides),
+        id: created.data.entry.id
+      })
+      const started = await startTimer(timerInput(project.id, overrides))
+      const rows = await database.select().from(timeEntries)
+      const stored = toStoredAmount(typed, currency)
+
+      expect(created.data.entry.hourlyRate).toBe(typed)
+      expect(saved).toEqual(created)
+      expect("data" in started).toBe(true)
+      expect(rows).toHaveLength(2)
+      expect(rows).toEqual(
+        rows.map(() =>
+          expect.objectContaining({
+            hourlyRateOverrideCents: stored,
+            hourlyRateSnapshotCents: stored
+          })
+        )
+      )
+    }
+  )
+
+  // Without its own rate an entry takes the next one down the ladder, so a rate read as none would
+  // log the time at 30.00.
+  test.each([
+    { currency: "EUR", rate: "12.345", message: "Amounts in EUR can have at most 2 decimals" },
+    { currency: "JPY", rate: "12.34", message: "Amounts in JPY cannot have decimals" },
+    { currency: "EUR", rate: "90071992547409.92", message: "This amount is too large" }
+  ])(
+    "refuses time at $rate $currency instead of taking the rate of the project",
+    async ({ currency, rate, message }) => {
+      const { createManualTimeEntry, startTimer, updateTimeEntry } = await import("../mutations")
+
+      const project = await makeProject({ currency, hourlyRateCents: 3000 })
+      const entry = await makeTimeEntry({ projectId: project.id })
+      const overrides = { currency: "KWD", hourlyRate: rate }
+
+      const results = [
+        await createManualTimeEntry(manualInput(project.id, overrides)),
+        await updateTimeEntry({ ...manualInput(project.id, overrides), id: entry.id }),
+        await startTimer(timerInput(project.id, overrides))
+      ]
+
+      expect(results).toEqual([{ error: message }, { error: message }, { error: message }])
+      expect(await database.select().from(timeEntries)).toEqual([entry])
+      expect(await database.select().from(auditLogs)).toEqual([])
+      expect(mocks.loggerError).not.toHaveBeenCalled()
+    }
+  )
+})

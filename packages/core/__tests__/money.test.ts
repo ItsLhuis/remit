@@ -5,6 +5,7 @@ import {
   allocateAmount,
   calculatePercentage,
   compareAmounts,
+  formatCentsForFile,
   formatCentsForInput,
   formatUnitPriceForInput,
   getAmountDigits,
@@ -12,7 +13,6 @@ import {
   isPercentage,
   isQuantity,
   isUnitPrice,
-  isValidAmount,
   parseAmountToCents,
   priceLine,
   prorateAmount,
@@ -40,44 +40,11 @@ describe("getAmountDigits", () => {
 })
 
 describe("parseAmountToCents", () => {
-  test("converts a whole-number amount to cents", () => {
-    const result = parseAmountToCents("1500")
-
-    expect(result).toBe(150000)
-  })
-
-  test("converts a two-decimal amount without floating-point drift", () => {
-    const result = parseAmountToCents("1500.55")
-
-    expect(result).toBe(150055)
-  })
-
-  test("pads a single-decimal amount to two fractional digits", () => {
-    const result = parseAmountToCents("1500.5")
-
-    expect(result).toBe(150050)
-  })
-
-  test("preserves a leading-zero fractional amount", () => {
-    const result = parseAmountToCents("0.05")
-
-    expect(result).toBe(5)
-  })
-
-  test("returns null for an empty string", () => {
-    const result = parseAmountToCents("  ")
-
-    expect(result).toBeNull()
-  })
-
-  test("returns null when the value is not a plain non-negative amount", () => {
-    expect(parseAmountToCents("-5")).toBeNull()
-    expect(parseAmountToCents("1,500")).toBeNull()
-    expect(parseAmountToCents("1500.555")).toBeNull()
-    expect(parseAmountToCents("abc")).toBeNull()
-  })
-
+  // 8.20 × 100 is 819.9999999999999 as floats.
   test.each([
+    { value: "1500", currency: "EUR", expected: 150000 },
+    { value: "0.05", currency: "EUR", expected: 5 },
+    { value: "8.20", currency: "EUR", expected: 820 },
     { value: "12.34", currency: "EUR", expected: 1234 },
     { value: " 12.3 ", currency: "EUR", expected: 1230 },
     { value: "500", currency: "JPY", expected: 50000 },
@@ -105,7 +72,7 @@ describe("parseAmountToCents", () => {
     expect(parseAmountToCents("1.255", "KWD")).toBeNull()
   })
 
-  test.each(["", "  ", "-5", "-0", "1,500", "1e3", "abc"])("refuses %j in a currency", (value) => {
+  test.each(["", "  ", "-5", "-0", "1,500", "1e3", "abc"])("refuses %j", (value) => {
     expect(parseAmountToCents(value, "EUR")).toBeNull()
   })
 
@@ -117,27 +84,6 @@ describe("parseAmountToCents", () => {
   test("throws when the currency is unknown or has no minor unit", () => {
     expect(() => parseAmountToCents("5", "ABC")).toThrow(/unknown currency/i)
     expect(() => parseAmountToCents("5", "XAU")).toThrow(/no minor unit/i)
-  })
-})
-
-describe("isValidAmount", () => {
-  test("treats an empty value as valid because amounts are optional", () => {
-    expect(isValidAmount("")).toBe(true)
-  })
-
-  test("rejects values that are not non-negative decimals", () => {
-    expect(isValidAmount("1500.55")).toBe(true)
-    expect(isValidAmount("-1")).toBe(false)
-    expect(isValidAmount("1.234")).toBe(false)
-  })
-
-  test("accepts in a currency what can be stored in it", () => {
-    expect(isValidAmount(" ", "JPY")).toBe(true)
-    expect(isValidAmount("500", "JPY")).toBe(true)
-    expect(isValidAmount("500.5", "JPY")).toBe(false)
-    expect(isValidAmount("1.250", "KWD")).toBe(true)
-    expect(isValidAmount("1.255", "KWD")).toBe(false)
-    expect(isValidAmount("90071992547409.92", "EUR")).toBe(false)
   })
 })
 
@@ -245,14 +191,8 @@ describe("values read while they are typed", () => {
 })
 
 describe("formatCentsForInput", () => {
-  test("formats cents as a two-decimal major-unit string", () => {
-    expect(formatCentsForInput(150000)).toBe("1500.00")
-    expect(formatCentsForInput(5)).toBe("0.05")
-  })
-
   test("returns an empty string when there is no value", () => {
-    expect(formatCentsForInput(null)).toBe("")
-    expect(formatCentsForInput(null, "JPY")).toBe("")
+    expect(formatCentsForInput(null, "EUR")).toBe("")
   })
 
   test.each([
@@ -268,6 +208,22 @@ describe("formatCentsForInput", () => {
   test("keeps decimals the currency does not have, which the parser then refuses", () => {
     expect(formatCentsForInput(50050, "JPY")).toBe("500.50")
     expect(parseAmountToCents("500.50", "JPY")).toBeNull()
+  })
+})
+
+describe("formatCentsForFile", () => {
+  test.each([
+    { cents: 123_450, currency: "EUR", written: "1234.50" },
+    { cents: -5, currency: "EUR", written: "-0.05" },
+    { cents: 50_000, currency: "JPY", written: "500" },
+    { cents: 50_050, currency: "JPY", written: "500.50" },
+    { cents: 125, currency: "KWD", written: "1.250" }
+  ])("writes $cents $currency as $written", ({ cents, currency, written }) => {
+    expect(formatCentsForFile(cents, currency)).toBe(written)
+  })
+
+  test("writes a total beyond the safe integer range", () => {
+    expect(formatCentsForFile(18_014_398_509_481_982, "EUR")).toBe("180143985094819.82")
   })
 })
 

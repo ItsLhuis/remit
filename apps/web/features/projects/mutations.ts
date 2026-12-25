@@ -16,7 +16,7 @@ import { writeAuditEntryBestEffort } from "@/lib/audit"
 
 import { logger } from "@/lib/logger"
 
-import { getIpAddress } from "@/lib/utils"
+import { convertTypedAmount, getIpAddress, RefusedAmountError } from "@/lib/utils"
 
 import { database } from "@/database"
 import {
@@ -103,7 +103,7 @@ export async function createProject(input: unknown): Promise<ProjectMutationResu
 
     if (!client) throw new ExpectedProjectError(t("projects.errors.clientNotFound"))
 
-    const writeValues = toProjectWriteValues(parsed.data)
+    const writeValues = toProjectWriteValues(parsed.data, client.currency)
 
     const [createdProject] = await database
       .insert(projects)
@@ -164,13 +164,14 @@ export async function updateProject(input: unknown): Promise<ProjectMutationResu
       throw new ExpectedProjectError(t("projects.errors.clientChangeBlocked"))
     }
 
-    const writeValues = toProjectWriteValues(parsed.data)
+    // Only a move takes the client's currency. The client may have changed its own since the
+    // project was created, and saving the project must not put its rates and logged time into it.
+    const currency = isMoving ? client.currency : existingProject.currency
+    const writeValues = toProjectWriteValues(parsed.data, currency)
 
     const [updatedProject] = await database
       .update(projects)
-      // Only a move takes the client's currency. The client may have changed its own since the
-      // project was created, and saving the project must not put its rates and logged time into it.
-      .set({ ...writeValues, ...(isMoving ? { currency: client.currency } : {}) })
+      .set({ ...writeValues, ...(isMoving ? { currency } : {}) })
       .where(and(eq(projects.id, parsed.data.id), isNull(projects.deletedAt)))
       .returning({ id: projects.id })
 
@@ -451,13 +452,14 @@ function toProjectAuditEntry(context: ProjectWriteContext, projectId: string): S
 }
 
 function toProjectWriteValues(
-  values: CreateProjectValues | UpdateProjectValues
+  values: CreateProjectValues | UpdateProjectValues,
+  currency: string
 ): ProjectWriteValues {
   return {
     clientId: values.clientId,
     name: values.name,
-    budgetCents: values.budget,
-    hourlyRateCents: values.hourlyRate,
+    budgetCents: convertTypedAmount(values.budget, currency),
+    hourlyRateCents: convertTypedAmount(values.hourlyRate, currency),
     startDate: values.startDate,
     endDate: values.endDate,
     description: emptyToNull(values.description)
@@ -503,6 +505,7 @@ function handleProjectActionError(
   }: { action: string; userId: string | null; projectId?: string; fallbackMessage: string }
 ): { error: string } {
   if (error instanceof ExpectedProjectError) return { error: error.message }
+  if (error instanceof RefusedAmountError) return { error: error.message }
 
   logger.error({ action, userId, projectId, err: error }, "Project action failed")
 

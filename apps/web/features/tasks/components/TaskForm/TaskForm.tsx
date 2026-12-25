@@ -73,7 +73,7 @@ const TaskForm = (props: TaskFormProps) => {
   const form = useForm<TaskFormInputValues>({
     // `raw: true`, so the values that reach `onSubmit` are the strings the controls hold rather
     // than the schema's transformed output. createTask re-validates with a schema built from the
-    // same string-input shape (schemas.ts's taskFieldsShape), so sending the transformed cents and
+    // same string-input shape (schemas.ts's taskFieldsShape), so sending the transformed nulls and
     // Dates would fail that re-parse at the trust boundary.
     resolver: zodResolver(taskFormSchema, {}, { raw: true }),
     mode: "onChange",

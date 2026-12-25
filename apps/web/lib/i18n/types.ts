@@ -1627,6 +1627,7 @@ export type Translations = {
       timerRunning: string
       endBeforeStart: string
       amountTooLarge: string
+      timerTooLarge: string
       alreadyInvoiced: string
       updateFailed: string
       deleteFailed: string

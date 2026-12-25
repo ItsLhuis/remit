@@ -6,7 +6,7 @@ import { headers } from "next/headers"
 
 import { eq } from "drizzle-orm"
 
-import { normalizeDecimal, parseAmountToCents } from "@remit/core"
+import { normalizeDecimal } from "@remit/core"
 
 import { t } from "@/lib/i18n/server"
 
@@ -18,7 +18,7 @@ import { writeAuditEntryBestEffort } from "@/lib/audit"
 
 import { logger } from "@/lib/logger"
 
-import { getIpAddress } from "@/lib/utils"
+import { convertTypedAmount, getIpAddress, RefusedAmountError } from "@/lib/utils"
 
 import { database } from "@/database"
 import { settings } from "@/database/schema"
@@ -41,6 +41,7 @@ type InvoicingSettingsWriteGate = { context: InvoicingSettingsWriteContext } | {
 
 type PersistedInvoicingSettings = {
   id: string
+  defaultCurrency: string
   invoicePrefix: string
   numberPaddingWidth: number
   nextInvoiceNumber: number
@@ -63,6 +64,7 @@ type InvoicingSettingsWritePlan = {
 
 const invoicingSettingsReturnColumns = {
   id: settings.id,
+  defaultCurrency: settings.defaultCurrency,
   invoicePrefix: settings.invoicePrefix,
   numberPaddingWidth: settings.numberPaddingWidth,
   nextInvoiceNumber: settings.nextInvoiceNumber,
@@ -145,6 +147,7 @@ async function getPersistedInvoicingSettings(): Promise<PersistedInvoicingSettin
     (await database.query.settings.findFirst({
       columns: {
         id: true,
+        defaultCurrency: true,
         invoicePrefix: true,
         numberPaddingWidth: true,
         nextInvoiceNumber: true,
@@ -170,8 +173,9 @@ function buildInvoicingSettingsWritePlan(
   const defaultNotesInvoice = emptyToNull(values.defaultNotesInvoice)
   const defaultInvoiceFooter = emptyToNull(values.defaultInvoiceFooter)
   const invoicePrefix = values.invoicePrefix.trim()
-  const defaultHourlyRateCents = parseAmountToCents(values.defaultHourlyRate)
-  const lateFee = toLateFeeColumns(values)
+  const currency = existing?.defaultCurrency ?? "EUR"
+  const defaultHourlyRateCents = convertTypedAmount(emptyToNull(values.defaultHourlyRate), currency)
+  const lateFee = toLateFeeColumns(values, currency)
   const writeValues: Partial<typeof settings.$inferInsert> = {
     invoicePrefix,
     numberPaddingWidth: values.numberPaddingWidth,
@@ -226,11 +230,11 @@ type LateFeeColumns = {
 // The type is written only when the amount beside it is filled, which is what
 // `chk_settings_late_fee_shape` demands, and it survives the switch being turned off: an operator
 // who disables the policy for a month should find their terms still there when they turn it back on.
-function toLateFeeColumns(values: InvoicingSettingsValues): LateFeeColumns {
+function toLateFeeColumns(values: InvoicingSettingsValues, currency: string): LateFeeColumns {
   const graceAndCap = {
     lateFeeEnabled: values.lateFeeEnabled,
     lateFeeGraceDays: values.lateFeeGraceDays,
-    lateFeeMaxCents: parseAmountToCents(values.lateFeeMax)
+    lateFeeMaxCents: convertTypedAmount(emptyToNull(values.lateFeeMax), currency)
   }
 
   if (values.lateFeeType === "percentage" && values.lateFeePercentage !== "") {
@@ -242,10 +246,13 @@ function toLateFeeColumns(values: InvoicingSettingsValues): LateFeeColumns {
     }
   }
 
-  const lateFeeAmountCents = parseAmountToCents(values.lateFeeAmount)
-
-  if (values.lateFeeType === "fixed" && lateFeeAmountCents !== null) {
-    return { ...graceAndCap, lateFeeType: "fixed", lateFeePercentage: null, lateFeeAmountCents }
+  if (values.lateFeeType === "fixed" && values.lateFeeAmount !== "") {
+    return {
+      ...graceAndCap,
+      lateFeeType: "fixed",
+      lateFeePercentage: null,
+      lateFeeAmountCents: convertTypedAmount(values.lateFeeAmount, currency)
+    }
   }
 
   return { ...graceAndCap, lateFeeType: null, lateFeePercentage: null, lateFeeAmountCents: null }
@@ -318,6 +325,7 @@ function handleInvoicingSettingsError(
   userId: string | null
 ): { error: string } {
   if (error instanceof ExpectedInvoicingSettingsError) return { error: error.message }
+  if (error instanceof RefusedAmountError) return { error: error.message }
 
   logger.error({ action, userId, err: error }, "Invoicing settings action failed")
 

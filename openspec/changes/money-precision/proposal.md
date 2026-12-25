@@ -280,7 +280,10 @@ them with.
 
 ## Capabilities touched
 
-- `money` (new): currencies, exact arithmetic, rounding, storage, input and display.
+- `money` (new): currencies, exact arithmetic, rounding, storage and display.
+- `amount-input` (new): what a form accepts and shows for amounts, prices, quantities and
+  percentages, and which currency an amount is read in. Split from `money`, which would pass the
+  300-line limit.
 - `document-pricing` (new): how an invoice, a proposal or a credit note is priced from its lines,
   and what a line shows. Split from `money`, which would pass the 300-line limit.
 - `currency-inheritance` (new): which currency an amount without its own takes, and what happens
@@ -295,9 +298,13 @@ them with.
   - Amounts are stored in the currency's own minor unit.
   - Monetary arithmetic is exact and rounds once, half away from zero.
   - Displayed fraction digits follow the table, not `Intl` defaults.
-  - Input that cannot be stored exactly is refused.
   - Amounts outside the safe integer range are refused.
   - Amounts in different currencies are compared in major units and never added together.
+- Added, in `amount-input`:
+  - Input that cannot be stored exactly is refused.
+  - An amount is read in the currency of its record.
+  - A form checks what is on screen.
+  - A form shows a stored value as text it accepts back.
 - Added, in `document-pricing`:
   - A document is priced exactly and its lines add up to its total.
   - A line shows the numbers it was priced from.

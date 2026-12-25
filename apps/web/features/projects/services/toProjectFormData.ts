@@ -12,8 +12,8 @@ export function toProjectFormData(project: ProjectDetail): ProjectFormData {
     clientId: project.clientId,
     currency: project.currency,
     name: project.name,
-    budget: formatCentsForInput(project.budgetCents),
-    hourlyRate: formatCentsForInput(project.hourlyRateCents),
+    budget: formatCentsForInput(project.budgetCents, project.currency),
+    hourlyRate: formatCentsForInput(project.hourlyRateCents, project.currency),
     startDate: toDateInput(project.startDate),
     endDate: toDateInput(project.endDate),
     description: project.description

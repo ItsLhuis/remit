@@ -10,7 +10,7 @@ import { getCurrentRole, type Role } from "@/lib/auth/session"
 
 import { logger } from "@/lib/logger"
 
-import { getIpAddress } from "@/lib/utils"
+import { getIpAddress, RefusedAmountError } from "@/lib/utils"
 
 import { type PaymentRejectionReason } from "./paymentWrites"
 import { type PaymentActor } from "./types"
@@ -73,6 +73,8 @@ export function handlePaymentActionError(
     fallbackMessage
   }: { action: string; userId: string | null; fallbackMessage: string }
 ): { error: string } {
+  if (error instanceof RefusedAmountError) return { error: error.message }
+
   logger.error({ action, userId, err: error }, "Payment action failed")
 
   return { error: fallbackMessage }

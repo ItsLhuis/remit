@@ -42,7 +42,8 @@ Saving a time entry, billable or not, or an expense, rebillable or not, SHALL be
 message when its value would be outside the safe integer range, and SHALL then change nothing.
 
 - Starting a timer SHALL be refused when a year of work at its rate would be outside that range.
-- A timer that is refused when it is stopped SHALL keep running.
+- A timer that is refused when it is stopped SHALL keep running, and the message SHALL say that an
+  owner can delete it and the time be logged by hand.
 
 #### Scenario: An entry too large to value
 
@@ -72,7 +73,7 @@ message when its value would be outside the safe integer range, and SHALL then c
 #### Scenario: A timer that ran for longer than a year
 
 - WHEN a timer started at 10,282,190,930.06 an hour is stopped after 365 days and an hour
-- THEN it is refused and keeps running, until an owner deletes it to log the time by hand
+- THEN it is refused with that message and keeps running, until an owner deletes it
 
 <!-- prettier-ignore -->
 Enforced by: `apps/web/features/timeTracking/__tests__/mutations.integration.test.ts` `apps/web/features/timeTracking/__tests__/queries.integration.test.ts` `apps/web/features/timeTracking/services/__tests__/timeEntryDuration.test.ts` `apps/web/features/expenses/__tests__/mutations.integration.test.ts` `apps/web/features/expenses/__tests__/mutations.amounts.integration.test.ts` `apps/web/features/expenses/__tests__/queries.integration.test.ts` `apps/web/features/expenses/services/__tests__/expenseRebilling.test.ts` `apps/web/features/expenses/services/__tests__/buildExpenseCsvRows.test.ts` `apps/web/features/dashboard/__tests__/queries.integration.test.ts` `apps/web/features/reports/__tests__/queries.integration.test.ts` `apps/web/features/api/__tests__/routes.integration.test.ts`

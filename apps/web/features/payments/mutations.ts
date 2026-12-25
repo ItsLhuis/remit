@@ -47,7 +47,7 @@ export async function recordPayment(input: unknown): Promise<PaymentMutationResu
       {
         invoiceId: parsed.data.invoiceId,
         method: parsed.data.method,
-        amountCents: parsed.data.amount,
+        amount: parsed.data.amount,
         paidAt: parsed.data.paidAt,
         reference: emptyToNull(parsed.data.reference),
         notes: emptyToNull(parsed.data.notes)
@@ -117,7 +117,7 @@ export async function updatePayment(input: unknown): Promise<PaymentMutationResu
       {
         id: parsed.data.id,
         method: parsed.data.method,
-        amountCents: parsed.data.amount,
+        amount: parsed.data.amount,
         paidAt: parsed.data.paidAt,
         reference: emptyToNull(parsed.data.reference),
         notes: emptyToNull(parsed.data.notes)

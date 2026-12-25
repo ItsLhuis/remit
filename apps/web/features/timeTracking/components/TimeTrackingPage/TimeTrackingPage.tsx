@@ -48,7 +48,7 @@ function toEditFormData(entry: TimeEntryListItem | null) {
     startedAt: entry.startedAt.toISOString(),
     endedAt: entry.endedAt.toISOString(),
     billable: entry.billable,
-    hourlyRate: formatCentsForInput(entry.hourlyRateOverrideCents)
+    hourlyRate: formatCentsForInput(entry.hourlyRateOverrideCents, entry.currency)
   }
 }
 

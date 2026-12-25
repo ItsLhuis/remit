@@ -23,7 +23,7 @@ const formInput: TaskFormInputValues = {
 }
 
 // TaskForm resolves with `raw: true`, so these are the values that travel to the server action.
-// Without it the form would send the schema's transformed cents and Dates, and every one of these
+// Without it the form would send the schema's transformed nulls and Dates, and every one of these
 // re-parses would fail with "expected string, received number".
 test("accepts the values TaskForm submits when creating", () => {
   const result = createTaskSchema.safeParse({ ...formInput, projectId: PROJECT_ID })
@@ -42,6 +42,14 @@ test("parses an empty optional due date to null rather than rejecting it", () =>
 
   expect(result).toEqual({
     success: true,
-    data: expect.objectContaining({ dueDate: null, hourlyRate: 7500 })
+    data: expect.objectContaining({ dueDate: null, hourlyRate: "75.00" })
   })
+})
+
+test.each(["-5", "1,5", "1e3", "12."])("refuses the rate %j", (hourlyRate) => {
+  const result = taskFormSchema.safeParse({ ...formInput, hourlyRate })
+
+  expect(result.error?.issues.map(({ message }) => message)).toEqual([
+    "Enter a valid amount such as 1500 or 1500.00."
+  ])
 })

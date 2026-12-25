@@ -16,7 +16,7 @@ import { writeAuditEntryBestEffort } from "@/lib/audit"
 
 import { logger } from "@/lib/logger"
 
-import { getIpAddress } from "@/lib/utils"
+import { convertTypedAmount, getIpAddress, RefusedAmountError } from "@/lib/utils"
 
 import { database } from "@/database"
 import { projects, tasks } from "@/database/schema"
@@ -83,12 +83,12 @@ export async function createTask(input: unknown): Promise<TaskMutationResult> {
   try {
     const project = await database.query.projects.findFirst({
       where: and(eq(projects.id, parsed.data.projectId), isNull(projects.deletedAt)),
-      columns: { id: true }
+      columns: { id: true, currency: true }
     })
 
     if (!project) throw new ExpectedTaskError(t("tasks.errors.projectNotFound"))
 
-    const writeValues = toTaskWriteValues(parsed.data)
+    const writeValues = toTaskWriteValues(parsed.data, project.currency)
     const position = await getNextColumnPosition(project.id, writeValues.status)
 
     const [createdTask] = await database
@@ -141,13 +141,16 @@ export async function updateTask(input: unknown): Promise<TaskMutationResult> {
   const { context } = gate
 
   try {
-    const existing = await database.query.tasks.findFirst({
-      where: and(eq(tasks.id, parsed.data.id), isNull(tasks.deletedAt))
-    })
+    const [row] = await database
+      .select({ existing: tasks, currency: projects.currency })
+      .from(tasks)
+      .innerJoin(projects, eq(projects.id, tasks.projectId))
+      .where(and(eq(tasks.id, parsed.data.id), isNull(tasks.deletedAt)))
 
-    if (!existing) throw new ExpectedTaskError(t("tasks.errors.notFound"))
+    if (!row) throw new ExpectedTaskError(t("tasks.errors.notFound"))
 
-    const writeValues = toTaskWriteValues(parsed.data)
+    const { existing, currency } = row
+    const writeValues = toTaskWriteValues(parsed.data, currency)
     const completedAt = writeValues.status === "done" ? (existing.completedAt ?? new Date()) : null
 
     const [updatedTask] = await database
@@ -510,14 +513,17 @@ function toTaskAuditEntry(context: TaskWriteContext, taskId: string): SessionAud
   return toSessionAuditEntry(context, { type: "task", id: taskId })
 }
 
-function toTaskWriteValues(values: CreateTaskValues | UpdateTaskValues): TaskWriteValues {
+function toTaskWriteValues(
+  values: CreateTaskValues | UpdateTaskValues,
+  currency: string
+): TaskWriteValues {
   return {
     title: values.title,
     description: emptyToNull(values.description),
     status: values.status,
     priority: values.priority,
     dueAt: values.dueDate,
-    hourlyRateCents: values.hourlyRate
+    hourlyRateCents: convertTypedAmount(values.hourlyRate, currency)
   }
 }
 
@@ -557,6 +563,7 @@ function handleTaskActionError(
   }: { action: string; userId: string | null; taskId?: string; fallbackMessage: string }
 ): { error: string } {
   if (error instanceof ExpectedTaskError) return { error: error.message }
+  if (error instanceof RefusedAmountError) return { error: error.message }
 
   logger.error({ action, userId, taskId, err: error }, "Task action failed")
 

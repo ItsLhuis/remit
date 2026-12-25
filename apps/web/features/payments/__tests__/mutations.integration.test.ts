@@ -6,6 +6,7 @@ import { auditLogs, invoices, payments } from "@/database/schema"
 
 import { makeInvoice, makePayment, makeSettings, makeUser } from "@/tests/factories"
 import { database } from "@/tests/integration/database"
+import { toStoredAmount } from "@/tests/support/storedAmount"
 
 const mocks = vi.hoisted(() => ({
   auditInsertFailure: vi.fn(),
@@ -350,6 +351,66 @@ describe("payment mutations", () => {
 
     expect(Number(updated.amountPaidCents)).toBe(30000)
     expect(updated.status).toBe("paid")
+  })
+
+  test.each([
+    { currency: "JPY", first: "500", second: "300" },
+    { currency: "KWD", first: "1.250", second: "0.750" }
+  ])(
+    "reads a payment in $currency, the currency of the invoice, when its form claims EUR",
+    async ({ currency, first, second }) => {
+      const { recordPayment, updatePayment } = await import("../mutations")
+
+      const invoice = await makeInvoice({
+        status: "sent",
+        currency,
+        totalCents: toStoredAmount("1000", currency)
+      })
+
+      const recorded = await recordPayment({
+        invoiceId: invoice.id,
+        ...makePaymentInput({ amount: first, currency: "EUR" })
+      })
+
+      if ("error" in recorded) throw new Error(recorded.error)
+
+      const [before] = await listRecordedPayments(invoice.id)
+
+      await updatePayment({
+        id: recorded.data.id,
+        ...makePaymentInput({ amount: second, currency: "EUR" })
+      })
+
+      const [after] = await listRecordedPayments(invoice.id)
+      const stored = await readInvoice(invoice.id)
+
+      expect(before).toMatchObject({ currency, amountCents: toStoredAmount(first, currency) })
+      expect(after).toMatchObject({ currency, amountCents: toStoredAmount(second, currency) })
+      expect(stored.amountPaidCents).toBe(toStoredAmount(second, currency))
+    }
+  )
+
+  test.each([
+    { currency: "EUR", amount: "12.345", message: "Amounts in EUR can have at most 2 decimals" },
+    { currency: "JPY", amount: "12.34", message: "Amounts in JPY cannot have decimals" },
+    { currency: "EUR", amount: "90071992547409.92", message: "This amount is too large" }
+  ])("refuses a payment of $amount $currency and changes nothing", async (refused) => {
+    const { recordPayment, updatePayment } = await import("../mutations")
+
+    const { currency, amount, message } = refused
+    const invoice = await makeInvoice({ status: "sent", currency, totalCents: 30_000 })
+    const payment = await makePayment({ invoiceId: invoice.id, currency, amountCents: 10_000 })
+    const input = makePaymentInput({ amount, currency: "KWD" })
+
+    const recorded = await recordPayment({ invoiceId: invoice.id, ...input })
+    const updated = await updatePayment({ id: payment.id, ...input })
+
+    expect([recorded, updated]).toEqual([{ error: message }, { error: message }])
+    expect(await listRecordedPayments(invoice.id)).toEqual([payment])
+    expect(await readInvoice(invoice.id)).toEqual(invoice)
+    expect(await database.select().from(auditLogs)).toEqual([])
+    expect(mocks.emit).not.toHaveBeenCalled()
+    expect(mocks.loggerError).not.toHaveBeenCalled()
   })
 
   test("refuses a payment write from a role that may not record money", async () => {

@@ -312,6 +312,64 @@ describe("the amounts of a credit note", () => {
   )
 
   test.each([
+    { currency: "JPY", discountAmount: "500", total: "1500" },
+    { currency: "KWD", discountAmount: "1.250", total: "1998.750" }
+  ])(
+    "takes $discountAmount $currency off a line when the form claims EUR",
+    async ({ currency, discountAmount, total }) => {
+      const { createCreditNote } = await import("../mutations")
+
+      const invoice = await makeInvoice({
+        status: "sent",
+        currency,
+        totalCents: toStoredAmount("5000", currency)
+      })
+
+      await createCreditNote({
+        invoiceId: invoice.id,
+        currency: "EUR",
+        reason: "",
+        lineItems: [makeLineItemInput({ unitPrice: "2000", discountKind: "fixed", discountAmount })]
+      })
+
+      const { creditNote, lines } = await readCreditNote()
+
+      expect(creditNote).toMatchObject({ currency, totalCents: toStoredAmount(total, currency) })
+      expect(lines).toEqual([
+        expect.objectContaining({
+          discountType: "fixed",
+          discountAmountCents: toStoredAmount(discountAmount, currency)
+        })
+      ])
+    }
+  )
+
+  // A discount read as none would credit the full price.
+  test.each([
+    { currency: "EUR", amount: "12.345", message: "Amounts in EUR can have at most 2 decimals" },
+    { currency: "JPY", amount: "12.34", message: "Amounts in JPY cannot have decimals" },
+    { currency: "EUR", amount: "90071992547409.92", message: "This amount is too large" }
+  ])("refuses a discount of $amount $currency on a line", async ({ currency, amount, message }) => {
+    const { createCreditNote } = await import("../mutations")
+
+    const invoice = await makeInvoice({ status: "sent", currency, totalCents: 30_000 })
+
+    const result = await createCreditNote({
+      invoiceId: invoice.id,
+      currency: "KWD",
+      reason: "",
+      lineItems: [makeLineItemInput({ discountKind: "fixed", discountAmount: amount })]
+    })
+    const [settingsRow] = await database.select().from(settings)
+
+    expect(result).toEqual({ error: message })
+    expect(await database.select().from(creditNotes)).toEqual([])
+    expect(await database.select().from(invoices)).toEqual([invoice])
+    expect(settingsRow?.nextCreditNoteNumber).toBe(1)
+    expect(mocks.loggerError).not.toHaveBeenCalled()
+  })
+
+  test.each([
     {
       part: "a line",
       lines: [makeLineItemInput({ quantity: "99999999.99", unitPrice: "90071992547409.91" })]
