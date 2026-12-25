@@ -343,22 +343,28 @@ describe("changing the default currency", () => {
     expect(mocks.loggerError).not.toHaveBeenCalled()
   })
 
-  // The entry of the settings is stored by then.
+  // The entries of the settings and of the first client are stored by then.
   test("changes nothing when the audit entry of a client cannot be written", async () => {
     const settingsRow = await makeSettings(typedInEuros)
-    const client = await makeClient({ defaultHourlyRateCents: 5000 })
+    const storedClients = [
+      await makeClient({ defaultHourlyRateCents: 5000 }),
+      await makeClient({ defaultHourlyRateCents: 6000 })
+    ]
 
     mocks.auditInsertFailure
+      .mockImplementationOnce(() => undefined)
       .mockImplementationOnce(() => undefined)
       .mockImplementationOnce(() => {
         throw new Error("audit insert refused")
       })
 
     const result = await saveDefaultCurrency("JPY")
+    const clientRows = await database.select().from(clients)
 
     expect(result).toEqual({ error: "Failed to update business settings" })
     expect(await database.select().from(settings)).toEqual([settingsRow])
-    expect(await database.select().from(clients)).toEqual([client])
+    expect(clientRows).toHaveLength(2)
+    expect(clientRows).toEqual(expect.arrayContaining(storedClients))
     expect(await database.select().from(auditLogs)).toEqual([])
     expect(mocks.emit).not.toHaveBeenCalled()
   })

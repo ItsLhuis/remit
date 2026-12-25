@@ -129,6 +129,10 @@ client, project, task, and looks for logged time only once it holds the project.
 one of these currencies holds the same rows until it commits, so each waits for the other. So does
 `saveInvoicingSettings`, which holds the settings before it reads an amount.
 
+The late-fee sweep (`apps/web/features/invoices/lateFees.ts`) is the exception: it reads the default
+currency without a lock. It reads the fee in the same statement, and charges a fixed fee or a capped
+one only on invoices in that currency, so a change in between cannot turn 40.00 EUR into 40.00 JPY.
+
 ## Decisions
 
 ### D1: A project follows its client until time is logged on it

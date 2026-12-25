@@ -63,7 +63,9 @@ async function writeSettings(
   values: SettingsValues
 ): Promise<SettingsWrite> {
   // The first lock of the order that `database/projectLock.ts` states. It waits for every write
-  // that has read the default currency or an amount in it.
+  // that has read the default currency or an amount in it, except the late-fee sweep
+  // (`features/invoices/lateFees.ts`), which takes no lock: one statement reads the fee together
+  // with its currency, and a fee with an amount in it is charged only on invoices in that currency.
   const [existing] = await transaction
     .select({
       id: settings.id,
