@@ -128,8 +128,8 @@ for the time as it is stored at that moment.
 
 - An edit or a delete that meets an invoice being raised SHALL be refused when the invoice comes
   first. When the edit or the delete comes first, the invoice SHALL have the edited time, or none.
-- When another invoice took part of a selection while a user was billing it, nothing of the
-  selection SHALL be billed.
+- When another invoice took part of a selection while a user was billing it, or the selection moved
+  to another client, nothing of the selection SHALL be billed.
 - A timer that is still running SHALL NOT be marked as invoiced.
 
 #### Scenario: An edit that comes second
@@ -142,6 +142,11 @@ for the time as it is stored at that moment.
 
 - WHEN an invoice is raised for an entry of one hour while an edit to two hours is being saved
 - THEN the invoice has two hours
+
+#### Scenario: A project that moves while its time is billed
+
+- WHEN a project moves to another client while a user bills its time
+- THEN it is refused with a message to try again, no invoice is raised and the time stays unbilled
 
 #### Scenario: A timer that runs while a schedule raises its invoice
 

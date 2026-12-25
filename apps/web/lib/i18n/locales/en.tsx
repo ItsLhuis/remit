@@ -2832,6 +2832,7 @@ export const english: Language = {
           "The selection spans more than one currency. Bill each currency separately",
         billableClientMismatch:
           "The selection spans more than one client. Bill each client separately",
+        billableClientJustChanged: "The selection has just moved to another client. Try again",
         billableNothingToBill: "Nothing in the selection can be billed",
         billableAlreadyInvoiced: "Part of the selection was billed already. Nothing was charged",
         billableTargetNotEditable: "Only a draft invoice in the same currency can be added to",

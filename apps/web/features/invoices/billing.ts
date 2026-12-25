@@ -84,6 +84,13 @@ export async function convertBillableWork(input: unknown): Promise<InvoiceMutati
       await lockPlannedTime(transaction, parsed.data.timeEntryIds, plan)
 
       const confirmed = await confirmPlan(transaction, parsed.data, locale)
+
+      // Only the client of `plan` is locked. Locking the other one now, after rows that come later
+      // in the order of `database/projectLock.ts`, could wait for its erasure forever.
+      if (confirmed.clientId !== plan.clientId) {
+        throw new ExpectedInvoiceError(t("invoices.errors.billableClientJustChanged"))
+      }
+
       const target = await resolveTarget(transaction, parsed.data.targetInvoiceId, confirmed)
 
       const rows = confirmed.lines.map((line) => toLineItemRow(line, defaultTaxRate))

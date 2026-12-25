@@ -179,7 +179,13 @@ export async function stopTimer(input: unknown): Promise<TimerMutationResult> {
     const [stopped] = await database
       .update(timeEntries)
       .set({ endedAt, durationSeconds })
-      .where(and(eq(timeEntries.id, running.id), isNull(timeEntries.endedAt)))
+      .where(
+        and(
+          eq(timeEntries.id, running.id),
+          isNull(timeEntries.endedAt),
+          isNull(timeEntries.deletedAt)
+        )
+      )
       .returning({ id: timeEntries.id })
 
     if (!stopped) throw new ExpectedTimeEntryError(t("timeTracking.errors.timerNotRunning"))

@@ -2716,6 +2716,7 @@ export type Translations = {
       proposalHasNoLineItems: string
       billableCurrencyMismatch: string
       billableClientMismatch: string
+      billableClientJustChanged: string
       billableNothingToBill: string
       billableAlreadyInvoiced: string
       billableTargetNotEditable: string

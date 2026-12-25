@@ -292,4 +292,32 @@ describe("time logged while its rate changes", () => {
     expect(await restoreTimeEntry({ id: deleted.id })).toEqual({ error: TIMER_RUNNING })
     expect(mocks.loggerError).not.toHaveBeenCalled()
   })
+  test("says that a timer deleted while its stop waits is not running", async () => {
+    const { stopTimer } = await import("../mutations")
+
+    const { project } = await makeInheritingProject()
+    const running = await makeTimeEntry({
+      projectId: project.id,
+      userId: ownerId,
+      endedAt: null,
+      durationSeconds: null
+    })
+    const deletedAt = new Date("2026-08-05T09:00:00.000Z")
+    const deletion = await holdTransaction((transaction) =>
+      transaction.update(timeEntries).set({ deletedAt }).where(eq(timeEntries.id, running.id))
+    )
+    const stopping = stopTimer({ id: running.id })
+
+    try {
+      await waitForBlockedConnections(1)
+    } finally {
+      await deletion.commit()
+    }
+
+    const [stored] = await database.select().from(timeEntries).where(eq(timeEntries.id, running.id))
+
+    expect(await stopping).toEqual({ error: "That timer is not running" })
+    expect(stored).toMatchObject({ deletedAt, endedAt: null, durationSeconds: null })
+    expect(mocks.emit).not.toHaveBeenCalled()
+  })
 })

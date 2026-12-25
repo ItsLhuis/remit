@@ -2,7 +2,16 @@ import { eq, sql } from "drizzle-orm"
 
 import { beforeEach, describe, expect, test, vi } from "vitest"
 
-import { auditLogs, invoices, lineItems, timeEntries } from "@/database/schema"
+import {
+  auditLogs,
+  invoices,
+  lineItems,
+  projects,
+  recurringInvoices,
+  settings,
+  tasks,
+  timeEntries
+} from "@/database/schema"
 
 import {
   makeClient,
@@ -10,6 +19,7 @@ import {
   makeProject,
   makeRecurringInvoice,
   makeSettings,
+  makeTask,
   makeTimeEntry,
   makeUser
 } from "@/tests/factories"
@@ -156,13 +166,13 @@ const changes = [
   {
     change: "edit",
     // Two hours instead of one.
-    apply: async ({ entry }: Billable) => {
+    apply: async ({ entry }: Billable, taskId = "") => {
       const { updateTimeEntry } = await import("../mutations")
 
       return updateTimeEntry({
         id: entry.id,
         projectId: entry.projectId,
-        taskId: "",
+        taskId,
         description: "Edited",
         billable: true,
         hourlyRate: "",
@@ -300,6 +310,63 @@ describe("changing an entry while it is billed", () => {
       expect(mocks.loggerError).not.toHaveBeenCalled()
     }
   )
+
+  // The edit reads its task after the settings, the client and the project, and before the entry, so
+  // the table lock stops it where a schedule that had only the entry would make both wait forever.
+  test("bills the hours of an edit that has not reached the entry yet", async () => {
+    const billable = await makeBillableEntry()
+    const task = await makeTask({ projectId: billable.entry.projectId })
+    const gate = await holdTransaction((transaction) =>
+      transaction.execute(sql`lock table ${tasks} in access exclusive mode`)
+    )
+    const editing = changes[0]?.apply(billable, task.id)
+    let billing: Promise<unknown> | undefined
+
+    try {
+      await waitForBlockedConnections(1)
+
+      billing = billings[1]?.bill(billable)
+
+      await waitForBlockedConnections(2)
+    } finally {
+      await gate.commit()
+    }
+
+    await billing
+
+    expect(await editing).toEqual({ data: { entry: expect.anything() } })
+    expect(await readBilledTime()).toEqual([{ quantity: "2.000000", totalCents: 20_000 }])
+    expect(mocks.loggerError).not.toHaveBeenCalled()
+  })
+
+  // Holding the settings stops the billing between its plan, for the first client, and its locks.
+  test("bills nothing when the project moves to another client first", async () => {
+    const billable = await makeBillableEntry()
+    const other = await makeClient()
+    const gate = await holdTransaction((transaction) =>
+      transaction.select().from(settings).for("update")
+    )
+    const billing = billings[0]?.bill(billable)
+
+    try {
+      await waitForBlockedConnections(1)
+
+      await database.delete(recurringInvoices).where(eq(recurringInvoices.id, billable.schedule.id))
+      await database
+        .update(projects)
+        .set({ clientId: other.id })
+        .where(eq(projects.id, billable.entry.projectId))
+    } finally {
+      await gate.commit()
+    }
+
+    expect(await billing).toEqual({
+      error: "The selection has just moved to another client. Try again"
+    })
+    expect(await database.select().from(invoices)).toEqual([])
+    expect(await database.select().from(timeEntries)).toEqual([billable.entry])
+    expect(mocks.loggerError).not.toHaveBeenCalled()
+  })
 
   test("adds the hours of an edit that it waits for to a draft", async () => {
     const { convertBillableWork } = await import("@/features/invoices/billing")
