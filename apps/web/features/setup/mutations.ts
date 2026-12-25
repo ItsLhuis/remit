@@ -4,19 +4,17 @@ import { revalidatePath } from "next/cache"
 
 import { headers } from "next/headers"
 
-import { eq } from "drizzle-orm"
-
-import { isSelectableCurrency } from "@remit/core"
-
 import { t } from "@/lib/i18n/server"
 
 import { auth } from "@/lib/auth"
 
 import { logger } from "@/lib/logger"
 
-import { database } from "@/database"
-import { settings } from "@/database/schema"
+import { getIpAddress } from "@/lib/utils"
 
+import { database } from "@/database"
+
+import { saveSettingsWithCurrency } from "./defaultCurrency"
 import { businessProfileSchema } from "./schemas"
 
 export async function saveBusinessProfile(
@@ -36,37 +34,31 @@ export async function saveBusinessProfile(
     parsed.data
 
   try {
-    const existing = await database.query.settings.findFirst()
+    // Before the settings are written: a change of the default currency rescales the rates of the
+    // clients too, and only the owner may do that.
+    const hasOrganization = await activateOwnedOrganization(requestHeaders)
 
-    if (defaultCurrency !== existing?.defaultCurrency && !isSelectableCurrency(defaultCurrency)) {
-      return { error: t("errors.currencyUnavailable", { currency: defaultCurrency }) }
-    }
-
-    if (existing) {
-      await database
-        .update(settings)
-        .set({
-          businessName,
-          businessEmail: businessEmail || null,
-          businessTaxId: businessTaxId || null,
-          businessCountry,
-          defaultCurrency
-        })
-        .where(eq(settings.id, existing.id))
-    } else {
-      await database.insert(settings).values({
+    // Whoever sets up an instance without an organization becomes its owner below.
+    const saved = await saveSettingsWithCurrency(
+      {
+        userId: session.user.id,
+        sessionId: session.session.id,
+        role: "owner",
+        ipAddress: getIpAddress(requestHeaders),
+        userAgent: requestHeaders.get("user-agent")
+      },
+      {
         businessName,
         businessEmail: businessEmail || null,
         businessTaxId: businessTaxId || null,
         businessCountry,
         defaultCurrency
-      })
-    }
+      }
+    )
 
-    await ensureOwnerMembership({
-      headers: requestHeaders,
-      businessName
-    })
+    if ("error" in saved) return saved
+
+    if (!hasOrganization) await createOwnedOrganization({ headers: requestHeaders, businessName })
   } catch (error) {
     logger.error(
       { action: "saveBusinessProfile", userId: session.user.id, err: error },
@@ -82,50 +74,25 @@ export async function saveBusinessProfile(
   return { data: { success: true } }
 }
 
-type EnsureOwnerMembershipInput = {
-  headers: Headers
-  businessName: string
-}
-
-async function ensureOwnerMembership({
-  headers,
-  businessName
-}: EnsureOwnerMembershipInput): Promise<void> {
+async function activateOwnedOrganization(headers: Headers): Promise<boolean> {
   // Read-only setup gate: Better Auth has no single-instance organization lookup helper.
-  const existingOrganization = await database.query.organizations.findFirst({
+  const organization = await database.query.organizations.findFirst({
     columns: { id: true }
   })
 
-  if (!existingOrganization) {
-    const organization = await auth.api.createOrganization({
-      headers,
-      body: {
-        name: businessName,
-        slug: createOrganizationSlug(businessName)
-      }
-    })
-
-    await auth.api.setActiveOrganization({
-      headers,
-      body: {
-        organizationId: organization.id
-      }
-    })
-
-    return
-  }
+  if (!organization) return false
 
   await auth.api.setActiveOrganization({
     headers,
     body: {
-      organizationId: existingOrganization.id
+      organizationId: organization.id
     }
   })
 
   const activeMemberRole = await auth.api.getActiveMemberRole({
     headers,
     query: {
-      organizationId: existingOrganization.id
+      organizationId: organization.id
     }
   })
 
@@ -135,6 +102,33 @@ async function ensureOwnerMembership({
   if (activeMemberRole.role !== "owner") {
     throw new Error("Setup user is not the organization owner")
   }
+
+  return true
+}
+
+type CreateOwnedOrganizationInput = {
+  headers: Headers
+  businessName: string
+}
+
+async function createOwnedOrganization({
+  headers,
+  businessName
+}: CreateOwnedOrganizationInput): Promise<void> {
+  const organization = await auth.api.createOrganization({
+    headers,
+    body: {
+      name: businessName,
+      slug: createOrganizationSlug(businessName)
+    }
+  })
+
+  await auth.api.setActiveOrganization({
+    headers,
+    body: {
+      organizationId: organization.id
+    }
+  })
 }
 
 function createOrganizationSlug(name: string): string {

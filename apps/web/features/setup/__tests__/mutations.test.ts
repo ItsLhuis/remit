@@ -7,14 +7,8 @@ const mocks = vi.hoisted(() => ({
   createOrganization: vi.fn(),
   setActiveOrganization: vi.fn(),
   getActiveMemberRole: vi.fn(),
-  settingsFindFirst: vi.fn(),
   organizationsFindFirst: vi.fn(),
-  insert: vi.fn(),
-  update: vi.fn(),
-  insertValues: vi.fn(),
-  updateSet: vi.fn(),
-  updateWhere: vi.fn(),
-  eq: vi.fn(),
+  saveSettingsWithCurrency: vi.fn(),
   loggerError: vi.fn()
 }))
 
@@ -24,10 +18,6 @@ vi.mock("next/headers", () => ({
 
 vi.mock("next/cache", () => ({
   revalidatePath: mocks.revalidatePath
-}))
-
-vi.mock("drizzle-orm", () => ({
-  eq: mocks.eq
 }))
 
 vi.mock("@/lib/i18n/server", () => ({
@@ -51,25 +41,18 @@ vi.mock("@/lib/logger", () => ({
   }
 }))
 
-vi.mock("@/database/schema", () => ({
-  settings: {
-    id: "settings.id"
-  }
-}))
-
 vi.mock("@/database", () => ({
   database: {
     query: {
-      settings: {
-        findFirst: mocks.settingsFindFirst
-      },
       organizations: {
         findFirst: mocks.organizationsFindFirst
       }
-    },
-    insert: mocks.insert,
-    update: mocks.update
+    }
   }
+}))
+
+vi.mock("../defaultCurrency", () => ({
+  saveSettingsWithCurrency: mocks.saveSettingsWithCurrency
 }))
 
 const validBusinessProfile = {
@@ -85,35 +68,12 @@ describe("setup business profile mutation", () => {
     vi.clearAllMocks()
 
     mocks.headers.mockResolvedValue(new Headers())
-    mocks.getSession.mockResolvedValue({ user: { id: "user-1" } })
-    mocks.settingsFindFirst.mockResolvedValue(null)
+    mocks.getSession.mockResolvedValue({ session: { id: "session-1" }, user: { id: "user-1" } })
+    mocks.saveSettingsWithCurrency.mockResolvedValue({ data: { success: true } })
     mocks.organizationsFindFirst.mockResolvedValue(null)
     mocks.createOrganization.mockImplementation(() => Promise.resolve({ id: "org-1" }))
     mocks.setActiveOrganization.mockResolvedValue(undefined)
     mocks.getActiveMemberRole.mockResolvedValue({ role: "owner" })
-    mocks.eq.mockReturnValue("settings-id-predicate")
-
-    mocks.insert.mockImplementation((table: unknown) => ({
-      values: (values: unknown) => {
-        mocks.insertValues(table, values)
-
-        return Promise.resolve()
-      }
-    }))
-
-    mocks.update.mockImplementation((table: unknown) => ({
-      set: (values: unknown) => {
-        mocks.updateSet(table, values)
-
-        return {
-          where: (predicate: unknown) => {
-            mocks.updateWhere(table, predicate)
-
-            return Promise.resolve()
-          }
-        }
-      }
-    }))
   })
 
   test("creates settings and owner organization when setup has no existing rows", async () => {
@@ -122,8 +82,8 @@ describe("setup business profile mutation", () => {
     const result = await saveBusinessProfile(validBusinessProfile)
 
     expect(result).toEqual({ data: { success: true } })
-    expect(mocks.insertValues).toHaveBeenCalledWith(
-      expect.objectContaining({ id: "settings.id" }),
+    expect(mocks.saveSettingsWithCurrency).toHaveBeenCalledWith(
+      expect.objectContaining({ userId: "user-1", sessionId: "session-1", role: "owner" }),
       {
         businessName: "Acme Studio",
         businessEmail: "billing@example.com",
@@ -150,7 +110,6 @@ describe("setup business profile mutation", () => {
   })
 
   test("updates settings and requires owner role when an organization already exists", async () => {
-    mocks.settingsFindFirst.mockResolvedValueOnce({ id: "settings-1" })
     mocks.organizationsFindFirst.mockResolvedValueOnce({ id: "org-1" })
 
     const { saveBusinessProfile } = await import("../mutations")
@@ -162,13 +121,16 @@ describe("setup business profile mutation", () => {
     })
 
     expect(result).toEqual({ data: { success: true } })
-    expect(mocks.updateSet).toHaveBeenCalledWith(expect.objectContaining({ id: "settings.id" }), {
-      businessName: "Acme Studio",
-      businessEmail: null,
-      businessTaxId: null,
-      businessCountry: "US",
-      defaultCurrency: "USD"
-    })
+    expect(mocks.saveSettingsWithCurrency).toHaveBeenCalledWith(
+      expect.objectContaining({ userId: "user-1", sessionId: "session-1", role: "owner" }),
+      {
+        businessName: "Acme Studio",
+        businessEmail: null,
+        businessTaxId: null,
+        businessCountry: "US",
+        defaultCurrency: "USD"
+      }
+    )
     expect(mocks.createOrganization).not.toHaveBeenCalled()
     expect(mocks.getActiveMemberRole).toHaveBeenCalledWith({
       headers: expect.any(Headers),
@@ -186,8 +148,7 @@ describe("setup business profile mutation", () => {
     const result = await saveBusinessProfile(validBusinessProfile)
 
     expect(result).toEqual({ error: "errors.unauthorized" })
-    expect(mocks.insert).not.toHaveBeenCalled()
-    expect(mocks.update).not.toHaveBeenCalled()
+    expect(mocks.saveSettingsWithCurrency).not.toHaveBeenCalled()
     expect(mocks.createOrganization).not.toHaveBeenCalled()
   })
 
@@ -200,8 +161,7 @@ describe("setup business profile mutation", () => {
     })
 
     expect(result).toEqual({ error: "Business name is required." })
-    expect(mocks.insert).not.toHaveBeenCalled()
-    expect(mocks.update).not.toHaveBeenCalled()
+    expect(mocks.saveSettingsWithCurrency).not.toHaveBeenCalled()
     expect(mocks.createOrganization).not.toHaveBeenCalled()
   })
 })

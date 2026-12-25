@@ -18,6 +18,8 @@ export {
   type TaskRatePlan
 } from "./planCurrencyMoves"
 
+export { rescaleStoredAmount } from "./rescaleStoredAmount"
+
 export {
   summarizeProjects,
   type ProjectsSummary,

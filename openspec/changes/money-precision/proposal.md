@@ -286,8 +286,11 @@ them with.
   300-line limit.
 - `document-pricing` (new): how an invoice, a proposal or a credit note is priced from its lines,
   and what a line shows. Split from `money`, which would pass the 300-line limit.
-- `currency-inheritance` (new): which currency an amount without its own takes, and what happens
-  when that currency changes. Late fees belong here.
+- `currency-inheritance` (new): which currency an amount without its own takes. Inherited rates and
+  late fees belong here.
+- `currency-changes` (new): what happens when a client, a project or the instance changes currency,
+  and what logged time fixes. Split from `currency-inheritance`, which would pass the 300-line
+  limit.
 - `card-payments` (new): only the amount conversion at the Stripe boundary.
 - `unbilled-work` (new): how recorded time and rebillable expenses are valued and billed.
 
@@ -311,10 +314,11 @@ them with.
   - API v1 returns unit prices and quantities as decimal strings.
 - Added, in `currency-inheritance`:
   - A project keeps its own currency.
-  - Changing a currency keeps the number the user typed, or is refused.
-  - Logged time fixes its project's currency.
   - An inherited rate keeps its number.
   - A late fee is never charged from an amount in another currency.
+- Added, in `currency-changes`:
+  - Changing a currency keeps the number the user typed, or is refused.
+  - Logged time fixes its project's currency.
 - Added, in `card-payments`:
   - A card charge equals the amount the invoice shows, in every supported currency.
   - A currency or amount Stripe cannot represent exactly is not offered for card payment.

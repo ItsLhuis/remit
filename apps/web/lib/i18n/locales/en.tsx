@@ -4221,7 +4221,15 @@ export const english: Language = {
         errors: {
           updateFailed: "Failed to update business settings",
           logoUpdateFailed: "Failed to update business logo",
-          logoRemoveFailed: "Failed to remove business logo"
+          logoRemoveFailed: "Failed to remove business logo",
+          hourlyRateInconvertible:
+            "The default hourly rate is a number that {currency} cannot hold. Change it in the invoicing settings first",
+          lateFeeInconvertible:
+            "The late fee is a number that {currency} cannot hold. Change it in the invoicing settings first",
+          lateFeeMaxInconvertible:
+            "The maximum late fee is a number that {currency} cannot hold. Change it in the invoicing settings first",
+          clientRateInconvertible:
+            "The hourly rate of client {client} is a number that {currency} cannot hold. {restore, select, client {Restore the client from the trash and change it first} other {Change it first}}"
         },
         validation: {
           nameRequired: "Business name is required.",

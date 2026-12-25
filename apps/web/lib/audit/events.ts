@@ -331,6 +331,10 @@ export type AuditEventMap = AuditEventCatalog<{
   "report.pdf_export.expired": ArtifactsExpired
 
   "settings.backup.updated": SettingsSecrets
+  // `changedFields` names the amounts of the settings whose stored number changed, and
+  // `clientRateCount` counts the rates of the clients that follow the default currency. A client
+  // whose own stored number changed has a `client.updated` entry as well.
+  "settings.defaultCurrency.changed": StatusChange & ChangedFields & { clientRateCount: number }
   "settings.email.updated": SettingsSecrets & { provider: string | null }
   "settings.invoicing.updated": ChangedFields
   "settings.payment.updated": SettingsSecrets

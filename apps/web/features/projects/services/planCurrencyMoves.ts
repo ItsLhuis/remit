@@ -1,4 +1,4 @@
-import { rescaleAmount, UnsafeAmountError } from "@remit/core"
+import { rescaleStoredAmount } from "./rescaleStoredAmount"
 
 type MovedProject = {
   name: string
@@ -64,13 +64,13 @@ export function planCurrencyMoves(projects: MovableProject[], currency: string):
       restore: project.deletedAt ? ("project" as const) : null
     }
 
-    const budgetCents = rescale(project.budgetCents, conversion)
+    const budgetCents = rescaleStoredAmount(project.budgetCents, conversion)
 
     if (budgetCents === undefined) {
       return { outcome: "inconvertible", amount: { ...named, kind: "budget" } }
     }
 
-    const hourlyRateCents = rescale(project.hourlyRateCents, conversion)
+    const hourlyRateCents = rescaleStoredAmount(project.hourlyRateCents, conversion)
 
     if (hourlyRateCents === undefined) {
       return { outcome: "inconvertible", amount: { ...named, kind: "projectRate" } }
@@ -103,7 +103,10 @@ export function planTaskRates(
   const taskRates: TaskRateMove[] = []
 
   for (const task of tasks) {
-    const hourlyRateCents = rescale(task.hourlyRateCents, { from: project.currency, to: currency })
+    const hourlyRateCents = rescaleStoredAmount(task.hourlyRateCents, {
+      from: project.currency,
+      to: currency
+    })
 
     if (hourlyRateCents === undefined) {
       return {
@@ -130,21 +133,4 @@ function getTrashedRecord(project: MovedProject, task: RatedTask): "project" | "
   if (project.deletedAt) return "project"
 
   return task.deletedAt ? "task" : null
-}
-
-// Null is an amount that is not set, and `undefined` one whose number the other currency cannot
-// hold, because it has too many decimals or would be outside the safe integer range.
-function rescale(
-  amount: number | null,
-  conversion: { from: string; to: string }
-): number | null | undefined {
-  if (amount === null) return null
-
-  try {
-    return rescaleAmount(amount, conversion) ?? undefined
-  } catch (error) {
-    if (error instanceof UnsafeAmountError) return undefined
-
-    throw error
-  }
 }

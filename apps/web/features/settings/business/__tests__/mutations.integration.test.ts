@@ -55,6 +55,7 @@ vi.mock("@/lib/storage/s3", () => ({
 }))
 
 const ownerId = "00000000-0000-4000-8000-000000000011"
+const ownerSessionId = "session-business-owner"
 const ownerEmail = "owner-business@example.com"
 
 describe("business settings mutations", () => {
@@ -65,6 +66,7 @@ describe("business settings mutations", () => {
 
     mocks.headers.mockResolvedValue(new Headers({ "user-agent": "Vitest" }))
     mocks.getSession.mockResolvedValue({
+      session: { id: ownerSessionId },
       user: { id: ownerId, email: ownerEmail }
     })
     mocks.getCurrentRole.mockResolvedValue("owner")

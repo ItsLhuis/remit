@@ -2,13 +2,14 @@ import { eq } from "drizzle-orm"
 
 import { beforeEach, describe, expect, test, vi } from "vitest"
 
-import { organizations, settings } from "@/database/schema"
+import { auditLogs, clients, organizations, settings } from "@/database/schema"
 
-import { makeOrganization, makeSettings, makeUser } from "@/tests/factories"
+import { makeClient, makeOrganization, makeSettings, makeUser } from "@/tests/factories"
 import { database } from "@/tests/integration/database"
 
 const mocks = vi.hoisted(() => ({
   createOrganization: vi.fn(),
+  emit: vi.fn(),
   getActiveMemberRole: vi.fn(),
   getSession: vi.fn(),
   headers: vi.fn(),
@@ -16,6 +17,12 @@ const mocks = vi.hoisted(() => ({
   revalidatePath: vi.fn(),
   setActiveOrganization: vi.fn()
 }))
+
+vi.mock("@remit/core", async (importOriginal) => {
+  const { withIsoRescale } = await import("@/tests/support/isoRescale")
+
+  return withIsoRescale(await importOriginal<typeof import("@remit/core")>())
+})
 
 vi.mock("next/cache", () => ({
   revalidatePath: mocks.revalidatePath
@@ -36,13 +43,20 @@ vi.mock("@/lib/auth", () => ({
   }
 }))
 
+vi.mock("@/lib/events", () => ({
+  emit: mocks.emit
+}))
+
 vi.mock("@/lib/logger", () => ({
   logger: {
-    error: mocks.loggerError
+    error: mocks.loggerError,
+    fatal: vi.fn(),
+    warn: vi.fn()
   }
 }))
 
 const ownerId = "00000000-0000-4000-8000-000000000031"
+const ownerSessionId = "session-setup-owner"
 const ownerEmail = "owner-setup@example.com"
 
 const validBusinessProfile = {
@@ -61,6 +75,7 @@ describe("setup mutations", () => {
 
     mocks.headers.mockResolvedValue(new Headers({ "user-agent": "Vitest" }))
     mocks.getSession.mockResolvedValue({
+      session: { id: ownerSessionId },
       user: { id: ownerId, email: ownerEmail }
     })
     mocks.createOrganization.mockResolvedValue({
@@ -168,6 +183,63 @@ describe("setup mutations", () => {
     expect(refused).toEqual({ error: "EEK is not available, select another currency" })
     expect(accepted).toEqual({ data: { success: true } })
     expect(settingsRow).toMatchObject({ businessName: "Acme Studio", defaultCurrency: "BGN" })
+  })
+
+  // 50.00 and 60.00 an hour.
+  test("keeps the numbers typed in the default currency when setup resumes with another one", async () => {
+    const { saveBusinessProfile } = await import("../mutations")
+
+    const settingsRow = await makeSettings({ defaultCurrency: "EUR", defaultHourlyRateCents: 5000 })
+    const client = await makeClient({ currency: null, defaultHourlyRateCents: 6000 })
+
+    await makeOrganization({ name: "Old Studio", slug: "old-studio" })
+
+    const result = await saveBusinessProfile({ ...validBusinessProfile, defaultCurrency: "JPY" })
+
+    expect(result).toEqual({ data: { success: true } })
+    expect(await database.select().from(settings)).toMatchObject([
+      { businessName: "Acme Studio", defaultCurrency: "JPY", defaultHourlyRateCents: 50 }
+    ])
+    expect(await database.select().from(clients)).toMatchObject([
+      { id: client.id, currency: null, defaultHourlyRateCents: 60 }
+    ])
+
+    const entries = await database.select().from(auditLogs)
+
+    expect(entries).toHaveLength(2)
+    expect(entries).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          event: "settings.defaultCurrency.changed",
+          actorId: ownerId,
+          sessionId: ownerSessionId,
+          actorRoles: ["owner"],
+          targetEntityId: settingsRow.id,
+          metadata: {
+            from: "EUR",
+            to: "JPY",
+            changedFields: ["defaultHourlyRateCents"],
+            clientRateCount: 1
+          }
+        }),
+        expect.objectContaining({ event: "client.updated", targetEntityId: client.id })
+      ])
+    )
+  })
+
+  test("changes no settings for a user who is not the owner of the organization", async () => {
+    const { saveBusinessProfile } = await import("../mutations")
+
+    const settingsRow = await makeSettings({ businessName: "Old Studio" })
+
+    await makeOrganization({ name: "Old Studio", slug: "old-studio" })
+
+    mocks.getActiveMemberRole.mockResolvedValueOnce({ role: "assistant" })
+
+    const result = await saveBusinessProfile(validBusinessProfile)
+
+    expect(result).toEqual({ error: "Something went wrong" })
+    expect(await database.select().from(settings)).toEqual([settingsRow])
   })
 
   test("returns unauthorized without writing setup settings when there is no session", async () => {

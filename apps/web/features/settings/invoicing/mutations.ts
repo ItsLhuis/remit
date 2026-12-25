@@ -14,7 +14,7 @@ import { auth } from "@/lib/auth"
 import { toSessionAuditEntry } from "@/lib/auth/auditContext"
 import { getCurrentRole, type Role } from "@/lib/auth/session"
 
-import { writeAuditEntryBestEffort } from "@/lib/audit"
+import { writeAuditEntry } from "@/lib/audit"
 
 import { logger } from "@/lib/logger"
 
@@ -39,6 +39,8 @@ type InvoicingSettingsWriteContext = {
 
 type InvoicingSettingsWriteGate = { context: InvoicingSettingsWriteContext } | { error: string }
 
+type InvoicingSettingsTransaction = Parameters<Parameters<typeof database.transaction>[0]>[0]
+
 type PersistedInvoicingSettings = {
   id: string
   defaultCurrency: string
@@ -62,7 +64,7 @@ type InvoicingSettingsWritePlan = {
   changedFields: string[]
 }
 
-const invoicingSettingsReturnColumns = {
+const invoicingSettingsColumns = {
   id: settings.id,
   defaultCurrency: settings.defaultCurrency,
   invoicePrefix: settings.invoicePrefix,
@@ -92,26 +94,30 @@ export async function saveInvoicingSettings(input: unknown): Promise<SaveInvoici
   const { context } = gate
 
   try {
-    const existing = await getPersistedInvoicingSettings()
+    const savedSettings = await database.transaction(async (transaction) => {
+      const existing = await lockInvoicingSettings(transaction)
 
-    // The forward-only rule is checked twice on purpose, and this is the half that counts. The
-    // schema's floor (`createInvoicingSettingsSchema`) is built from whatever the counter read at
-    // page render, so it only turns a stale form into a field error; by the time the write lands an
-    // invoice may have consumed a number since. Only this comparison sees the current row.
-    if (existing && parsed.data.nextInvoiceNumber < existing.nextInvoiceNumber) {
-      return {
-        error: t("settings.invoicing.validation.nextInvoiceNumberForward", {
-          number: existing.nextInvoiceNumber
-        })
+      // The forward-only rule is checked twice on purpose, and this is the half that counts. The
+      // schema's floor (`createInvoicingSettingsSchema`) is built from whatever the counter read at
+      // page render, so it only turns a stale form into a field error; by the time the write lands
+      // an invoice may have consumed a number since. Only this comparison sees the current row.
+      if (existing && parsed.data.nextInvoiceNumber < existing.nextInvoiceNumber) {
+        throw new ExpectedInvoicingSettingsError(
+          t("settings.invoicing.validation.nextInvoiceNumberForward", {
+            number: existing.nextInvoiceNumber
+          })
+        )
       }
-    }
 
-    const writePlan = buildInvoicingSettingsWritePlan(parsed.data, existing)
-    const savedSettings = await upsertInvoicingSettings(writePlan, existing)
+      const writePlan = buildInvoicingSettingsWritePlan(parsed.data, existing)
+      const saved = await upsertInvoicingSettings(transaction, writePlan, existing)
 
-    if (writePlan.changedFields.length > 0) {
-      await writeInvoicingSettingsAudit(context, savedSettings.id, writePlan)
-    }
+      if (writePlan.changedFields.length > 0) {
+        await writeInvoicingSettingsAudit(transaction, context, saved.id, writePlan)
+      }
+
+      return saved
+    })
 
     revalidatePath("/settings/invoicing")
 
@@ -142,28 +148,19 @@ async function requireInvoicingSettingsWrite(): Promise<InvoicingSettingsWriteGa
   }
 }
 
-async function getPersistedInvoicingSettings(): Promise<PersistedInvoicingSettings | null> {
-  return (
-    (await database.query.settings.findFirst({
-      columns: {
-        id: true,
-        defaultCurrency: true,
-        invoicePrefix: true,
-        numberPaddingWidth: true,
-        nextInvoiceNumber: true,
-        paymentTermsDays: true,
-        defaultNotesInvoice: true,
-        defaultInvoiceFooter: true,
-        defaultHourlyRateCents: true,
-        lateFeeEnabled: true,
-        lateFeeType: true,
-        lateFeePercentage: true,
-        lateFeeAmountCents: true,
-        lateFeeGraceDays: true,
-        lateFeeMaxCents: true
-      }
-    })) ?? null
-  )
+// Held until the save commits, so that the default currency the amounts are read in and the next
+// invoice number are still those of the row when it is written. It is the only row this save locks
+// (`database/projectLock.ts` states the order for a transaction that locks more).
+async function lockInvoicingSettings(
+  transaction: InvoicingSettingsTransaction
+): Promise<PersistedInvoicingSettings | null> {
+  const [existing] = await transaction
+    .select(invoicingSettingsColumns)
+    .from(settings)
+    .limit(1)
+    .for("no key update")
+
+  return existing ?? null
 }
 
 function buildInvoicingSettingsWritePlan(
@@ -273,27 +270,28 @@ function getChangedFields(
 }
 
 async function upsertInvoicingSettings(
+  transaction: InvoicingSettingsTransaction,
   writePlan: InvoicingSettingsWritePlan,
   existing: PersistedInvoicingSettings | null
 ): Promise<PersistedInvoicingSettings> {
   if (existing) {
     if (writePlan.changedFields.length === 0) return existing
 
-    const [updatedSettings] = await database
+    const [updatedSettings] = await transaction
       .update(settings)
       .set(writePlan.values)
       .where(eq(settings.id, existing.id))
-      .returning(invoicingSettingsReturnColumns)
+      .returning(invoicingSettingsColumns)
 
     if (!updatedSettings) throw new Error("Invoicing settings update returned no row")
 
     return updatedSettings
   }
 
-  const [createdSettings] = await database
+  const [createdSettings] = await transaction
     .insert(settings)
     .values(writePlan.values)
-    .returning(invoicingSettingsReturnColumns)
+    .returning(invoicingSettingsColumns)
 
   if (!createdSettings) throw new Error("Invoicing settings insert returned no row")
 
@@ -301,11 +299,12 @@ async function upsertInvoicingSettings(
 }
 
 async function writeInvoicingSettingsAudit(
+  transaction: InvoicingSettingsTransaction,
   context: InvoicingSettingsWriteContext,
   settingsId: string,
   writePlan: InvoicingSettingsWritePlan
 ): Promise<void> {
-  await writeAuditEntryBestEffort("settings.invoicing.updated", {
+  await writeAuditEntry(transaction, "settings.invoicing.updated", {
     ...toSessionAuditEntry(context, { type: "settings", id: settingsId }),
     metadata: {
       changedFields: writePlan.changedFields

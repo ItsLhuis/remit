@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm"
 
-import { beforeEach, describe, expect, test, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
 
 import { auditLogs, settings } from "@/database/schema"
 
@@ -9,6 +9,7 @@ import { database } from "@/tests/integration/database"
 import { toStoredAmount } from "@/tests/support/storedAmount"
 
 const mocks = vi.hoisted(() => ({
+  auditInsertFailure: vi.fn(),
   getCurrentRole: vi.fn(),
   getSession: vi.fn(),
   headers: vi.fn(),
@@ -35,6 +36,19 @@ vi.mock("@/lib/auth", () => ({
 vi.mock("@/lib/auth/session", () => ({
   getCurrentRole: mocks.getCurrentRole
 }))
+
+vi.mock("@/lib/audit", async () => {
+  const actual = await vi.importActual<typeof import("@/lib/audit")>("@/lib/audit")
+
+  return {
+    ...actual,
+    writeAuditEntry: async (...args: Parameters<typeof actual.writeAuditEntry>) => {
+      mocks.auditInsertFailure()
+
+      await actual.writeAuditEntry(...args)
+    }
+  }
+})
 
 vi.mock("@/lib/logger", () => ({
   logger: {
@@ -91,6 +105,10 @@ describe("invoicing settings mutations", () => {
     mocks.getCurrentRole.mockResolvedValue("owner")
   })
 
+  afterEach(() => {
+    mocks.auditInsertFailure.mockReset()
+  })
+
   test("stores invoice numbering, payment terms, notes, and footer defaults", async () => {
     const { saveInvoicingSettings } = await import("../mutations")
 
@@ -137,6 +155,21 @@ describe("invoicing settings mutations", () => {
         ]
       })
     )
+  })
+
+  test("changes nothing when its audit entry cannot be written", async () => {
+    const { saveInvoicingSettings } = await import("../mutations")
+
+    const settingsRow = await makeSettings()
+
+    mocks.auditInsertFailure.mockImplementation(() => {
+      throw new Error("audit insert refused")
+    })
+
+    const result = await saveInvoicingSettings(validInvoicingSettings)
+
+    expect(result).toEqual({ error: "Failed to update invoicing settings" })
+    expect(await database.select().from(settings)).toEqual([settingsRow])
   })
 
   test("normalizes blank invoice notes and footer values to null in storage", async () => {

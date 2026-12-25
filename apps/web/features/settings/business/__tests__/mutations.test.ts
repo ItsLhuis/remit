@@ -104,12 +104,6 @@ const validProfileSettings = {
   businessWebsite: "https://example.com"
 }
 
-const validRegionalDefaults = {
-  defaultCurrency: "USD",
-  defaultLocale: "en",
-  defaultTimezone: "UTC"
-}
-
 const validAddressSettings = {
   businessAddressLine1: "1 Main Street",
   businessAddressLine2: "",
@@ -128,7 +122,7 @@ describe("business settings mutations", () => {
       sizeBytes: 2048,
       checksumSha256: "c".repeat(64)
     })
-    mocks.getSession.mockResolvedValue({ user: { id: "user-1" } })
+    mocks.getSession.mockResolvedValue({ session: { id: "session-1" }, user: { id: "user-1" } })
     mocks.getCurrentRole.mockResolvedValue("owner")
     mocks.listOrganizations.mockResolvedValue([{ id: "org-1" }])
     mocks.updateOrganization.mockResolvedValue({ id: "org-1" })
@@ -219,19 +213,6 @@ describe("business settings mutations", () => {
     expect(result).toEqual({ error: "Business name is required." })
     expect(mocks.update).not.toHaveBeenCalled()
     expect(mocks.insert).not.toHaveBeenCalled()
-  })
-
-  test("updates regional defaults independently", async () => {
-    const { saveRegionalDefaultsSettings } = await import("../mutations")
-
-    const result = await saveRegionalDefaultsSettings(validRegionalDefaults)
-
-    expect(result).toEqual({ data: { settings: validRegionalDefaults } })
-    expect(mocks.updateSet).toHaveBeenCalledWith(
-      expect.objectContaining({ id: "settings.id" }),
-      validRegionalDefaults
-    )
-    expect(mocks.updateOrganization).not.toHaveBeenCalled()
   })
 
   test("updates the business address independently", async () => {

@@ -21,7 +21,8 @@ step or an upgrade note (`AGENTS.md`, owner decision 2).
 "Spec:" names the requirement a task adds or extends, with `write-spec`. Task 3 creates
 `openspec/specs/money/spec.md`, task 4 `card-payments` and task 9 `currency-inheritance`. Task 8
 creates `unbilled-work`, task 10 `document-pricing` and task 15 `amount-input`, because `money`
-would pass the 300-line limit. Each is `draft`.
+would pass the 300-line limit, and task 18 `currency-changes`, because `currency-inheritance` would.
+Each is `draft`.
 
 ## Core
 
@@ -298,7 +299,7 @@ would pass the 300-line limit. Each is `draft`.
     started while the currency changes, in both orders.
   - Verify: `IT features/clients features/projects`
 
-- [ ] 18. Change the instance default without changing what was typed
+- [x] 18. Change the instance default without changing what was typed
   - Do: one write behind `saveRegionalDefaultsSettings` and `saveBusinessProfile`, as design
     "Currency inheritance" states, with `settings.defaultCurrency.changed` in `AuditEventMap`.
     `saveInvoicingSettings` locks the settings row before it parses. Spec: the instance default in
@@ -351,8 +352,8 @@ would pass the 300-line limit. Each is `draft`.
     - The tests that mock `rescaleAmount` through `tests/support/isoRescale.ts`, which stands for
       this scale, drop the mock, and the file is deleted.
     - Spec: `money`, the stored scale. Remove the GAP-8 row, and that limit from `money`,
-      `amount-input`, `card-payments`, `currency-inheritance`, `unbilled-work` and
-      `document-pricing`.
+      `amount-input`, `card-payments`, `currency-inheritance`, `currency-changes`, `unbilled-work`
+      and `document-pricing`.
   - Done when:
     - The scale agreement test passes unchanged.
     - An integration test stores a typed 500 JPY as `500`, 1.250 KWD as `1250` and 12.34 EUR as
@@ -379,7 +380,7 @@ would pass the 300-line limit. Each is `draft`.
     - `CHANGELOG.md` Unreleased, under Added, Changed and Fixed: correct amounts and card charges in
       every currency, prices below a cent, the API change, and the currency-change, client-balance
       and late-fee behaviour. No entry under Upgrade notes.
-    - Read the six specs against the code.
+    - Read the seven specs against the code.
   - Done when: `git grep -nE "Math\.round|/ 100\b" -- apps/web packages` shows no money left outside
     `packages/core`; no rule tells a reader to use `Math.round`, `Number(...)` or `Intl` for money.
   - Verify:

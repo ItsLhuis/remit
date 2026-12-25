@@ -6,14 +6,15 @@ import { headers } from "next/headers"
 
 import { eq } from "drizzle-orm"
 
-import { isSelectableCurrency } from "@remit/core"
-
 import { t } from "@/lib/i18n/server"
 
 import { auth } from "@/lib/auth"
+import { type SessionAuditContext } from "@/lib/auth/auditContext"
 import { getCurrentRole } from "@/lib/auth/session"
 
 import { logger } from "@/lib/logger"
+
+import { getIpAddress } from "@/lib/utils"
 
 import { IMAGE_UPLOAD_MAX_BYTES } from "@/lib/storage"
 import { deleteStorageObject } from "@/lib/storage/s3"
@@ -21,6 +22,8 @@ import { verifyUploadedObject } from "@/lib/storage/verifyUploadedObject"
 
 import { database } from "@/database"
 import { settings, uploads } from "@/database/schema"
+
+import { saveSettingsWithCurrency } from "@/features/setup/server"
 
 import {
   businessAddressSettingsSchema,
@@ -74,25 +77,17 @@ export async function saveRegionalDefaultsSettings(
 
   if (!parsed.success) return { error: parsed.error.issues[0].message }
 
-  const { defaultCurrency } = parsed.data
-
   try {
-    const existing = await database.query.settings.findFirst({
-      columns: { defaultCurrency: true }
-    })
+    const saved = await saveSettingsWithCurrency(gate.context, parsed.data)
 
-    if (defaultCurrency !== existing?.defaultCurrency && !isSelectableCurrency(defaultCurrency)) {
-      throw new ExpectedSettingsWriteError(
-        t("errors.currencyUnavailable", { currency: defaultCurrency })
-      )
-    }
-
-    await upsertSettings(parsed.data)
+    if ("error" in saved) return saved
   } catch (error) {
     return handleSettingsWriteError(error, "saveRegionalDefaultsSettings")
   }
 
   revalidatePath("/settings/business")
+  revalidatePath("/settings/invoicing")
+  revalidatePath("/clients")
 
   return { data: { settings: parsed.data } }
 }
@@ -425,10 +420,7 @@ function emptyToNull(value: string): string | null {
   return value.length > 0 ? value : null
 }
 
-type BusinessSettingsWriteContext = {
-  headers: Headers
-  userId: string
-}
+type BusinessSettingsWriteContext = SessionAuditContext & { headers: Headers }
 
 type BusinessSettingsWriteGate = { context: BusinessSettingsWriteContext } | { error: string }
 
@@ -444,7 +436,16 @@ async function requireBusinessSettingsWrite(action: string): Promise<BusinessSet
 
   void action
 
-  return { context: { headers: requestHeaders, userId: session.user.id } }
+  return {
+    context: {
+      headers: requestHeaders,
+      userId: session.user.id,
+      sessionId: session.session.id,
+      role,
+      ipAddress: getIpAddress(requestHeaders),
+      userAgent: requestHeaders.get("user-agent")
+    }
+  }
 }
 
 async function upsertSettings(values: typeof settings.$inferInsert): Promise<void> {
@@ -462,14 +463,10 @@ async function upsertSettings(values: typeof settings.$inferInsert): Promise<voi
 }
 
 function handleSettingsWriteError(error: unknown, action: string): { error: string } {
-  if (error instanceof ExpectedSettingsWriteError) return { error: error.message }
-
   logger.error({ action, err: error }, "Business settings write failed")
 
   return { error: t("settings.business.errors.updateFailed") }
 }
-
-class ExpectedSettingsWriteError extends Error {}
 
 type MirrorBusinessOrganizationInput = {
   headers: Headers

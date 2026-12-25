@@ -4071,6 +4071,10 @@ export type Translations = {
         updateFailed: string
         logoUpdateFailed: string
         logoRemoveFailed: string
+        hourlyRateInconvertible: string
+        lateFeeInconvertible: string
+        lateFeeMaxInconvertible: string
+        clientRateInconvertible: string
       }
       validation: {
         nameRequired: string
