@@ -15,8 +15,6 @@ import {
   type SQL
 } from "drizzle-orm"
 
-import { formatCentsForInput } from "@remit/core"
-
 import { getSession } from "@/lib/auth/session"
 
 import { database } from "@/database"
@@ -31,7 +29,7 @@ import {
   type TimeEntryListQuery,
   type TimeEntrySortField
 } from "./schemas"
-import { aggregateBillableHours, calculateEntryAmountCents } from "./services"
+import { aggregateBillableHours, calculateEntryAmountCents, toTimeEntryFormData } from "./services"
 import {
   type RunningTimer,
   type TimeEntryFormData,
@@ -217,18 +215,7 @@ export async function getTimeEntryForEdit(input: unknown): Promise<TimeEntryForm
     .leftJoin(tasks, eq(tasks.id, timeEntries.taskId))
     .where(and(eq(timeEntries.id, parsed.data.id), isNull(timeEntries.deletedAt)))
 
-  if (!row?.endedAt) return null
-
-  return {
-    id: row.id,
-    projectId: row.projectId,
-    taskId: row.taskId ?? "",
-    description: row.description ?? "",
-    startedAt: row.startedAt.toISOString(),
-    endedAt: row.endedAt.toISOString(),
-    billable: row.billable,
-    hourlyRate: formatCentsForInput(row.hourlyRateOverrideCents, row.projectCurrency)
-  }
+  return row ? toTimeEntryFormData(toTimeEntryListItem(row)) : null
 }
 
 // The billing read: only entries that can still be charged to somebody. `ended_at IS NOT NULL` is

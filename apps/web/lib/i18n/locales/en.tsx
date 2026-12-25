@@ -1422,7 +1422,7 @@ export const english: Language = {
         invalidTransition: "That status change is not allowed"
       },
       validation: {
-        amountInvalid: "Enter a valid amount such as 1500 or 1500.00.",
+        amountInvalid: "Enter a valid amount such as 1500.",
         dateInvalid: "Enter a valid date.",
         descriptionTooLong:
           "Description must be {count, plural, one {# character} other {# characters}} or fewer.",
@@ -1552,7 +1552,7 @@ export const english: Language = {
           "Title must be {count, plural, one {# character} other {# characters}} or fewer.",
         descriptionTooLong:
           "Description must be {count, plural, one {# character} other {# characters}} or fewer.",
-        amountInvalid: "Enter a valid amount such as 1500 or 1500.00.",
+        amountInvalid: "Enter a valid amount such as 1500.",
         dateInvalid: "Enter a valid date.",
         idInvalid: "Invalid task.",
         projectRequired: "Select a project.",
@@ -1697,7 +1697,7 @@ export const english: Language = {
         amountTooLarge:
           "The amount for this time is too large. Lower the hourly rate or the duration",
         timerTooLarge:
-          "This timer has run too long for its hourly rate, so it cannot be stopped. An owner can delete it, and the time can then be logged by hand",
+          "This timer has run too long for its hourly rate, so it cannot be stopped. An owner can select it in the list and choose Delete. Then log the time by hand, at a lower rate or in parts",
         alreadyInvoiced: "This entry has already been invoiced and can no longer be changed",
         updateFailed: "Failed to save the time entry",
         deleteFailed: "Failed to delete the time entry"

@@ -57,21 +57,9 @@ const defaultHourlyRateSchema = z
 
 const lateFeeTypeSchema = z.enum(["percentage", "fixed"])
 
-const lateFeePercentageSchema = z
-  .string()
-  .trim()
-  .refine((value) => value === "" || isPercentage(value), {
-    message: i18n.t("settings.invoicing.validation.lateFeePercentageInvalid", {
-      decimals: PERCENTAGE_DECIMALS
-    })
-  })
-
-const lateFeeAmountSchema = z
-  .string()
-  .trim()
-  .refine((value) => value === "" || isAmountText(value), {
-    message: i18n.t("settings.invoicing.validation.lateFeeAmountInvalid")
-  })
+// Neither value is refused here, because which one is checked depends on the type of the late fee
+// (`refineLateFeePolicy`).
+const lateFeeValueSchema = z.string().trim()
 
 const lateFeeMaxSchema = z
   .string()
@@ -96,8 +84,8 @@ const invoicingSettingsBaseSchema = z.object({
   defaultHourlyRate: defaultHourlyRateSchema,
   lateFeeEnabled: z.boolean(),
   lateFeeType: lateFeeTypeSchema,
-  lateFeePercentage: lateFeePercentageSchema,
-  lateFeeAmount: lateFeeAmountSchema,
+  lateFeePercentage: lateFeeValueSchema,
+  lateFeeAmount: lateFeeValueSchema,
   lateFeeGraceDays: lateFeeGraceDaysSchema,
   lateFeeMax: lateFeeMaxSchema
 })
@@ -105,22 +93,44 @@ const invoicingSettingsBaseSchema = z.object({
 // Turning the policy on without an amount is refused here as well as by
 // `chk_settings_late_fee_enabled_shape`, so the operator sees a field error rather than a database
 // exception. The amount of the *other* type stays whatever it was: switching from a percentage to a
-// flat fee and back must not silently erase the percentage.
+// flat fee and back must not silently erase the percentage. It is not checked either: it is not on
+// screen, so refusing one left behind would block the form with nothing to correct.
 function refineLateFeePolicy(
   values: InvoicingSettingsValues,
   context: z.RefinementCtx<InvoicingSettingsValues>
 ): void {
-  if (!values.lateFeeEnabled) return
+  const message = getLateFeeRefusal(values)
 
-  const path = values.lateFeeType === "percentage" ? "lateFeePercentage" : "lateFeeAmount"
-
-  if (values[path] !== "") return
+  if (message === null) return
 
   context.addIssue({
     code: "custom",
-    path: [path],
-    message: i18n.t("settings.invoicing.validation.lateFeeAmountRequired")
+    path: [values.lateFeeType === "percentage" ? "lateFeePercentage" : "lateFeeAmount"],
+    message
   })
+}
+
+function getLateFeeRefusal({
+  lateFeeEnabled,
+  lateFeeType,
+  lateFeePercentage,
+  lateFeeAmount
+}: InvoicingSettingsValues): string | null {
+  const value = lateFeeType === "percentage" ? lateFeePercentage : lateFeeAmount
+
+  if (value === "") {
+    return lateFeeEnabled ? i18n.t("settings.invoicing.validation.lateFeeAmountRequired") : null
+  }
+
+  if (lateFeeType === "percentage") {
+    return isPercentage(value)
+      ? null
+      : i18n.t("settings.invoicing.validation.lateFeePercentageInvalid", {
+          decimals: PERCENTAGE_DECIMALS
+        })
+  }
+
+  return isAmountText(value) ? null : i18n.t("settings.invoicing.validation.lateFeeAmountInvalid")
 }
 
 // The counter may only ever move forward. Lowering it would hand out a number that has already

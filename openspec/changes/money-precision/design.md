@@ -58,8 +58,8 @@ A schema cannot know the currency when the payload does not carry it: a project,
 entry, a payment, a credit note, a late-fee adjustment or the invoicing settings.
 
 - **Schemas check the shape.** An amount stays the string the control holds, as `clients/schemas.ts`
-  already does, and must be a plain decimal of at most four decimals, the largest exponent in the
-  table.
+  already does, and must be a plain decimal. How many decimals it may have is checked where the
+  currency is known: in the action, or in the refinement of a payload that carries its currency.
 - **The action converts.** It reads the currency from the database, never from the browser, and
   calls `parseAmountToCents(value, currency)`. A null returns a message naming the currency's
   decimals, which the form shows in the place it already shows an action's error.

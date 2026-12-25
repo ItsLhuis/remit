@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
 
 import { TooltipProvider } from "@/components/ui"
 
+import { toStoredAmount } from "@/tests/support/storedAmount"
+
 import { type InvoiceLateFee } from "../../../types"
 import { InvoiceLateFeeCard } from "../InvoiceLateFeeCard"
 
@@ -54,12 +56,12 @@ function makeLateFee(overrides?: Partial<InvoiceLateFee>): InvoiceLateFee {
   }
 }
 
-function renderCard(lateFee: InvoiceLateFee) {
+function renderCard(lateFee: InvoiceLateFee, currency = "EUR") {
   return render(
     <TooltipProvider>
       <InvoiceLateFeeCard
         invoiceId={invoiceId}
-        currency="EUR"
+        currency={currency}
         locale="en"
         timeZone="UTC"
         lateFee={lateFee}
@@ -101,6 +103,27 @@ describe("invoice late fee card", () => {
     expect(screen.getByText("invoices.detail.lateFeeWaived")).toBeInTheDocument()
     expect(screen.queryByText("invoices.detail.lateFeeNotOnDocumentTitle")).toBeNull()
   })
+
+  test.each([
+    { currency: "JPY", fee: "500", waived: "0" },
+    { currency: "KWD", fee: "1.250", waived: "0.000" }
+  ])(
+    "opens with the fee in the decimals of $currency, charged or about to be waived",
+    async ({ currency, fee, waived }) => {
+      const user = userEvent.setup()
+
+      renderCard(makeLateFee({ feeCents: toStoredAmount(fee, currency) }), currency)
+
+      await user.click(screen.getByRole("button", { name: "invoices.detail.lateFeeAdjust" }))
+
+      expect(screen.getByLabelText("invoices.detail.lateFeeAmountLabel")).toHaveValue(fee)
+
+      await user.click(screen.getByRole("button", { name: "common.actions.cancel" }))
+      await user.click(screen.getByRole("button", { name: "invoices.detail.lateFeeWaive" }))
+
+      expect(screen.getByLabelText("invoices.detail.lateFeeAmountLabel")).toHaveValue(waived)
+    }
+  )
 
   test("saves an adjusted fee and refreshes the invoice", async () => {
     const user = userEvent.setup()

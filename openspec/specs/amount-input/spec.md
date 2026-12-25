@@ -91,9 +91,9 @@ Enforced by: `apps/web/lib/utils/__tests__/amounts.test.ts` `apps/web/features/p
 
 ### Requirement: A form checks what is on screen
 
-A discount SHALL have the value its kind names, a percentage or an amount. A value left behind by
-another kind SHALL NOT be checked or stored. Changing the currency of a form, or the kind of a
-discount, SHALL check again what was typed and leave it as it is.
+A discount, and the late fee in the settings, SHALL have the value its kind names, a percentage or
+an amount. A value left behind by another kind SHALL NOT be checked or stored. Changing the currency
+of a form, or the kind of a discount, SHALL check again what was typed and leave it as it is.
 
 #### Scenario: A currency chosen after the amount
 
@@ -104,6 +104,11 @@ discount, SHALL check again what was typed and leave it as it is.
 
 - WHEN a fixed discount is entered as "10,00" and the kind of the discount is then changed to none
 - THEN the document can be saved, with no discount
+
+#### Scenario: A fixed late fee that gives way to a percentage
+
+- WHEN the fixed late fee is entered as "10,00" and its type is then changed to a percentage of 5
+- THEN the settings can be saved, with a late fee of 5 %
 
 #### Scenario: A discount whose kind is chosen again
 
@@ -117,7 +122,7 @@ discount, SHALL check again what was typed and leave it as it is.
 - THEN the schedule is refused with a message, instead of billing the line at its full price
 
 <!-- prettier-ignore -->
-Enforced by: `apps/web/features/invoices/__tests__/schemas.test.ts` `apps/web/features/invoices/components/InvoiceForm/__tests__/InvoiceForm.test.tsx` `apps/web/features/proposals/__tests__/schemas.test.ts` `apps/web/features/proposals/components/ProposalForm/__tests__/ProposalForm.test.tsx` `apps/web/features/creditNotes/__tests__/schemas.test.ts` `apps/web/features/creditNotes/components/CreditNoteForm/__tests__/CreditNoteForm.test.tsx` `apps/web/features/recurringInvoices/__tests__/schemas.test.ts` `apps/web/features/recurringInvoices/components/RecurringInvoiceForm/__tests__/RecurringInvoiceForm.test.tsx` `apps/web/features/expenses/components/ExpenseForm/__tests__/ExpenseForm.test.tsx` `apps/web/features/clients/components/__tests__/ClientForm.currency.test.tsx`
+Enforced by: `apps/web/features/invoices/__tests__/schemas.test.ts` `apps/web/features/invoices/components/InvoiceForm/__tests__/InvoiceForm.test.tsx` `apps/web/features/proposals/__tests__/schemas.test.ts` `apps/web/features/proposals/components/ProposalForm/__tests__/ProposalForm.test.tsx` `apps/web/features/creditNotes/__tests__/schemas.test.ts` `apps/web/features/creditNotes/components/CreditNoteForm/__tests__/CreditNoteForm.test.tsx` `apps/web/features/recurringInvoices/__tests__/schemas.test.ts` `apps/web/features/recurringInvoices/components/RecurringInvoiceForm/__tests__/RecurringInvoiceForm.test.tsx` `apps/web/features/expenses/components/ExpenseForm/__tests__/ExpenseForm.test.tsx` `apps/web/features/clients/components/__tests__/ClientForm.currency.test.tsx` `apps/web/features/settings/invoicing/__tests__/schemas.test.ts` `apps/web/features/settings/invoicing/components/InvoicingSettingsPage/__tests__/InvoicingSettingsForm.test.tsx`
 
 ### Requirement: A form shows a stored value as text it accepts back
 
@@ -133,11 +138,11 @@ none of them.
 
 #### Scenario: Amounts in currencies whose decimals are not two
 
-- WHEN a rate of 500 JPY or 1.250 KWD is saved on a task, a time entry or in the settings
+- WHEN a rate, a payment or a late fee is 500 JPY or 1.250 KWD
 - THEN its form shows 500 or 1.250, and saving it again changes nothing
 
 <!-- prettier-ignore -->
-Enforced by: `packages/core/__tests__/money.test.ts` `apps/web/features/invoices/__tests__/invoiceDecimals.integration.test.ts` `apps/web/features/proposals/__tests__/proposalPricing.integration.test.ts` `apps/web/features/recurringInvoices/components/RecurringInvoiceForm/__tests__/RecurringInvoiceForm.test.tsx` `apps/web/features/expenses/__tests__/mutations.amounts.integration.test.ts` `apps/web/features/projects/__tests__/mutations.integration.test.ts` `apps/web/features/tasks/__tests__/mutations.integration.test.ts` `apps/web/features/timeTracking/__tests__/mutations.amounts.integration.test.ts` `apps/web/features/settings/invoicing/__tests__/mutations.integration.test.ts`
+Enforced by: `packages/core/__tests__/money.test.ts` `apps/web/features/invoices/__tests__/invoiceDecimals.integration.test.ts` `apps/web/features/proposals/__tests__/proposalPricing.integration.test.ts` `apps/web/features/recurringInvoices/components/RecurringInvoiceForm/__tests__/RecurringInvoiceForm.test.tsx` `apps/web/features/expenses/__tests__/mutations.amounts.integration.test.ts` `apps/web/features/projects/services/__tests__/toProjectFormData.test.ts` `apps/web/features/projects/__tests__/mutations.integration.test.ts` `apps/web/features/tasks/services/__tests__/toTaskFormData.test.ts` `apps/web/features/tasks/__tests__/mutations.integration.test.ts` `apps/web/features/timeTracking/services/__tests__/toTimeEntryFormData.test.ts` `apps/web/features/timeTracking/__tests__/mutations.amounts.integration.test.ts` `apps/web/features/payments/components/InvoicePaymentsCard/__tests__/InvoicePaymentsCard.test.tsx` `apps/web/features/invoices/components/InvoiceDetailPage/__tests__/InvoiceLateFeeCard.test.tsx` `apps/web/features/settings/invoicing/__tests__/mutations.integration.test.ts`
 
 ## How it works
 
@@ -168,10 +173,13 @@ PostgreSQL rounds a value with more decimals than its column keeps, and says not
 would then be priced from a value nobody typed. Rejected: rounding with a warning, which leaves the
 user to find out what was stored.
 
-### D2: Take the currency from the database
+### D2: Take a currency the user does not choose from the database
 
-The decimals of the currency decide which amount a text stands for. Rejected: a currency field sent
-by the form, which lets the browser decide the scale of a stored amount.
+The decimals of the currency decide which amount a text stands for. Where the user picks the
+currency in the form, as on an invoice or an expense, it is stored with the amount, so the two
+cannot disagree. A task, a payment or a budget takes its currency from another record. Rejected
+there: a currency field sent by the form, which lets the browser decide the scale of a stored
+amount.
 
 ## Known limits
 

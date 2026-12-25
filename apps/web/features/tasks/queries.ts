@@ -1,11 +1,10 @@
 import { and, asc, eq, isNull } from "drizzle-orm"
 
-import { formatCentsForInput } from "@remit/core"
-
 import { database } from "@/database"
 import { projects, tasks } from "@/database/schema"
 
 import { taskBoardParamsSchema, taskIdSchema } from "./schemas"
+import { toTaskFormData } from "./services"
 import { type TaskBoardData, type TaskDefaults, type TaskFormData, type TaskItem } from "./types"
 
 const taskColumns = {
@@ -96,17 +95,7 @@ export async function getTaskForEdit(input: unknown): Promise<TaskFormData | nul
     .innerJoin(projects, eq(projects.id, tasks.projectId))
     .where(and(eq(tasks.id, parsed.data.id), isNull(tasks.deletedAt)))
 
-  if (!task) return null
-
-  return {
-    id: task.id,
-    title: task.title,
-    description: task.description ?? "",
-    status: task.status,
-    priority: task.priority,
-    dueDate: task.dueAt ? task.dueAt.toISOString().slice(0, 10) : "",
-    hourlyRate: formatCentsForInput(task.hourlyRateCents, task.currency)
-  }
+  return task ? toTaskFormData(toTaskItem(task)) : null
 }
 
 function toTaskItem(row: TaskRow): TaskItem {

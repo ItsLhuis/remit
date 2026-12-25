@@ -181,6 +181,39 @@ test.each(["120", "100.000001", "1.2345678", "-1", "7."])(
   }
 )
 
+// The switch hides neither field, so a policy that is off is checked as well.
+test.each([
+  {
+    lateFeeType: "percentage",
+    lateFeePercentage: "120",
+    lateFeeAmount: "",
+    message: "Enter a percentage between 0 and 100 with at most 6 decimals."
+  },
+  {
+    lateFeeType: "fixed",
+    lateFeePercentage: "",
+    lateFeeAmount: "10,00",
+    message: "Enter a valid amount."
+  }
+])("refuses a malformed $lateFeeType fee while the policy is off", ({ message, ...lateFee }) => {
+  const result = invoicingSettingsSchema.safeParse({ ...validInvoicingSettings, ...lateFee })
+
+  expect(result.error?.issues.map((issue) => issue.message)).toEqual([message])
+})
+
+test.each([
+  { lateFeeType: "percentage", lateFeePercentage: "5", lateFeeAmount: "10,00" },
+  { lateFeeType: "fixed", lateFeePercentage: "120", lateFeeAmount: "40.00" }
+])("ignores the value left behind by the other type of a $lateFeeType fee", (lateFee) => {
+  const result = invoicingSettingsSchema.safeParse({
+    ...validInvoicingSettings,
+    ...lateFee,
+    lateFeeEnabled: true
+  })
+
+  expect(result.success).toBe(true)
+})
+
 test("rejects a grace period longer than a year", () => {
   const result = invoicingSettingsSchema.safeParse({
     ...validInvoicingSettings,

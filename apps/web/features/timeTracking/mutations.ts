@@ -178,7 +178,8 @@ export async function stopTimer(input: unknown): Promise<TimerMutationResult> {
 
     // Only a timer older than the year `startTimer` checks can be refused here. It keeps running,
     // and `updateTimeEntry` does not take a running entry, so the way out is to delete it and log
-    // the time by hand.
+    // the time by hand, at a lower rate or in parts, because the same span at the same rate is
+    // refused again.
     refuseUnsafeAmount(durationSeconds, running.hourlyRateSnapshotCents)
 
     const [stopped] = await database

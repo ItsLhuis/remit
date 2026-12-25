@@ -42,8 +42,8 @@ Saving a time entry, billable or not, or an expense, rebillable or not, SHALL be
 message when its value would be outside the safe integer range, and SHALL then change nothing.
 
 - Starting a timer SHALL be refused when a year of work at its rate would be outside that range.
-- A timer that is refused when it is stopped SHALL keep running, and the message SHALL say that an
-  owner can delete it and the time be logged by hand.
+- A timer that is refused when it is stopped SHALL keep running, and the message SHALL say how an
+  owner deletes it and that the time is then logged by hand, at a lower rate or in parts.
 
 #### Scenario: An entry too large to value
 

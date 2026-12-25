@@ -6,8 +6,6 @@ import { useRouter } from "next/navigation"
 
 import Link from "next/link"
 
-import { formatCentsForInput } from "@remit/core"
-
 import { useTranslation } from "@/lib/i18n"
 
 import {
@@ -24,7 +22,8 @@ import {
 import { useTaskBoardState } from "../../hooks"
 import { createTask, reorderTask, softDeleteTask, updateTaskStatus } from "../../mutations"
 import { TASK_VIEW_VALUES, type TaskStatus } from "../../schemas"
-import { type TaskBoardData, type TaskFormData, type TaskItem } from "../../types"
+import { toTaskFormData } from "../../services"
+import { type TaskBoardData, type TaskItem } from "../../types"
 import { DeleteTaskDialog } from "../DeleteTaskDialog"
 import { TaskFormSheet } from "../TaskFormSheet"
 
@@ -32,18 +31,6 @@ import { TaskBoardEmpty } from "./TaskBoardEmpty"
 import { TaskBoardFilters } from "./TaskBoardFilters"
 import { TaskKanban } from "./TaskKanban"
 import { TaskTable } from "./TaskTable"
-
-function toTaskFormData(task: TaskItem): TaskFormData {
-  return {
-    id: task.id,
-    title: task.title,
-    description: task.description,
-    status: task.status,
-    priority: task.priority,
-    dueDate: task.dueAt ? task.dueAt.toISOString().slice(0, 10) : "",
-    hourlyRate: formatCentsForInput(task.hourlyRateCents, task.currency)
-  }
-}
 
 function isTaskView(value: string): value is (typeof TASK_VIEW_VALUES)[number] {
   return (TASK_VIEW_VALUES as readonly string[]).includes(value)

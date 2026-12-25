@@ -25,7 +25,7 @@ const formInput: ProjectFormInputValues = {
 
 // ProjectForm resolves with `raw: true`, so these are the values that travel to the server action.
 // Without it the form would send the schema's transformed nulls and Dates, and every one of these
-// re-parses would fail with "expected string, received number".
+// re-parses would fail with "expected string, received null".
 test("accepts the values ProjectForm submits when creating", () => {
   const result = createProjectSchema.safeParse(formInput)
 
@@ -58,6 +58,6 @@ test.each(["-5", "1,5", "1e3", "12."])("refuses the budget %j", (budget) => {
   const result = projectFormSchema.safeParse({ ...formInput, budget })
 
   expect(result.error?.issues.map(({ message }) => message)).toEqual([
-    "Enter a valid amount such as 1500 or 1500.00."
+    "Enter a valid amount such as 1500."
   ])
 })

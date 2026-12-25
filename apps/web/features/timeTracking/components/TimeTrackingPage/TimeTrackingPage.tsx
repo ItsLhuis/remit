@@ -4,8 +4,6 @@ import { Fragment, useMemo, useState, useTransition } from "react"
 
 import { useRouter } from "next/navigation"
 
-import { formatCentsForInput } from "@remit/core"
-
 import { useTranslation } from "@/lib/i18n"
 
 import {
@@ -24,6 +22,7 @@ import { useDataTable, type ColumnDef } from "@/hooks"
 
 import { useTimeEntryListState } from "../../hooks"
 import { softDeleteTimeEntry } from "../../mutations"
+import { toTimeEntryFormData } from "../../services"
 import { type TimeEntryListItem, type TimeTrackingPageData } from "../../types"
 import { DeleteTimeEntryDialog } from "../DeleteTimeEntryDialog"
 import { TimeEntryFormSheet } from "../TimeEntryFormSheet"
@@ -33,24 +32,6 @@ import { TimerCard } from "./TimerCard"
 import { TimeTrackingEmpty } from "./TimeTrackingEmpty"
 import { TimeTrackingFilters } from "./TimeTrackingFilters"
 import { TimeTrackingSummaryBand } from "./TimeTrackingSummaryBand"
-
-// The sheet is fed from the list row rather than from a fresh read: the row already carries every
-// field the form binds, and `updateTimeEntry` re-validates all of them at the trust boundary. A
-// still-running entry has no end and is not editable, which is what the null return encodes.
-function toEditFormData(entry: TimeEntryListItem | null) {
-  if (!entry?.endedAt) return null
-
-  return {
-    id: entry.id,
-    projectId: entry.projectId,
-    taskId: entry.taskId ?? "",
-    description: entry.description,
-    startedAt: entry.startedAt.toISOString(),
-    endedAt: entry.endedAt.toISOString(),
-    billable: entry.billable,
-    hourlyRate: formatCentsForInput(entry.hourlyRateOverrideCents, entry.currency)
-  }
-}
 
 function toBillableTimeEntry(entry: TimeEntryListItem): BillableTimeEntryRow {
   return {
@@ -130,7 +111,9 @@ const TimeTrackingPage = ({ data }: TimeTrackingPageProps) => {
 
   const canLogTime = data.projectOptions.length > 0
 
-  const editFormData = toEditFormData(editEntry)
+  // The sheet is fed from the list row rather than from a fresh read: the row already carries every
+  // field the form binds, and `updateTimeEntry` re-validates all of them at the trust boundary.
+  const editFormData = editEntry ? toTimeEntryFormData(editEntry) : null
 
   const reset = () => {
     void setSearch("")
