@@ -33,9 +33,9 @@ export const timeEntries = pgTable(
     durationSeconds: integer("duration_seconds"),
     billable: boolean("billable").notNull().default(true),
     // Two rate columns, not one. The override is what the user typed on this entry and is the top
-    // rung of the precedence ladder; the snapshot is what that ladder resolved to at log time and is
-    // frozen afterwards. Collapsing them would make a later project-rate change indistinguishable
-    // from a deliberate per-entry rate on re-resolution.
+    // rung of the precedence ladder; the snapshot is what that ladder resolved to when the entry
+    // was logged or last edited, and nothing else moves it. Collapsing them would make a later
+    // project-rate change indistinguishable from a deliberate per-entry rate on re-resolution.
     hourlyRateOverrideCents: bigint("hourly_rate_override_cents", { mode: "number" }),
     hourlyRateSnapshotCents: bigint("hourly_rate_snapshot_cents", { mode: "number" }).notNull(),
     description: text("description"),

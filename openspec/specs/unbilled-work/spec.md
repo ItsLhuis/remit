@@ -121,6 +121,36 @@ shows and the one it is priced from.
 <!-- prettier-ignore -->
 Enforced by: `apps/web/features/invoices/services/__tests__/billableConversion.test.ts` `apps/web/features/invoices/__tests__/billing.integration.test.ts` `apps/web/features/invoices/__tests__/invoicePricing.integration.test.ts` `apps/web/features/invoices/components/BillableWorkSheet/__tests__/BillableWorkSheet.test.tsx` `apps/web/features/recurringInvoices/services/__tests__/retainerPool.test.ts` `apps/web/features/recurringInvoices/__tests__/generation.integration.test.ts` `packages/core/__tests__/datetime.test.ts`
 
+### Requirement: Invoiced time does not change
+
+A time entry that is on an invoice SHALL NOT be edited or deleted, and an invoice SHALL be raised
+for the time as it is stored at that moment.
+
+- An edit or a delete that meets an invoice being raised SHALL be refused when the invoice comes
+  first. When the edit or the delete comes first, the invoice SHALL have the edited time, or none.
+- When another invoice took part of a selection while a user was billing it, nothing of the
+  selection SHALL be billed.
+- A timer that is still running SHALL NOT be marked as invoiced.
+
+#### Scenario: An edit that comes second
+
+- WHEN an entry of one hour is changed to two while an invoice for it is being raised
+- THEN the edit is refused with a message that the entry was invoiced, and the entry and the invoice
+  keep one hour
+
+#### Scenario: An edit that comes first
+
+- WHEN an invoice is raised for an entry of one hour while an edit to two hours is being saved
+- THEN the invoice has two hours
+
+#### Scenario: A timer that runs while a schedule raises its invoice
+
+- WHEN a schedule with a retainer raises its invoice while a timer runs on its project
+- THEN the timer keeps running, and its time counts for the next invoice
+
+<!-- prettier-ignore -->
+Enforced by: `apps/web/features/timeTracking/__tests__/mutations.billing.integration.test.ts` `apps/web/features/timeTracking/__tests__/mutations.integration.test.ts` `apps/web/features/invoices/__tests__/billing.integration.test.ts`
+
 ## How it works
 
 `apps/web/features/timeTracking/services/timeEntryDuration.ts` values a time entry at the rate
@@ -133,12 +163,15 @@ A total of values that each fit can still pass the safe integer range. It is not
 report or export shows it, and its last digits can be wrong.
 
 A user bills work through `apps/web/features/invoices/billing.ts`. It plans the lines with
-`services/billableConversion.ts`, which the sheet that previews them also calls.
+`services/billableConversion.ts`, which the sheet that previews them also calls. It locks the
+entries before it prices them, as the job of a recurring schedule does, and both first take the
+locks that a time entry write holds (`lockForBilling` in `invoiceWrites.ts`).
 
 The retainer of a recurring schedule is a pool of whole hours. The job that raises the invoice
 (`apps/web/features/recurringInvoices/jobs.ts`) adds up the seconds of unbilled billable time on the
 schedule's project, and `services/retainerPool.ts` works out what is beyond the pool. All of that
-time is marked as invoiced, whether or not there is an overage line.
+time is marked as invoiced, whether or not there is an overage line. A timer that is still running
+is left for the next invoice.
 
 ## Decisions
 

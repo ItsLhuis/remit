@@ -93,7 +93,8 @@ Enforced by: `apps/web/lib/utils/__tests__/amounts.test.ts` `apps/web/features/p
 
 A discount, and the late fee in the settings, SHALL have the value its kind names, a percentage or
 an amount. A value left behind by another kind SHALL NOT be checked or stored. Changing the currency
-of a form, or the kind of a discount, SHALL check again what was typed and leave it as it is.
+of a form, the kind of a discount or the type of the late fee, or switching late fees on, SHALL
+check again what was typed and leave it as it is.
 
 #### Scenario: A currency chosen after the amount
 
@@ -109,6 +110,11 @@ of a form, or the kind of a discount, SHALL check again what was typed and leave
 
 - WHEN the fixed late fee is entered as "10,00" and its type is then changed to a percentage of 5
 - THEN the settings can be saved, with a late fee of 5 %
+
+#### Scenario: Late fees that are switched on without a fee
+
+- WHEN late fees are switched on, or their type is changed, and the fee on screen is empty
+- THEN a message under it asks for the fee, and the settings cannot be saved without one
 
 #### Scenario: A discount whose kind is chosen again
 

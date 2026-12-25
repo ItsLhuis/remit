@@ -1,6 +1,6 @@
-import { and, eq, isNull, sum } from "drizzle-orm"
+import { and, eq, inArray, isNotNull, isNull } from "drizzle-orm"
 
-import { formatHundredthHours, toMajorUnits, toSafeAmount } from "@remit/core"
+import { formatHundredthHours, toMajorUnits } from "@remit/core"
 
 import { t } from "@/lib/i18n/server"
 
@@ -16,7 +16,11 @@ import { recurringInvoices, timeEntries } from "@/database/schema"
 // Imported from `systemWrites` rather than the invoices server barrel on purpose: that barrel
 // re-exports the feature's server actions, which drag `next/headers` into the worker bundle where it
 // cannot resolve (see the boundary rule in eslint.config.mjs).
-import { writeSystemInvoice, type InvoiceLineItemRow } from "@/features/invoices/systemWrites"
+import {
+  lockForBilling,
+  writeSystemInvoice,
+  type InvoiceLineItemRow
+} from "@/features/invoices/systemWrites"
 
 import { emitRecurringInvoiceGenerated, emitRetainerPoolExhausted } from "./events"
 import { listDueRecurringInvoices } from "./queries"
@@ -76,6 +80,17 @@ async function generateRecurringInvoice(payload: {
   const now = new Date()
 
   const outcome = await database.transaction(async (transaction) => {
+    const [named] = await transaction
+      .select({ clientId: recurringInvoices.clientId })
+      .from(recurringInvoices)
+      .where(eq(recurringInvoices.id, payload.recurringInvoiceId))
+
+    if (!named) return null
+
+    // Before the schedule, because an erasure or a purge holds the client before it deletes the
+    // schedules of that client.
+    await lockForBilling(transaction, named.clientId)
+
     // `FOR UPDATE` rather than an optimistic re-read: two workers handed the same occurrence would
     // otherwise both pass the due-ness check before either advanced the row.
     const [schedule] = await transaction
@@ -91,6 +106,10 @@ async function generateRecurringInvoice(payload: {
       .for("update")
 
     if (!schedule) return null
+
+    if (schedule.clientId !== named.clientId) {
+      throw new Error("The schedule moved to another client while its invoice was being generated")
+    }
 
     const decision = shouldGenerateInvoice(schedule, now)
 
@@ -119,10 +138,10 @@ async function generateRecurringInvoice(payload: {
       return null
     }
 
-    const retainer = await resolveRetainerUsage(transaction, schedule)
+    const retainer = await lockRetainerTime(transaction, schedule)
     const lineItems = [
       ...blueprint.data.map(toInvoiceLineItemRow),
-      ...toOverageLineItems(retainer, schedule)
+      ...toOverageLineItems(retainer?.usage ?? null, schedule)
     ]
 
     const invoice = await writeSystemInvoice({
@@ -166,18 +185,11 @@ async function generateRecurringInvoice(payload: {
 
     // Billed hours are stamped inside the same transaction as the invoice that bills them, so a
     // rollback cannot leave time entries marked for an invoice that does not exist.
-    if (retainer && schedule.projectId) {
+    if (retainer && retainer.timeEntryIds.length > 0) {
       await transaction
         .update(timeEntries)
         .set({ invoicedInId: invoice.id })
-        .where(
-          and(
-            eq(timeEntries.projectId, schedule.projectId),
-            eq(timeEntries.billable, true),
-            isNull(timeEntries.invoicedInId),
-            isNull(timeEntries.deletedAt)
-          )
-        )
+        .where(inArray(timeEntries.id, retainer.timeEntryIds))
     }
 
     return {
@@ -187,7 +199,7 @@ async function generateRecurringInvoice(payload: {
       occurrence,
       clientId: schedule.clientId,
       projectId: schedule.projectId,
-      retainer,
+      retainer: retainer?.usage ?? null,
       autoSend: schedule.autoSend
     } satisfies GenerationOutcome
   })
@@ -245,38 +257,51 @@ async function announceGeneration(
 
 type GenerationTransaction = Parameters<Parameters<typeof database.transaction>[0]>[0]
 
+type RetainerTime = { usage: RetainerUsage; timeEntryIds: string[] }
+
 // Consumption is every unbilled billable entry on the schedule's project, not entries inside the
 // occurrence window: "unbilled" is what `invoiced_in_id IS NULL` already means, and a window would
-// silently drop hours logged late for a period that has closed.
+// silently drop hours logged late for a period that has closed. A timer that is still running has
+// no hours yet, so it is left for the next run.
+//
+// The entries, locked after what `lockForBilling` holds, stay so until the run commits, and the run
+// stamps exactly these. An entry that is edited, deleted or logged in between is therefore never
+// stamped for hours that the invoice does not hold.
 //
 // A retainer configured on a schedule with no project has no source of hours at all, so the pool
 // reads as untouched. That is a configuration mistake the UI should prevent rather than something
 // this job can repair.
-async function resolveRetainerUsage(
+async function lockRetainerTime(
   transaction: GenerationTransaction,
   schedule: typeof recurringInvoices.$inferSelect
-): Promise<RetainerUsage | null> {
+): Promise<RetainerTime | null> {
   const terms = toRetainerTerms(schedule)
 
   if (!terms) return null
 
-  if (!schedule.projectId) return calculateRetainerUsage(terms, 0)
+  if (!schedule.projectId) return { usage: calculateRetainerUsage(terms, 0), timeEntryIds: [] }
 
-  const [row] = await transaction
-    .select({ durationSeconds: sum(timeEntries.durationSeconds) })
+  const entries = await transaction
+    .select({ id: timeEntries.id, durationSeconds: timeEntries.durationSeconds })
     .from(timeEntries)
     .where(
       and(
         eq(timeEntries.projectId, schedule.projectId),
         eq(timeEntries.billable, true),
         isNull(timeEntries.invoicedInId),
+        isNotNull(timeEntries.endedAt),
         isNull(timeEntries.deletedAt)
       )
     )
+    .orderBy(timeEntries.id)
+    .for("update")
 
-  // Seconds, not an amount, but the sum arrives as text just the same, and this reads it exactly or
-  // fails.
-  return calculateRetainerUsage(terms, toSafeAmount(row?.durationSeconds ?? 0))
+  const seconds = entries.reduce((total, entry) => total + (entry.durationSeconds ?? 0), 0)
+
+  return {
+    usage: calculateRetainerUsage(terms, seconds),
+    timeEntryIds: entries.map((entry) => entry.id)
+  }
 }
 
 // Only the hours beyond the pool are billed, as one line. The hours inside it were paid for by the

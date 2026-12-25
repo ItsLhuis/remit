@@ -58,6 +58,8 @@ const ownerEmail = "owner-time-concurrency@example.com"
 const OLD_RATE = "50.00"
 const NEW_RATE = "60.00"
 
+const TIMER_RUNNING = "A timer is already running. Stop it before starting another one"
+
 type Transaction = Parameters<Parameters<typeof database.transaction>[0]>[0]
 
 // A project with no rate of its own and an entry already logged on it, so that every write takes
@@ -131,11 +133,11 @@ const changes = [
     }
   },
   {
-    change: "changes on the client",
+    change: "changes on the client, with its currency,",
     apply: async (transaction: Transaction, { client }: Inheriting) => {
       await transaction
         .update(clients)
-        .set({ defaultHourlyRateCents: newRateCents })
+        .set({ currency: "USD", defaultHourlyRateCents: toStoredAmount(NEW_RATE, "USD") })
         .where(eq(clients.id, client.id))
     }
   },
@@ -249,4 +251,45 @@ describe("time logged while its rate changes", () => {
       expect(mocks.loggerError).not.toHaveBeenCalled()
     }
   )
+
+  // The table lock lets both starts find no timer running, and stops both at their insert.
+  test("starts one timer and says that one runs when two are started together", async () => {
+    const { startTimer } = await import("../mutations")
+
+    const { project } = await makeInheritingProject()
+    const gate = await holdTransaction((transaction) =>
+      transaction.execute(sql`lock table ${timeEntries} in share mode`)
+    )
+    const starts = [startTimer(timerInput(project.id)), startTimer(timerInput(project.id))]
+
+    try {
+      await waitForBlockedConnections(2)
+    } finally {
+      await gate.commit()
+    }
+
+    const results = await Promise.all(starts)
+
+    expect(results).toContainEqual({ data: { id: expect.any(String) } })
+    expect(results).toContainEqual({ error: TIMER_RUNNING })
+    expect(mocks.loggerError).not.toHaveBeenCalled()
+  })
+
+  test("says that a timer runs when a deleted one is restored while it does", async () => {
+    const { restoreTimeEntry, startTimer } = await import("../mutations")
+
+    const { project } = await makeInheritingProject()
+    const deleted = await makeTimeEntry({
+      projectId: project.id,
+      userId: ownerId,
+      endedAt: null,
+      durationSeconds: null,
+      deletedAt: new Date("2026-08-05T09:00:00.000Z")
+    })
+
+    await startTimer(timerInput(project.id))
+
+    expect(await restoreTimeEntry({ id: deleted.id })).toEqual({ error: TIMER_RUNNING })
+    expect(mocks.loggerError).not.toHaveBeenCalled()
+  })
 })

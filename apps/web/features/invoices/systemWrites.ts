@@ -12,10 +12,10 @@ import {
 } from "./invoiceWrites"
 import { calculateInvoiceTotal, resolveInvoiceIssueDates } from "./services"
 
-// Re-exported so a job can build the lines it passes in without importing a second module from this
-// feature — `systemWrites` is the whole worker-facing door (see the boundary rule in
-// eslint.config.mjs).
-export { type InvoiceLineItemRow } from "./invoiceWrites"
+// Re-exported so a job can lock the time it bills and build the lines it passes in without
+// importing a second module from this feature — `systemWrites` is the whole worker-facing door (see
+// the boundary rule in eslint.config.mjs).
+export { lockForBilling, type InvoiceLineItemRow } from "./invoiceWrites"
 
 export type SystemInvoiceInput = {
   // The caller's transaction, not one opened here. A generated invoice and the counters on the

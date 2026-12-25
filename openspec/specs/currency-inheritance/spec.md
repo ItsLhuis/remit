@@ -79,8 +79,10 @@ is worth.
 
 #### Scenario: A rate that changes while a timer is started
 
-- WHEN a timer is started while the rate of its client is removed and one is set on the instance
-- THEN the timer runs at one of the two rates, never at none
+- WHEN a timer is started on a project in EUR with no rate of its own, while one save changes its
+  client from 50.00 EUR an hour to 60.00 USD
+- THEN the timer runs at 50.00 or at 60.00 EUR an hour, whichever the client had when the timer read
+  it
 
 #### Scenario: A currency that changes while a task is saved
 
@@ -171,8 +173,9 @@ and the rate are those of the form, as `amount-input` states, and the rates of t
 time already logged keep their numbers.
 
 A time entry stores the rate it was logged at, so a later change of a rate leaves logged time as it
-was. `resolveHourlyRate` (`apps/web/features/timeTracking/services/`) picks that rate and rescales
-it. Starting a timer, and creating or editing a time entry or a task, first calls `lockProject`
+was until somebody edits the entry. An edit works the rate out again, from the rates of that moment.
+`resolveHourlyRate` (`apps/web/features/timeTracking/services/`) picks that rate and rescales it.
+Starting a timer, and creating or editing a time entry or a task, first calls `lockProject`
 (`apps/web/database/projectLock.ts`). It holds the settings, the client and the project, in that
 order, until the write commits, and a change to any of them waits.
 

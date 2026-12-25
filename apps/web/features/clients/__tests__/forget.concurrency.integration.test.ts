@@ -6,6 +6,7 @@ import {
   auditLogs,
   clientContacts,
   clients,
+  invoices,
   projects,
   proposals,
   recurringInvoices,
@@ -104,6 +105,21 @@ async function edit(entry: { id: string; projectId: string }) {
   })
 }
 
+async function bill(entry: { id: string }) {
+  const { convertBillableWork } = await import("@/features/invoices/billing")
+
+  return convertBillableWork({
+    timeEntryIds: [entry.id],
+    expenseIds: [],
+    grouping: "entry",
+    targetInvoiceId: null
+  })
+}
+
+async function lockFreeProjects() {
+  return database.select().from(projects).for("key share", { skipLocked: true })
+}
+
 async function readErasures() {
   return database.select().from(auditLogs).where(eq(auditLogs.event, "client.forgotten"))
 }
@@ -186,6 +202,35 @@ describe("erasing a client while its records are in use", () => {
         })
       })
     ])
+    expect(mocks.loggerError).not.toHaveBeenCalled()
+  })
+
+  // The table lock stops the billing at the insert of its invoice, with the entry held.
+  test("erases the client once a billing of its time that was saving has saved", async () => {
+    const { client, entry } = await makeClientWithTime()
+    const gate = await holdTransaction((transaction) =>
+      transaction.execute(sql`lock table ${invoices} in share mode`)
+    )
+    const billing = bill(entry)
+    let erasing: ReturnType<typeof forget> | undefined
+
+    try {
+      await waitForBlockedConnections(1)
+
+      erasing = forget(client.id)
+
+      await waitForBlockedConnections(2)
+
+      // The erasure waits before it holds anything, so the billing can still reach the project.
+      expect(await lockFreeProjects()).toHaveLength(1)
+    } finally {
+      await gate.commit()
+    }
+
+    expect(await billing).toEqual({ data: { invoice: expect.anything() } })
+    expect(await erasing).toEqual({ data: { id: client.id } })
+    expect(await database.select().from(clients)).toEqual([])
+    expect(await database.select().from(invoices)).toEqual([])
     expect(mocks.loggerError).not.toHaveBeenCalled()
   })
 

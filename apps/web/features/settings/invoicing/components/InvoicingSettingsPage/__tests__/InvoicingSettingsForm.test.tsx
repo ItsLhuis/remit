@@ -63,6 +63,10 @@ async function replaceValue(label: string, value: string): Promise<void> {
   await userEvent.paste(value)
 }
 
+async function toggleLateFees(): Promise<void> {
+  await userEvent.click(screen.getByRole("switch", { name: "settings.invoicing.lateFeeEnabled" }))
+}
+
 function getSaveButton(): HTMLElement {
   return screen.getByRole("button", { name: "settings.invoicing.save" })
 }
@@ -118,4 +122,32 @@ test("still says what is wrong with a malformed fee when its type is chosen agai
 
   expect(await screen.findByText("Enter a valid amount.")).toBeVisible()
   expect(getSaveButton()).toBeDisabled()
+})
+
+test("asks for the fee when late fees are switched on without one", async () => {
+  renderForm({ ...settings, lateFeeEnabled: false, lateFeePercentage: "" })
+
+  await toggleLateFees()
+
+  expect(await screen.findByText("Enter the fee to charge.")).toBeVisible()
+  expect(getSaveButton()).toBeDisabled()
+
+  await toggleLateFees()
+
+  await waitFor(() => expect(screen.queryByText("Enter the fee to charge.")).toBeNull())
+})
+
+test("asks for the fee when the type changes to one that has none", async () => {
+  renderForm(settings)
+
+  await chooseType("Fixed")
+
+  expect(await screen.findByText("Enter the fee to charge.")).toBeVisible()
+  expect(getSaveButton()).toBeDisabled()
+
+  await chooseType("Percentage")
+  await replaceValue("settings.invoicing.lateFeePercentage", "5")
+
+  await waitFor(() => expect(getSaveButton()).toBeEnabled())
+  expect(screen.queryByText("Enter the fee to charge.")).toBeNull()
 })

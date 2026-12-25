@@ -29,6 +29,13 @@ type LateFeeSectionProps = {
   disabled: boolean
 }
 
+// The switch and the type decide whether a fee is asked for, but react-hook-form shows only the
+// error of the field that changed, so each of them checks the fees too. The schema refuses only the
+// one on screen.
+const lateFeeRules: { deps: Array<"lateFeePercentage" | "lateFeeAmount"> } = {
+  deps: ["lateFeePercentage", "lateFeeAmount"]
+}
+
 const LateFeeSection = ({ control, disabled }: LateFeeSectionProps) => {
   const { t } = useTranslation()
 
@@ -47,6 +54,7 @@ const LateFeeSection = ({ control, disabled }: LateFeeSectionProps) => {
       <Controller
         name="lateFeeEnabled"
         control={control}
+        rules={lateFeeRules}
         render={({ field, fieldState }) => (
           <Field orientation="horizontal" data-invalid={fieldState.invalid}>
             <Switch
@@ -67,6 +75,7 @@ const LateFeeSection = ({ control, disabled }: LateFeeSectionProps) => {
         <Controller
           name="lateFeeType"
           control={control}
+          rules={lateFeeRules}
           render={({ field, fieldState }) => (
             <Field data-invalid={fieldState.invalid}>
               <FieldLabel htmlFor={field.name}>{t("settings.invoicing.lateFeeType")}</FieldLabel>

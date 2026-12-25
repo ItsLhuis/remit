@@ -68,9 +68,9 @@ const ownerId = "00000000-0000-4000-8000-000000000d01"
 const ownerSessionId = "session-invoices-owner"
 const ownerEmail = "owner-billing@example.com"
 
-// Proves the conversion has entered its transaction, read the entry as unbilled, and parked at
-// claimInvoiceNumber's row lock — rather than sleeping and hoping. Without it the external stamp
-// below could land before the in-transaction re-read, and the test would pass on the wrong guard.
+// Proves the conversion has planned the entry as unbilled, entered its transaction, and parked at
+// the row lock of `lockForBilling` — rather than sleeping and hoping. Without it the external stamp
+// below could land before the plan is read, and the test would pass on the wrong guard.
 async function waitUntilBlockedOnALock(): Promise<void> {
   for (let attempt = 0; attempt < 200; attempt += 1) {
     const rows = await database.execute<{ waiting: number }>(
@@ -555,11 +555,10 @@ describe("billing unbilled work", () => {
       release = resolve
     })
 
-    // Holding the settings row pins the conversion inside its own transaction: claimInvoiceNumber's
-    // single atomic increment cannot proceed while another transaction holds that row, and it runs
-    // after the conversion has already re-read the entry as unbilled. That is precisely the window a
-    // concurrent conversion occupies, reproduced without depending on two transactions interleaving
-    // by luck.
+    // Holding the settings row pins the conversion inside its own transaction: `lockForBilling`
+    // cannot proceed while another transaction holds that row, and it runs after the conversion has
+    // planned the entry as unbilled. That is precisely the window a concurrent conversion occupies,
+    // reproduced without depending on two transactions interleaving by luck.
     const blocker = database.transaction(async (transaction) => {
       await transaction.update(settings).set({ updatedAt: new Date() })
 
@@ -584,7 +583,9 @@ describe("billing unbilled work", () => {
 
     await blocker
 
-    expect(await conversion).toEqual({ error: expect.any(String) })
+    expect(await conversion).toEqual({
+      error: "Part of the selection was billed already. Nothing was charged"
+    })
 
     const [stamped] = await database
       .select({ invoicedInId: timeEntries.invoicedInId })

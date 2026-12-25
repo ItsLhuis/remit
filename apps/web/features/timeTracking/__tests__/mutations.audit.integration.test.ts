@@ -91,7 +91,8 @@ beforeEach(async () => {
 })
 
 test("changes no time when its audit entry cannot be written", async () => {
-  const { createManualTimeEntry, startTimer, updateTimeEntry } = await import("../mutations")
+  const { createManualTimeEntry, softDeleteTimeEntry, startTimer, updateTimeEntry } =
+    await import("../mutations")
 
   const entry = await makeTimeEntry()
 
@@ -102,10 +103,16 @@ test("changes no time when its audit entry cannot be written", async () => {
   const results = [
     await createManualTimeEntry(manualInput(entry.projectId)),
     await updateTimeEntry({ ...manualInput(entry.projectId), id: entry.id }),
-    await startTimer(timerInput(entry.projectId))
+    await startTimer(timerInput(entry.projectId)),
+    await softDeleteTimeEntry({ id: entry.id })
   ]
 
-  expect(results).toEqual(results.map(() => ({ error: "Failed to save the time entry" })))
+  expect(results).toEqual([
+    { error: "Failed to save the time entry" },
+    { error: "Failed to save the time entry" },
+    { error: "Failed to save the time entry" },
+    { error: "Failed to delete the time entry" }
+  ])
   expect(await database.select().from(timeEntries)).toEqual([entry])
   expect(mocks.emit).not.toHaveBeenCalled()
 })

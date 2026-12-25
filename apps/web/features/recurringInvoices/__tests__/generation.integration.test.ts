@@ -14,6 +14,7 @@ import {
   makeTimeEntry
 } from "@/tests/factories"
 import { database } from "@/tests/integration/database"
+import { holdTransaction, waitForBlockedConnections } from "@/tests/integration/heldTransactions"
 import { toStoredAmount } from "@/tests/support/storedAmount"
 
 const mocks = vi.hoisted(() => ({
@@ -422,6 +423,40 @@ describe("idempotency", () => {
     expect(await countInvoicesFor(schedule.id)).toBe(0)
     expect(mocks.loggerError).toHaveBeenCalled()
   })
+})
+
+test("fails, for a retry to find the client, when the schedule moves to another one", async () => {
+  const other = await makeClient()
+  const schedule = await makeRecurringInvoice({
+    nextRunAt: new Date(Date.UTC(2026, 7, 5)),
+    lineItemsBlueprint: BLUEPRINT
+  })
+  const generate = await getGenerateHandler()
+  const payload = { recurringInvoiceId: schedule.id, occurrenceKey: "2026-08-05" }
+  const move = await holdTransaction((transaction) =>
+    transaction
+      .update(recurringInvoices)
+      .set({ clientId: other.id })
+      .where(eq(recurringInvoices.id, schedule.id))
+  )
+  const generating = generate(payload)
+
+  generating.catch(() => undefined)
+
+  try {
+    await waitForBlockedConnections(1)
+  } finally {
+    await move.commit()
+  }
+
+  await expect(generating).rejects.toThrow("moved to another client")
+  expect(await countInvoicesFor(schedule.id)).toBe(0)
+
+  await generate(payload)
+
+  const [invoice] = await database.select().from(invoices)
+
+  expect(invoice?.clientId).toBe(other.id)
 })
 
 describe("end conditions", () => {

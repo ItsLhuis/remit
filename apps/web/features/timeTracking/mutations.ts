@@ -2,23 +2,13 @@
 
 import { revalidatePath } from "next/cache"
 
-import { headers } from "next/headers"
-
 import { and, eq, isNotNull, isNull } from "drizzle-orm"
-
-import { UnsafeAmountError } from "@remit/core"
 
 import { t } from "@/lib/i18n/server"
 
-import { auth } from "@/lib/auth"
-import { toSessionAuditEntry, type SessionAuditEntry } from "@/lib/auth/auditContext"
-import { getCurrentRole, type Role } from "@/lib/auth/session"
-
 import { writeAuditEntry, writeAuditEntryBestEffort } from "@/lib/audit"
 
-import { logger } from "@/lib/logger"
-
-import { convertTypedAmount, getIpAddress, RefusedAmountError } from "@/lib/utils"
+import { convertTypedAmount } from "@/lib/utils"
 
 import { database } from "@/database"
 import { lockProject } from "@/database/projectLock"
@@ -27,6 +17,13 @@ import { projects, tasks, timeEntries } from "@/database/schema"
 import { resolveRestoreBlocker } from "@/features/trash"
 
 import { emitTimeLogged } from "./events"
+import {
+  ExpectedTimeEntryError,
+  handleTimeEntryError,
+  requireTimeEntryDelete,
+  requireTimeEntryWrite,
+  toTimeEntryAuditEntry
+} from "./mutationContext"
 import { getTimeEntryForEdit } from "./queries"
 import {
   createManualTimeEntrySchema,
@@ -51,16 +48,6 @@ export type TimeEntryMutationResult = { data: { entry: TimeEntryFormData } } | {
 export type TimerMutationResult = { data: { id: string } } | { error: string }
 
 export type DeleteTimeEntryResult = { data: { id: string } } | { error: string }
-
-type TimeEntryWriteContext = {
-  userId: string
-  sessionId: string
-  role: Role
-  ipAddress: string | null
-  userAgent: string | null
-}
-
-type TimeEntryWriteGate = { context: TimeEntryWriteContext } | { error: string }
 
 type TimeEntryTransaction = Parameters<Parameters<typeof database.transaction>[0]>[0]
 
@@ -315,25 +302,21 @@ export async function updateTimeEntry(input: unknown): Promise<TimeEntryMutation
   const { context } = gate
 
   try {
-    const existing = await database.query.timeEntries.findFirst({
-      where: and(eq(timeEntries.id, parsed.data.id), isNull(timeEntries.deletedAt)),
-      columns: { id: true, invoicedInId: true, endedAt: true }
-    })
-
-    if (!existing) throw new ExpectedTimeEntryError(t("timeTracking.errors.notFound"))
-
-    // An invoiced entry is frozen: its hours and rate are what a sent invoice line was built from,
-    // so editing it here would move a receivable without the invoice ever changing.
-    if (existing.invoicedInId) {
-      throw new ExpectedTimeEntryError(t("timeTracking.errors.alreadyInvoiced"))
-    }
-
-    if (!existing.endedAt) throw new ExpectedTimeEntryError(t("timeTracking.errors.timerRunning"))
+    const existing = requireEditableEntry(
+      await database.query.timeEntries.findFirst({
+        where: and(eq(timeEntries.id, parsed.data.id), isNull(timeEntries.deletedAt)),
+        columns: { id: true, invoicedInId: true, endedAt: true }
+      })
+    )
 
     const durationSeconds = requireDurationSeconds(parsed.data.startedAt, parsed.data.endedAt)
 
     await database.transaction(async (transaction) => {
       const rate = await resolveEntryRate(transaction, parsed.data)
+
+      // Again, on the entry as it is once nothing else can change it: it may have been billed or
+      // deleted since the read above, which nothing held.
+      requireEditableEntry(await lockTimeEntry(transaction, existing.id))
 
       refuseUnsafeAmount(durationSeconds, rate.resolved.rateCents)
 
@@ -454,36 +437,26 @@ export async function softDeleteTimeEntry(input: unknown): Promise<DeleteTimeEnt
   const { context } = gate
 
   try {
-    const existing = await database.query.timeEntries.findFirst({
-      where: and(eq(timeEntries.id, parsed.data.id), isNull(timeEntries.deletedAt)),
-      columns: { id: true, projectId: true, invoicedInId: true }
-    })
+    await database.transaction(async (transaction) => {
+      const existing = requireUninvoicedEntry(await lockTimeEntry(transaction, parsed.data.id))
 
-    if (!existing) throw new ExpectedTimeEntryError(t("timeTracking.errors.notFound"))
+      await transaction
+        .update(timeEntries)
+        .set({ deletedAt: new Date() })
+        .where(eq(timeEntries.id, existing.id))
 
-    if (existing.invoicedInId) {
-      throw new ExpectedTimeEntryError(t("timeTracking.errors.alreadyInvoiced"))
-    }
-
-    const [deleted] = await database
-      .update(timeEntries)
-      .set({ deletedAt: new Date() })
-      .where(and(eq(timeEntries.id, parsed.data.id), isNull(timeEntries.deletedAt)))
-      .returning({ id: timeEntries.id })
-
-    if (!deleted) throw new ExpectedTimeEntryError(t("timeTracking.errors.notFound"))
-
-    await writeAuditEntryBestEffort("time_entry.deleted", {
-      ...toTimeEntryAuditEntry(context, deleted.id),
-      metadata: {
-        projectId: existing.projectId,
-        softDeleted: true
-      }
+      await writeAuditEntry(transaction, "time_entry.deleted", {
+        ...toTimeEntryAuditEntry(context, existing.id),
+        metadata: {
+          projectId: existing.projectId,
+          softDeleted: true
+        }
+      })
     })
 
     revalidatePath(timeTrackingPath)
 
-    return { data: { id: deleted.id } }
+    return { data: { id: parsed.data.id } }
   } catch (error) {
     return handleTimeEntryError(error, {
       action: "softDeleteTimeEntry",
@@ -494,59 +467,16 @@ export async function softDeleteTimeEntry(input: unknown): Promise<DeleteTimeEnt
   }
 }
 
-async function requireTimeEntryWrite(): Promise<TimeEntryWriteGate> {
-  const gate = await getTimeEntryActionContext()
-
-  if ("error" in gate) return gate
-
-  if (gate.context.role !== "owner" && gate.context.role !== "assistant") {
-    return { error: t("errors.forbidden") }
-  }
-
-  return gate
-}
-
-async function requireTimeEntryDelete(): Promise<TimeEntryWriteGate> {
-  const gate = await getTimeEntryActionContext()
-
-  if ("error" in gate) return gate
-
-  if (gate.context.role !== "owner") return { error: t("errors.forbidden") }
-
-  return gate
-}
-
-async function getTimeEntryActionContext(): Promise<TimeEntryWriteGate> {
-  const requestHeaders = await headers()
-  const session = await auth.api.getSession({ headers: requestHeaders })
-
-  if (!session) return { error: t("errors.unauthorized") }
-
-  const role = await getCurrentRole({ headers: requestHeaders, userId: session.user.id })
-
-  if (!isRole(role)) return { error: t("errors.forbidden") }
-
-  return {
-    context: {
-      userId: session.user.id,
-      sessionId: session.session.id,
-      role,
-      ipAddress: getIpAddress(requestHeaders),
-      userAgent: requestHeaders.get("user-agent")
-    }
-  }
-}
-
 type RateInput = Pick<
   StartTimerValues | CreateManualTimeEntryValues | UpdateTimeEntryValues,
   "projectId" | "taskId" | "hourlyRate"
 >
 
 // Reads all four rungs below the entry and hands them to the pure service, which owns the
-// precedence. The rate this returns is snapshotted onto the row at write time and never
-// recalculated afterwards, so a later change to a project or client rate leaves logged work priced
-// as it was agreed when it was logged. It runs in the transaction that writes that row, because its
-// locks hold the rates still only until the transaction ends.
+// precedence. The rate this returns is snapshotted onto the row, so a later change to a project or
+// client rate leaves logged work priced as it was agreed when it was logged. Only an edit of the
+// entry comes here again, and prices it at the rates of that moment. It runs in the transaction
+// that writes that row, because its locks hold the rates still only until the transaction ends.
 async function resolveEntryRate(
   transaction: TimeEntryTransaction,
   values: RateInput
@@ -597,6 +527,48 @@ async function resolveEntryRate(
   return { projectId: project.id, taskId: task?.id ?? null, overrideCents, resolved }
 }
 
+// Taken after the locks of `resolveEntryRate` when a write needs both, as `database/projectLock.ts`
+// states. `features/invoices/billing.ts` and `features/recurringInvoices/jobs.ts` hold the entries
+// they bill in the same way, so whoever comes second sees what the first one did.
+async function lockTimeEntry(transaction: TimeEntryTransaction, id: string) {
+  const [entry] = await transaction
+    .select({
+      id: timeEntries.id,
+      projectId: timeEntries.projectId,
+      invoicedInId: timeEntries.invoicedInId,
+      endedAt: timeEntries.endedAt
+    })
+    .from(timeEntries)
+    .where(and(eq(timeEntries.id, id), isNull(timeEntries.deletedAt)))
+    .for("update")
+
+  return entry
+}
+
+// An invoiced entry is frozen: its hours and rate are what an invoice line was built from, so
+// changing it would leave the invoice with work that no entry holds.
+function requireUninvoicedEntry<Entry extends { invoicedInId: string | null }>(
+  entry: Entry | undefined
+): Entry {
+  if (!entry) throw new ExpectedTimeEntryError(t("timeTracking.errors.notFound"))
+
+  if (entry.invoicedInId) {
+    throw new ExpectedTimeEntryError(t("timeTracking.errors.alreadyInvoiced"))
+  }
+
+  return entry
+}
+
+function requireEditableEntry<Entry extends { invoicedInId: string | null; endedAt: Date | null }>(
+  entry: Entry | undefined
+): Entry {
+  const uninvoiced = requireUninvoicedEntry(entry)
+
+  if (!uninvoiced.endedAt) throw new ExpectedTimeEntryError(t("timeTracking.errors.timerRunning"))
+
+  return uninvoiced
+}
+
 function requireDurationSeconds(startedAt: Date, endedAt: Date): number {
   const durationSeconds = computeDurationSeconds(startedAt, endedAt)
 
@@ -621,46 +593,3 @@ async function loadTimeEntryResult(timeEntryId: string): Promise<TimeEntryMutati
 
   return { data: { entry } }
 }
-
-function toTimeEntryAuditEntry(
-  context: TimeEntryWriteContext,
-  timeEntryId: string
-): SessionAuditEntry {
-  return toSessionAuditEntry(context, { type: "time_entry", id: timeEntryId })
-}
-
-type TimeEntryErrorContext = {
-  action: string
-  userId: string | null
-  timeEntryId?: string
-  fallbackMessage: string
-  tooLargeMessage?: string
-}
-
-function handleTimeEntryError(
-  error: unknown,
-  {
-    action,
-    userId,
-    timeEntryId,
-    fallbackMessage,
-    tooLargeMessage = t("timeTracking.errors.amountTooLarge")
-  }: TimeEntryErrorContext
-): { error: string } {
-  if (error instanceof ExpectedTimeEntryError) return { error: error.message }
-  if (error instanceof RefusedAmountError) return { error: error.message }
-
-  // Nothing bounds the product of the rate and the duration, which is only known to be too large
-  // once it is priced.
-  if (error instanceof UnsafeAmountError) return { error: tooLargeMessage }
-
-  logger.error({ action, userId, timeEntryId, err: error }, "Time entry action failed")
-
-  return { error: fallbackMessage }
-}
-
-function isRole(value: string | null | undefined): value is Role {
-  return value === "owner" || value === "accountant" || value === "assistant"
-}
-
-class ExpectedTimeEntryError extends Error {}

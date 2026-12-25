@@ -127,8 +127,8 @@ a category filter was set, never the term or the categories.
 #### Scenario: The entry of a transactional write cannot be written
 
 - WHEN the entry of an invoice, credit note, proposal or contract create, a recorded payment, an
-  attachment, a new client contact, a client erasure, a started timer, or a time entry or a task
-  that is created or edited fails to insert
+  attachment, a new client contact, a client erasure, a started timer, a task that is created or
+  edited, or a time entry that is created, edited or deleted fails to insert
 - THEN that write is not stored either, no number is claimed, and the action returns an error
 
 #### Scenario: The owner marks an invoice paid

@@ -30,6 +30,7 @@ import { listUnbilledTimeEntries } from "@/features/timeTracking/server"
 import { emitInvoiceCreated, emitInvoiceUpdated } from "./events"
 import {
   appendInvoiceLineItems,
+  lockForBilling,
   toInvoiceLineItemInputs,
   writeInvoiceLineItems,
   type InvoiceLineItemRow,
@@ -80,6 +81,8 @@ export async function convertBillableWork(input: unknown): Promise<InvoiceMutati
     if (plan.outcome !== "billable") throw new ExpectedInvoiceError(toPlanErrorMessage(plan))
 
     const outcome = await database.transaction(async (transaction) => {
+      await lockPlannedTime(transaction, parsed.data.timeEntryIds, plan)
+
       const confirmed = await confirmPlan(transaction, parsed.data, locale)
       const target = await resolveTarget(transaction, parsed.data.targetInvoiceId, confirmed)
 
@@ -164,6 +167,32 @@ async function buildPlan(
     grouping: values.grouping,
     hourUnit: t("invoices.billable.hourUnit")
   })
+}
+
+// Waits for whoever is editing, deleting or billing the entries, and then keeps them as they are,
+// so that `confirmPlan` prices what `stampBilled` stamps. An entry that was billed since it was
+// planned refuses the whole selection, because billing only the rest is not what was asked for.
+async function lockPlannedTime(
+  transaction: InvoiceTransaction,
+  timeEntryIds: string[],
+  plan: ConfirmedPlan
+): Promise<void> {
+  if (timeEntryIds.length === 0) return
+
+  await lockForBilling(transaction, plan.clientId)
+
+  const locked = await transaction
+    .select({ id: timeEntries.id, invoicedInId: timeEntries.invoicedInId })
+    .from(timeEntries)
+    .where(inArray(timeEntries.id, timeEntryIds))
+    .orderBy(timeEntries.id)
+    .for("update")
+
+  const plannedIds = new Set(plan.timeEntryIds)
+
+  if (locked.some((entry) => entry.invoicedInId !== null && plannedIds.has(entry.id))) {
+    throw new ExpectedInvoiceError(t("invoices.errors.billableAlreadyInvoiced"))
+  }
 }
 
 // The same reads as features/timeTracking/queries.ts's listUnbilledTimeEntries and
@@ -364,12 +393,13 @@ async function appendToBillingInvoice(
   return target.id
 }
 
-// The double-billing defence, and the only one that holds under a race. The `invoiced_in_id IS NULL`
-// predicate is part of the UPDATE rather than a SELECT before it, so a concurrent conversion either
-// committed first — and this statement's re-evaluation of the predicate against the new row version
-// excludes the row — or is still open, in which case this UPDATE blocks on its row lock and then
-// sees the same thing. Either way fewer rows come back than were planned, and the throw rolls the
-// whole transaction back with the invoice inside it.
+// The double-billing defence, and the only one that holds under a race for the expenses, which
+// nothing locks before this. The `invoiced_in_id IS NULL` predicate is part of the UPDATE rather
+// than a SELECT before it, so a concurrent conversion either committed first — and this statement's
+// re-evaluation of the predicate against the new row version excludes the row — or is still open,
+// in which case this UPDATE blocks on its row lock and then sees the same thing. Either way fewer
+// rows come back than were planned, and the throw rolls the whole transaction back with the invoice
+// inside it.
 async function stampBilled(
   transaction: InvoiceTransaction,
   invoiceId: string,

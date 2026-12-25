@@ -3,6 +3,7 @@ import { and, asc, eq, isNull, sql } from "drizzle-orm"
 import { t } from "@/lib/i18n/server"
 
 import { type database } from "@/database"
+import { lockClientsAndProjects } from "@/database/projectLock"
 import { lineItems, settings } from "@/database/schema"
 
 import {
@@ -90,6 +91,19 @@ export async function claimInvoiceNumber(transaction: InvoiceTransaction): Promi
     paddingWidth: row.paddingWidth,
     nextSequence: row.nextNumber - 1
   })
+}
+
+// For a write that bills time, before it locks the entries that it prices. Whoever edits an entry
+// holds the settings, the client and the project first (`database/projectLock.ts`), and an invoice
+// needs all three: `claimInvoiceNumber` writes the settings, and the foreign keys hold the others.
+// Taken after the entries, each could wait for an edit that waits for the entry.
+export async function lockForBilling(
+  transaction: InvoiceTransaction,
+  clientId: string
+): Promise<void> {
+  await transaction.select({ id: settings.id }).from(settings).for("update")
+
+  await lockClientsAndProjects(transaction, { clientIds: [clientId] }, "share")
 }
 
 // The percentage is copied onto the line, never joined at read time: editing the `tax_rates` row
