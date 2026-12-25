@@ -19,6 +19,14 @@ export type LockedProject = {
 
 export type ProjectLock = LockedProject | { status: "notFound" } | { status: "moved" }
 
+// `currency` is the one the client is in: its own, or the default one when it has none.
+export type LockedClient = { id: string; currency: string; deletedAt: Date | null }
+
+export type ProjectEditLock =
+  | { status: "locked"; project: typeof projects.$inferSelect; client: LockedClient | null }
+  | { status: "notFound" }
+  | { status: "moved" }
+
 // For a write that stores an amount in the currency of a project or a rate that the project
 // inherits. `FOR SHARE` keeps the currencies and the rates as they are read here until that write
 // commits, so a rate read in euros is not stored on a project that became yen in between, and it
@@ -37,14 +45,7 @@ export async function lockProject(
   transaction: Transaction,
   projectId: string
 ): Promise<ProjectLock> {
-  const [settingsRow] = await transaction
-    .select({
-      currency: settings.defaultCurrency,
-      defaultHourlyRateCents: settings.defaultHourlyRateCents
-    })
-    .from(settings)
-    .limit(1)
-    .for("share")
+  const defaults = await lockSettings(transaction)
 
   const [named] = await transaction
     .select({ clientId: projects.clientId })
@@ -78,8 +79,6 @@ export async function lockProject(
 
   if (project.clientId !== named.clientId) return { status: "moved" }
 
-  const defaults = settingsRow ?? { currency: "EUR", defaultHourlyRateCents: null }
-
   return {
     status: "locked",
     project: {
@@ -93,6 +92,60 @@ export async function lockProject(
       defaultHourlyRateCents: client.defaultHourlyRateCents
     },
     settings: defaults
+  }
+}
+
+// For a write that gives a project the currency of its client, or that changes this currency.
+// "share" keeps the currency as it is read here until the project is written. "no key update" is
+// for the change: it waits for every write that read the currency, and still lets through the
+// documents that only refer to the client.
+export async function lockClients(
+  transaction: Transaction,
+  clientIds: string[],
+  strength: "share" | "no key update"
+): Promise<LockedClient[]> {
+  const defaults = await lockSettings(transaction)
+
+  const locked = await transaction
+    .select({ id: clients.id, currency: clients.currency, deletedAt: clients.deletedAt })
+    .from(clients)
+    .where(inArray(clients.id, clientIds))
+    .orderBy(clients.id)
+    .for(strength)
+
+  return locked.map((client) => ({ ...client, currency: client.currency ?? defaults.currency }))
+}
+
+// For an edit of a project, which may move it to the client named here. The project is locked
+// against `lockProject`, so all the time logged on it is there to be found, and none is added until
+// the edit commits. Both clients are held, because the project can only be locked after them.
+export async function lockProjectToEdit(
+  transaction: Transaction,
+  { projectId, clientId }: { projectId: string; clientId: string }
+): Promise<ProjectEditLock> {
+  const [named] = await transaction
+    .select({ clientId: projects.clientId })
+    .from(projects)
+    .where(eq(projects.id, projectId))
+
+  if (!named) return { status: "notFound" }
+
+  const lockedClients = await lockClients(transaction, [named.clientId, clientId], "share")
+
+  const [project] = await transaction
+    .select()
+    .from(projects)
+    .where(eq(projects.id, projectId))
+    .for("update")
+
+  if (!project) return { status: "notFound" }
+
+  if (project.clientId !== named.clientId) return { status: "moved" }
+
+  return {
+    status: "locked",
+    project,
+    client: lockedClients.find((client) => client.id === clientId) ?? null
   }
 }
 
@@ -121,4 +174,17 @@ export async function lockClientsAndProjects(
     .for(strength)
 
   return locked.map((project) => project.id)
+}
+
+async function lockSettings(transaction: Transaction): Promise<LockedProject["settings"]> {
+  const [settingsRow] = await transaction
+    .select({
+      currency: settings.defaultCurrency,
+      defaultHourlyRateCents: settings.defaultHourlyRateCents
+    })
+    .from(settings)
+    .limit(1)
+    .for("share")
+
+  return settingsRow ?? { currency: "EUR", defaultHourlyRateCents: null }
 }

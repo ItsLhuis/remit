@@ -2,21 +2,10 @@ import { describe, expect, test, vi } from "vitest"
 
 import { resolveHourlyRate, type HourlyRateSources } from "../resolveHourlyRate"
 
-// Rescales between the minor units ISO 4217 gives each currency, where a rate can fail to convert:
-// 50.00 is 5000 in EUR, 50 in JPY and 50000 in KWD, and 49.50 has no form in JPY. `rescaleAmount`
-// itself never fails while every currency is stored at one scale (`getAmountDigits`).
 vi.mock("@remit/core", async (importOriginal) => {
-  const core = await importOriginal<typeof import("@remit/core")>()
+  const { withIsoRescale } = await import("@/tests/support/isoRescale")
 
-  return {
-    ...core,
-    rescaleAmount: (amount: number, { from, to }: { from: string; to: string }) => {
-      const rescaled =
-        (amount * 10 ** core.getCurrencyDigits(to)) / 10 ** core.getCurrencyDigits(from)
-
-      return Number.isInteger(rescaled) ? rescaled : null
-    }
-  }
+  return withIsoRescale(await importOriginal<typeof import("@remit/core")>())
 })
 
 const RUNGS = ["entry", "task", "project", "client", "settings"] as const

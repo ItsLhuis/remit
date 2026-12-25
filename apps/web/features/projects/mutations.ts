@@ -12,13 +12,14 @@ import { auth } from "@/lib/auth"
 import { toSessionAuditEntry, type SessionAuditEntry } from "@/lib/auth/auditContext"
 import { getCurrentRole, type Role } from "@/lib/auth/session"
 
-import { writeAuditEntryBestEffort } from "@/lib/audit"
+import { writeAuditEntry, writeAuditEntryBestEffort } from "@/lib/audit"
 
 import { logger } from "@/lib/logger"
 
 import { convertTypedAmount, getIpAddress, RefusedAmountError } from "@/lib/utils"
 
 import { database } from "@/database"
+import { lockClients, lockProjectToEdit, type LockedClient } from "@/database/projectLock"
 import {
   clients,
   contracts,
@@ -29,10 +30,9 @@ import {
   recurringInvoices
 } from "@/database/schema"
 
-import { getClient } from "@/features/clients/server"
-
 import { resolveRestoreBlocker } from "@/features/trash"
 
+import { moveTaskRates, selectTimedProjectIds } from "./currencyMoves"
 import {
   emitProjectCreated,
   emitProjectDeleted,
@@ -63,11 +63,14 @@ type ProjectWriteContext = {
   userAgent: string | null
 }
 
+type ProjectTransaction = Parameters<Parameters<typeof database.transaction>[0]>[0]
+
 type ProjectWriteGate = { context: ProjectWriteContext } | { error: string }
 
 type ProjectWriteValues = {
   clientId: string
   name: string
+  currency: string
   budgetCents: number | null
   hourlyRateCents: number | null
   startDate: Date | null
@@ -78,6 +81,7 @@ type ProjectWriteValues = {
 const AUDIT_FIELDS = [
   "clientId",
   "name",
+  "currency",
   "budgetCents",
   "hourlyRateCents",
   "startDate",
@@ -99,34 +103,43 @@ export async function createProject(input: unknown): Promise<ProjectMutationResu
   const { context } = gate
 
   try {
-    const client = await getClient({ id: parsed.data.clientId })
+    const projectId = await database.transaction(async (transaction) => {
+      // Held until the project is stored, so that a change of the client's currency comes either
+      // before it or after it, and then moves it.
+      const [client] = await lockClients(transaction, [parsed.data.clientId], "share")
 
-    if (!client) throw new ExpectedProjectError(t("projects.errors.clientNotFound"))
+      if (!client || client.deletedAt) {
+        throw new ExpectedProjectError(t("projects.errors.clientNotFound"))
+      }
 
-    const writeValues = toProjectWriteValues(parsed.data, client.currency)
-
-    const [createdProject] = await database
-      .insert(projects)
       // Currency is taken from the client rather than the submitted form: a new project's money is
       // denominated in the currency its client is billed in, so it is never user-editable here.
-      .values({ ...writeValues, currency: client.currency, status: parsed.data.status })
-      .returning({ id: projects.id })
+      const writeValues = toProjectWriteValues(parsed.data, client.currency)
 
-    if (!createdProject) throw new Error("Project insert returned no row")
+      const [created] = await transaction
+        .insert(projects)
+        .values({ ...writeValues, status: parsed.data.status })
+        .returning({ id: projects.id })
 
-    await writeAuditEntryBestEffort("project.created", {
-      ...toProjectAuditEntry(context, createdProject.id),
-      metadata: {
-        changedFields: getPopulatedProjectFields(writeValues),
-        status: parsed.data.status
-      }
+      if (!created) throw new Error("Project insert returned no row")
+
+      await writeAuditEntry(transaction, "project.created", {
+        ...toProjectAuditEntry(context, created.id),
+        metadata: {
+          changedFields: getPopulatedProjectFields(writeValues),
+          status: parsed.data.status
+        }
+      })
+
+      return created.id
     })
-    await emitProjectCreated({ projectId: createdProject.id, userId: context.userId })
+
+    await emitProjectCreated({ projectId, userId: context.userId })
 
     revalidatePath(projectsPath)
-    revalidatePath(`/clients/${client.id}`)
+    revalidatePath(`/clients/${parsed.data.clientId}`)
 
-    return await loadProjectResult(createdProject.id)
+    return await loadProjectResult(projectId)
   } catch (error) {
     return handleProjectActionError(error, {
       action: "createProject",
@@ -148,52 +161,42 @@ export async function updateProject(input: unknown): Promise<ProjectMutationResu
   const { context } = gate
 
   try {
-    const existingProject = await database.query.projects.findFirst({
-      where: and(eq(projects.id, parsed.data.id), isNull(projects.deletedAt))
+    const { id: projectId, clientId } = parsed.data
+
+    const changedFields = await database.transaction(async (transaction) => {
+      const { project, client } = await lockEditedProject(transaction, { projectId, clientId })
+
+      const isMoving = project.clientId !== client.id
+
+      if (isMoving) await requireMovable(transaction, project, client.currency)
+
+      // Only a move takes the client's currency. A project with time keeps its own when that of its
+      // client changes, and saving the project must not put its rates and that time in the other.
+      const currency = isMoving ? client.currency : project.currency
+      const writeValues = toProjectWriteValues(parsed.data, currency)
+      const changed = getChangedProjectFields(project, writeValues)
+
+      await transaction.update(projects).set(writeValues).where(eq(projects.id, project.id))
+
+      await writeAuditEntry(transaction, "project.updated", {
+        ...toProjectAuditEntry(context, project.id),
+        metadata: { changedFields: changed }
+      })
+
+      if (currency !== project.currency) {
+        await moveTaskRates(transaction, context, project, currency)
+      }
+
+      return changed
     })
 
-    if (!existingProject) throw new ExpectedProjectError(t("projects.errors.notFound"))
-
-    const client = await getClient({ id: parsed.data.clientId })
-
-    if (!client) throw new ExpectedProjectError(t("projects.errors.clientNotFound"))
-
-    const isMoving = existingProject.clientId !== client.id
-
-    if (isMoving && (await hasFinancialRecords(existingProject.id))) {
-      throw new ExpectedProjectError(t("projects.errors.clientChangeBlocked"))
-    }
-
-    // Only a move takes the client's currency. The client may have changed its own since the
-    // project was created, and saving the project must not put its rates and logged time into it.
-    const currency = isMoving ? client.currency : existingProject.currency
-    const writeValues = toProjectWriteValues(parsed.data, currency)
-
-    const [updatedProject] = await database
-      .update(projects)
-      .set({ ...writeValues, ...(isMoving ? { currency } : {}) })
-      .where(and(eq(projects.id, parsed.data.id), isNull(projects.deletedAt)))
-      .returning({ id: projects.id })
-
-    if (!updatedProject) throw new ExpectedProjectError(t("projects.errors.notFound"))
-
-    const changedFields = getChangedProjectFields(existingProject, writeValues)
-
-    await writeAuditEntryBestEffort("project.updated", {
-      ...toProjectAuditEntry(context, updatedProject.id),
-      metadata: { changedFields }
-    })
-    await emitProjectUpdated({
-      projectId: updatedProject.id,
-      userId: context.userId,
-      changedFields
-    })
+    await emitProjectUpdated({ projectId, userId: context.userId, changedFields })
 
     revalidatePath(projectsPath)
-    revalidatePath(`${projectsPath}/${updatedProject.id}`)
-    revalidatePath(`/clients/${client.id}`)
+    revalidatePath(`${projectsPath}/${projectId}`)
+    revalidatePath(`/clients/${clientId}`)
 
-    return await loadProjectResult(updatedProject.id)
+    return await loadProjectResult(projectId)
   } catch (error) {
     return handleProjectActionError(error, {
       action: "updateProject",
@@ -365,29 +368,74 @@ export async function softDeleteProject(input: unknown): Promise<DeleteProjectRe
   }
 }
 
+async function lockEditedProject(
+  transaction: ProjectTransaction,
+  { projectId, clientId }: { projectId: string; clientId: string }
+): Promise<{ project: typeof projects.$inferSelect; client: LockedClient }> {
+  const locked = await lockProjectToEdit(transaction, { projectId, clientId })
+
+  if (locked.status === "moved") {
+    throw new ExpectedProjectError(t("projects.errors.clientJustChanged"))
+  }
+
+  if (locked.status === "notFound" || locked.project.deletedAt) {
+    throw new ExpectedProjectError(t("projects.errors.notFound"))
+  }
+
+  if (!locked.client || locked.client.deletedAt) {
+    throw new ExpectedProjectError(t("projects.errors.clientNotFound"))
+  }
+
+  return { project: locked.project, client: locked.client }
+}
+
+// Logged time is worth what it was logged at, so a project with any keeps its currency.
+async function requireMovable(
+  transaction: ProjectTransaction,
+  project: typeof projects.$inferSelect,
+  clientCurrency: string
+): Promise<void> {
+  if (await hasFinancialRecords(transaction, project.id)) {
+    throw new ExpectedProjectError(t("projects.errors.clientChangeBlocked"))
+  }
+
+  if (project.currency === clientCurrency) return
+
+  const timedProjectIds = await selectTimedProjectIds(transaction, [project.id])
+
+  if (timedProjectIds.size > 0) {
+    throw new ExpectedProjectError(
+      t("projects.errors.currencyFixedByTime", { currency: project.currency, clientCurrency })
+    )
+  }
+}
+
 // The user-facing half of the re-parent rule. `fk_<table>_project_client`'s `ON UPDATE RESTRICT`
 // already refuses the write, but a raw foreign-key error is not something a user may ever see
 // (`errors.md`), and the database cannot say which records are in the way. Soft-deleted rows count:
 // they still hold the old `client_id` and would be restored pointing at the wrong client.
-async function hasFinancialRecords(projectId: string): Promise<boolean> {
+async function hasFinancialRecords(
+  transaction: ProjectTransaction,
+  projectId: string
+): Promise<boolean> {
   const [invoiceRow, expenseRow, contractRow, scheduleRow, proposalRow] = await Promise.all([
-    database.query.invoices.findFirst({
+    transaction.query.invoices.findFirst({
       columns: { id: true },
       where: eq(invoices.projectId, projectId)
     }),
-    database.query.expenses.findFirst({
+    transaction.query.expenses.findFirst({
       columns: { id: true },
       where: eq(expenses.projectId, projectId)
     }),
-    database.query.contracts.findFirst({
+    transaction.query.contracts.findFirst({
       columns: { id: true },
       where: eq(contracts.projectId, projectId)
     }),
-    database.query.recurringInvoices.findFirst({
+    transaction.query.recurringInvoices.findFirst({
       columns: { id: true },
       where: eq(recurringInvoices.projectId, projectId)
     }),
-    database.query.proposals.findFirst({
+    transaction.query.proposals.findFirst({
       columns: { id: true },
       where: eq(proposals.projectId, projectId)
     })
@@ -458,6 +506,7 @@ function toProjectWriteValues(
   return {
     clientId: values.clientId,
     name: values.name,
+    currency,
     budgetCents: convertTypedAmount(values.budget, currency),
     hourlyRateCents: convertTypedAmount(values.hourlyRate, currency),
     startDate: values.startDate,

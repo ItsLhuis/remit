@@ -8,7 +8,7 @@ import { getCurrentRole, type Role } from "@/lib/auth/session"
 
 import { logger } from "@/lib/logger"
 
-import { getIpAddress } from "@/lib/utils"
+import { getIpAddress, RefusedAmountError } from "@/lib/utils"
 
 // The session, audit and error-mapping plumbing every client write path shares, kept beside
 // mutations.ts rather than inside it for the reason `features/payments/mutationContext.ts` gives: a
@@ -68,6 +68,7 @@ export function handleClientActionError(
   }: { action: string; userId: string | null; clientId?: string; fallbackMessage: string }
 ): { error: string } {
   if (error instanceof ExpectedClientError) return { error: error.message }
+  if (error instanceof RefusedAmountError) return { error: error.message }
 
   logger.error({ action, userId, clientId, err: error }, "Client action failed")
 

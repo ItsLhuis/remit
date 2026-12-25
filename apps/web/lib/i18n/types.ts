@@ -1355,6 +1355,10 @@ export type Translations = {
       clientNotFound: string
       clientChangeBlocked: string
       clientJustChanged: string
+      currencyFixedByTime: string
+      budgetInconvertible: string
+      rateInconvertible: string
+      taskRateInconvertible: string
       createFailed: string
       updateFailed: string
       deleteFailed: string

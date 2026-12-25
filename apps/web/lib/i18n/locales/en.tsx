@@ -1370,7 +1370,7 @@ export const english: Language = {
         detailsDescription: "What the project is and which client it belongs to.",
         budgetSection: "Budget & schedule",
         budgetDescription:
-          "Optional budget, hourly rate, and timeline. A new project takes its client's currency and keeps it.",
+          "Optional budget, hourly rate, and timeline. A new project takes its client's currency, and keeps it once time is logged.",
         descriptionSection: "Description",
         descriptionDescription: "Internal notes about scope and deliverables.",
         saveCreate: "Create project",
@@ -1417,6 +1417,14 @@ export const english: Language = {
         clientChangeBlocked:
           "This project already has invoices, expenses, contracts, recurring schedules, or proposals, so it cannot be moved to another client",
         clientJustChanged: "This project has just moved to another client. Try again",
+        currencyFixedByTime:
+          "This project has time logged in {currency}, so it cannot move to a client in {clientCurrency}. Time in the trash counts too",
+        budgetInconvertible:
+          "The budget of project {project} is a number that {currency} cannot hold. {restore, select, project {Restore the project from the trash and change it first} other {Change it first}}",
+        rateInconvertible:
+          "The hourly rate of project {project} is a number that {currency} cannot hold. {restore, select, project {Restore the project from the trash and change it first} other {Change it first}}",
+        taskRateInconvertible:
+          "The hourly rate of task {task} in project {project} is a number that {currency} cannot hold. {restore, select, project {Restore the project from the trash and change it first} task {Restore the task from the trash and change it first} other {Change it first}}",
         createFailed: "Failed to create project",
         updateFailed: "Failed to update project",
         deleteFailed: "Failed to delete project",

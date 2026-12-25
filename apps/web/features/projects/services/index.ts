@@ -7,6 +7,18 @@ export {
 } from "./canTransitionProjectStatus"
 
 export {
+  planCurrencyMoves,
+  planTaskRates,
+  type CurrencyMovePlan,
+  type InconvertibleAmount,
+  type MovableProject,
+  type ProjectCurrencyMove,
+  type RatedTask,
+  type TaskRateMove,
+  type TaskRatePlan
+} from "./planCurrencyMoves"
+
+export {
   summarizeProjects,
   type ProjectsSummary,
   type ProjectSummaryRow

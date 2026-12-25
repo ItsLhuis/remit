@@ -259,24 +259,6 @@ export async function getClientDetail(input: unknown): Promise<ClientDetail | nu
   })
 }
 
-export async function getClient(input: unknown): Promise<ClientOption | null> {
-  const parsed = clientIdSchema.safeParse(input)
-
-  if (!parsed.success) return null
-
-  const [row, defaults] = await Promise.all([
-    database.query.clients.findFirst({
-      where: and(eq(clients.id, parsed.data.id), isNull(clients.deletedAt)),
-      columns: { id: true, name: true, currency: true }
-    }),
-    getClientDefaults()
-  ])
-
-  if (!row) return null
-
-  return { id: row.id, name: row.name, currency: row.currency ?? defaults.defaultCurrency }
-}
-
 export async function listClientOptions(): Promise<ClientOption[]> {
   const [rows, defaults] = await Promise.all([
     database

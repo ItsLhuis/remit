@@ -285,7 +285,7 @@ would pass the 300-line limit. Each is `draft`.
   - Verify: `pnpm exec vitest run apps/web/features/timeTracking` and
     `IT features/timeTracking features/tasks`
 
-- [ ] 17. Change a client's or a project's currency without changing what was typed
+- [x] 17. Change a client's or a project's currency without changing what was typed
   - Do:
     - `updateProject` and `updateClient` as design "Currency inheritance" states: the lock order,
       any time entry (trash included) fixing the project, the move of budgets, rates and task rates,
@@ -348,7 +348,8 @@ would pass the 300-line limit. Each is `draft`.
     - `scripts/core/seedDemo` states its amounts in major units, parses them in the row's currency,
       derives lines and totals with the core operations, and prints money with the core formatter.
       No rounding or division by 100 of its own remains.
-    - `resolveHourlyRate.test.ts` drops its mock of `rescaleAmount`, which stands for this scale.
+    - The tests that mock `rescaleAmount` through `tests/support/isoRescale.ts`, which stands for
+      this scale, drop the mock, and the file is deleted.
     - Spec: `money`, the stored scale. Remove the GAP-8 row, and that limit from `money`,
       `amount-input`, `card-payments`, `currency-inheritance`, `unbilled-work` and
       `document-pricing`.

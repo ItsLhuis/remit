@@ -13,7 +13,10 @@ import { writeAuditEntry, writeAuditEntryBestEffort } from "@/lib/audit"
 import { mintPublicToken } from "@/lib/publicToken"
 
 import { database } from "@/database"
+import { lockClients } from "@/database/projectLock"
 import { clientContacts, clients } from "@/database/schema"
+
+import { emitProjectUpdated, moveClientProjects } from "@/features/projects/server"
 
 import { emitClientCreated, emitClientUpdated } from "./events"
 import {
@@ -162,45 +165,67 @@ export async function updateClient(input: unknown): Promise<ClientMutationResult
   const { context } = gate
 
   try {
-    const existingClient = await database.query.clients.findFirst({
-      where: and(eq(clients.id, parsed.data.id), isNull(clients.deletedAt))
-    })
+    const { id: clientId, currency } = parsed.data
 
-    if (!existingClient) throw new ExpectedClientError(t("clients.errors.notFound"))
+    const { updatedClient, changedFields, movedProjects } = await database.transaction(
+      async (transaction) => {
+        const [locked] = await lockClients(transaction, [clientId], "no key update")
+        const existingClient = await transaction.query.clients.findFirst({
+          where: and(eq(clients.id, clientId), isNull(clients.deletedAt))
+        })
 
-    if (
-      parsed.data.currency !== existingClient.currency &&
-      !isSelectableCurrency(parsed.data.currency)
-    ) {
-      throw new ExpectedClientError(
-        t("errors.currencyUnavailable", { currency: parsed.data.currency })
-      )
+        if (!locked || !existingClient) {
+          throw new ExpectedClientError(t("clients.errors.notFound"))
+        }
+
+        // Against the row, which holds null for a client that follows the default, so saving the
+        // form does not put a withdrawn default on one more record.
+        if (currency !== existingClient.currency && !isSelectableCurrency(currency)) {
+          throw new ExpectedClientError(t("errors.currencyUnavailable", { currency }))
+        }
+
+        const [updated] = await transaction
+          .update(clients)
+          .set(toClientWriteValues(parsed.data))
+          .where(eq(clients.id, clientId))
+          .returning(clientReturnColumns)
+
+        if (!updated) throw new ExpectedClientError(t("clients.errors.notFound"))
+
+        const changed = getUpdatedAuditFields(existingClient, parsed.data)
+
+        await writeAuditEntry(transaction, "client.updated", {
+          ...toClientAuditEntry(context, clientId),
+          metadata: { changedFields: changed }
+        })
+
+        // `locked.currency` is the default one for a client that had none, so naming that same
+        // currency on the client moves nothing.
+        const moved =
+          locked.currency === currency
+            ? []
+            : await moveClientProjects(transaction, context, { clientId, currency })
+
+        return { updatedClient: updated, changedFields: changed, movedProjects: moved }
+      }
+    )
+
+    await emitClientUpdated({ clientId, userId: context.userId, changedFields })
+
+    for (const project of movedProjects) {
+      await emitProjectUpdated({
+        projectId: project.id,
+        userId: context.userId,
+        changedFields: project.changedFields
+      })
     }
 
-    const [updatedClient] = await database
-      .update(clients)
-      .set(toClientWriteValues(parsed.data))
-      .where(and(eq(clients.id, parsed.data.id), isNull(clients.deletedAt)))
-      .returning(clientReturnColumns)
-
-    if (!updatedClient) throw new ExpectedClientError(t("clients.errors.notFound"))
-
-    const changedFields = getUpdatedAuditFields(existingClient, parsed.data)
-
-    await writeAuditEntryBestEffort("client.updated", {
-      ...toClientAuditEntry(context, updatedClient.id),
-      metadata: { changedFields }
-    })
-    await emitClientUpdated({
-      clientId: updatedClient.id,
-      userId: context.userId,
-      changedFields
-    })
-
     revalidatePath(clientsPath)
-    revalidatePath(`${clientsPath}/${updatedClient.id}`)
+    revalidatePath(`${clientsPath}/${clientId}`)
 
-    return { data: { client: toClientFormData(updatedClient, parsed.data.currency) } }
+    if (movedProjects.length > 0) revalidatePath("/projects", "layout")
+
+    return { data: { client: toClientFormData(updatedClient, currency) } }
   } catch (error) {
     return handleClientActionError(error, {
       action: "updateClient",

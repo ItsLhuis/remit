@@ -8,6 +8,8 @@ export {
   type ProjectMutationResult
 } from "./mutations"
 
+export { moveClientProjects } from "./currencyMoves"
+
 export {
   getProjectDefaults,
   getProjectDetail,

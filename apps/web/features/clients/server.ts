@@ -24,7 +24,6 @@ export {
 } from "./contactQueries"
 
 export {
-  getClient,
   getClientDefaults,
   getClientDetail,
   getClientFilterOptions,
