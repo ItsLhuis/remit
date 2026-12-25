@@ -37,6 +37,7 @@ export {
   SECONDS_PER_HOUR,
   type BillableHoursAggregate,
   type DurationParts,
+  type HourlyRateResolution,
   type HourlyRateSource,
   type HourlyRateSources,
   type ResolvedHourlyRate,

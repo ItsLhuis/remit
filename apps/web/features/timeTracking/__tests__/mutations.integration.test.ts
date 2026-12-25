@@ -311,6 +311,20 @@ describe("time entry mutations", () => {
     expect(rows).toHaveLength(0)
   })
 
+  test("refuses time on a project in the trash", async () => {
+    const { createManualTimeEntry, startTimer } = await import("../mutations")
+
+    const project = await makeProject({ deletedAt: new Date("2026-08-01T00:00:00.000Z") })
+
+    const results = [
+      await createManualTimeEntry(manualInput(project.id)),
+      await startTimer(timerInput(project.id))
+    ]
+
+    expect(results).toEqual([{ error: "Project not found" }, { error: "Project not found" }])
+    expect(await database.select().from(timeEntries)).toEqual([])
+  })
+
   test("emits time.logged once a manual entry is stored", async () => {
     const { createManualTimeEntry } = await import("../mutations")
 

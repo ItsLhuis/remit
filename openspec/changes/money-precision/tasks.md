@@ -272,7 +272,7 @@ would pass the 300-line limit. Each is `draft`.
     and
     `IT features/projects features/tasks features/timeTracking features/payments features/creditNotes features/settings`
 
-- [ ] 16. Resolve inherited rates into the project's currency
+- [x] 16. Resolve inherited rates into the project's currency
   - Do:
     - `resolveHourlyRate` takes the currencies of the client and settings rungs and rescales the
       winning rate, or reports that it does not convert (design "Currency inheritance", P1).
@@ -348,8 +348,10 @@ would pass the 300-line limit. Each is `draft`.
     - `scripts/core/seedDemo` states its amounts in major units, parses them in the row's currency,
       derives lines and totals with the core operations, and prints money with the core formatter.
       No rounding or division by 100 of its own remains.
+    - `resolveHourlyRate.test.ts` drops its mock of `rescaleAmount`, which stands for this scale.
     - Spec: `money`, the stored scale. Remove the GAP-8 row, and that limit from `money`,
-      `amount-input`, `card-payments`, `unbilled-work` and `document-pricing`.
+      `amount-input`, `card-payments`, `currency-inheritance`, `unbilled-work` and
+      `document-pricing`.
   - Done when:
     - The scale agreement test passes unchanged.
     - An integration test stores a typed 500 JPY as `500`, 1.250 KWD as `1250` and 12.34 EUR as

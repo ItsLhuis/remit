@@ -14,14 +14,15 @@ import { auth } from "@/lib/auth"
 import { toSessionAuditEntry, type SessionAuditEntry } from "@/lib/auth/auditContext"
 import { getCurrentRole, type Role } from "@/lib/auth/session"
 
-import { writeAuditEntryBestEffort } from "@/lib/audit"
+import { writeAuditEntry, writeAuditEntryBestEffort } from "@/lib/audit"
 
 import { logger } from "@/lib/logger"
 
 import { convertTypedAmount, getIpAddress, RefusedAmountError } from "@/lib/utils"
 
 import { database } from "@/database"
-import { clients, projects, tasks, timeEntries } from "@/database/schema"
+import { lockProject } from "@/database/projectLock"
+import { projects, tasks, timeEntries } from "@/database/schema"
 
 import { resolveRestoreBlocker } from "@/features/trash"
 
@@ -60,6 +61,8 @@ type TimeEntryWriteContext = {
 }
 
 type TimeEntryWriteGate = { context: TimeEntryWriteContext } | { error: string }
+
+type TimeEntryTransaction = Parameters<Parameters<typeof database.transaction>[0]>[0]
 
 type RateContext = {
   projectId: string
@@ -102,41 +105,45 @@ export async function startTimer(input: unknown): Promise<TimerMutationResult> {
     // start requests race, since both would read "none running" before either inserts.
     if (running) return { error: t("timeTracking.errors.timerAlreadyRunning") }
 
-    const rate = await resolveEntryRate(parsed.data)
+    const timerId = await database.transaction(async (transaction) => {
+      const rate = await resolveEntryRate(transaction, parsed.data)
 
-    refuseUnsafeAmount(TIMER_CHECK_SECONDS, rate.resolved.rateCents)
+      refuseUnsafeAmount(TIMER_CHECK_SECONDS, rate.resolved.rateCents)
 
-    const [created] = await database
-      .insert(timeEntries)
-      .values({
-        projectId: rate.projectId,
-        taskId: rate.taskId,
-        userId: context.userId,
-        startedAt: new Date(),
-        endedAt: null,
-        durationSeconds: null,
-        billable: parsed.data.billable,
-        hourlyRateOverrideCents: rate.overrideCents,
-        hourlyRateSnapshotCents: rate.resolved.rateCents,
-        description: parsed.data.description || null,
-        source: "timer"
+      const [created] = await transaction
+        .insert(timeEntries)
+        .values({
+          projectId: rate.projectId,
+          taskId: rate.taskId,
+          userId: context.userId,
+          startedAt: new Date(),
+          endedAt: null,
+          durationSeconds: null,
+          billable: parsed.data.billable,
+          hourlyRateOverrideCents: rate.overrideCents,
+          hourlyRateSnapshotCents: rate.resolved.rateCents,
+          description: parsed.data.description || null,
+          source: "timer"
+        })
+        .returning({ id: timeEntries.id })
+
+      if (!created) throw new Error("Time entry insert returned no row")
+
+      await writeAuditEntry(transaction, "time_entry.timer_started", {
+        ...toTimeEntryAuditEntry(context, created.id),
+        metadata: {
+          projectId: rate.projectId,
+          taskId: rate.taskId,
+          rateSource: rate.resolved.source
+        }
       })
-      .returning({ id: timeEntries.id })
 
-    if (!created) throw new Error("Time entry insert returned no row")
-
-    await writeAuditEntryBestEffort("time_entry.timer_started", {
-      ...toTimeEntryAuditEntry(context, created.id),
-      metadata: {
-        projectId: rate.projectId,
-        taskId: rate.taskId,
-        rateSource: rate.resolved.source
-      }
+      return created.id
     })
 
     revalidatePath(timeTrackingPath)
 
-    return { data: { id: created.id } }
+    return { data: { id: timerId } }
   } catch (error) {
     return handleTimeEntryError(error, {
       action: "startTimer",
@@ -233,42 +240,52 @@ export async function createManualTimeEntry(input: unknown): Promise<TimeEntryMu
 
   try {
     const durationSeconds = requireDurationSeconds(parsed.data.startedAt, parsed.data.endedAt)
-    const rate = await resolveEntryRate(parsed.data)
 
-    refuseUnsafeAmount(durationSeconds, rate.resolved.rateCents)
+    const created = await database.transaction(async (transaction) => {
+      const rate = await resolveEntryRate(transaction, parsed.data)
 
-    const [created] = await database
-      .insert(timeEntries)
-      .values({
-        projectId: rate.projectId,
-        taskId: rate.taskId,
-        userId: context.userId,
-        startedAt: parsed.data.startedAt,
-        endedAt: parsed.data.endedAt,
-        durationSeconds,
-        billable: parsed.data.billable,
-        hourlyRateOverrideCents: rate.overrideCents,
-        hourlyRateSnapshotCents: rate.resolved.rateCents,
-        description: parsed.data.description || null,
-        source: "manual"
+      refuseUnsafeAmount(durationSeconds, rate.resolved.rateCents)
+
+      const [inserted] = await transaction
+        .insert(timeEntries)
+        .values({
+          projectId: rate.projectId,
+          taskId: rate.taskId,
+          userId: context.userId,
+          startedAt: parsed.data.startedAt,
+          endedAt: parsed.data.endedAt,
+          durationSeconds,
+          billable: parsed.data.billable,
+          hourlyRateOverrideCents: rate.overrideCents,
+          hourlyRateSnapshotCents: rate.resolved.rateCents,
+          description: parsed.data.description || null,
+          source: "manual"
+        })
+        .returning({
+          id: timeEntries.id,
+          projectId: timeEntries.projectId,
+          taskId: timeEntries.taskId
+        })
+
+      if (!inserted) throw new Error("Time entry insert returned no row")
+
+      await writeAuditEntry(transaction, "time_entry.created", {
+        ...toTimeEntryAuditEntry(context, inserted.id),
+        metadata: {
+          projectId: inserted.projectId,
+          taskId: inserted.taskId,
+          durationSeconds,
+          rateSource: rate.resolved.source
+        }
       })
-      .returning({ id: timeEntries.id })
 
-    if (!created) throw new Error("Time entry insert returned no row")
-
-    await writeAuditEntryBestEffort("time_entry.created", {
-      ...toTimeEntryAuditEntry(context, created.id),
-      metadata: {
-        projectId: rate.projectId,
-        taskId: rate.taskId,
-        durationSeconds,
-        rateSource: rate.resolved.source
-      }
+      return inserted
     })
+
     await emitTimeLogged({
       timeEntryId: created.id,
-      projectId: rate.projectId,
-      taskId: rate.taskId,
+      projectId: created.projectId,
+      taskId: created.taskId,
       userId: context.userId,
       durationSeconds,
       billable: parsed.data.billable
@@ -314,41 +331,44 @@ export async function updateTimeEntry(input: unknown): Promise<TimeEntryMutation
     if (!existing.endedAt) throw new ExpectedTimeEntryError(t("timeTracking.errors.timerRunning"))
 
     const durationSeconds = requireDurationSeconds(parsed.data.startedAt, parsed.data.endedAt)
-    const rate = await resolveEntryRate(parsed.data)
 
-    refuseUnsafeAmount(durationSeconds, rate.resolved.rateCents)
+    await database.transaction(async (transaction) => {
+      const rate = await resolveEntryRate(transaction, parsed.data)
 
-    const [updated] = await database
-      .update(timeEntries)
-      .set({
-        projectId: rate.projectId,
-        taskId: rate.taskId,
-        startedAt: parsed.data.startedAt,
-        endedAt: parsed.data.endedAt,
-        durationSeconds,
-        billable: parsed.data.billable,
-        hourlyRateOverrideCents: rate.overrideCents,
-        hourlyRateSnapshotCents: rate.resolved.rateCents,
-        description: parsed.data.description || null
+      refuseUnsafeAmount(durationSeconds, rate.resolved.rateCents)
+
+      const [updated] = await transaction
+        .update(timeEntries)
+        .set({
+          projectId: rate.projectId,
+          taskId: rate.taskId,
+          startedAt: parsed.data.startedAt,
+          endedAt: parsed.data.endedAt,
+          durationSeconds,
+          billable: parsed.data.billable,
+          hourlyRateOverrideCents: rate.overrideCents,
+          hourlyRateSnapshotCents: rate.resolved.rateCents,
+          description: parsed.data.description || null
+        })
+        .where(and(eq(timeEntries.id, existing.id), isNull(timeEntries.deletedAt)))
+        .returning({ id: timeEntries.id })
+
+      if (!updated) throw new ExpectedTimeEntryError(t("timeTracking.errors.notFound"))
+
+      await writeAuditEntry(transaction, "time_entry.updated", {
+        ...toTimeEntryAuditEntry(context, updated.id),
+        metadata: {
+          projectId: rate.projectId,
+          taskId: rate.taskId,
+          durationSeconds,
+          rateSource: rate.resolved.source
+        }
       })
-      .where(and(eq(timeEntries.id, parsed.data.id), isNull(timeEntries.deletedAt)))
-      .returning({ id: timeEntries.id })
-
-    if (!updated) throw new ExpectedTimeEntryError(t("timeTracking.errors.notFound"))
-
-    await writeAuditEntryBestEffort("time_entry.updated", {
-      ...toTimeEntryAuditEntry(context, updated.id),
-      metadata: {
-        projectId: rate.projectId,
-        taskId: rate.taskId,
-        durationSeconds,
-        rateSource: rate.resolved.source
-      }
     })
 
     revalidatePath(timeTrackingPath)
 
-    return await loadTimeEntryResult(updated.id)
+    return await loadTimeEntryResult(existing.id)
   } catch (error) {
     return handleTimeEntryError(error, {
       action: "updateTimeEntry",
@@ -525,25 +545,26 @@ type RateInput = Pick<
 // Reads all four rungs below the entry and hands them to the pure service, which owns the
 // precedence. The rate this returns is snapshotted onto the row at write time and never
 // recalculated afterwards, so a later change to a project or client rate leaves logged work priced
-// as it was agreed when it was logged.
-async function resolveEntryRate(values: RateInput): Promise<RateContext> {
-  const project = await database
-    .select({
-      id: projects.id,
-      currency: projects.currency,
-      hourlyRateCents: projects.hourlyRateCents,
-      clientDefaultHourlyRateCents: clients.defaultHourlyRateCents
-    })
-    .from(projects)
-    .innerJoin(clients, eq(clients.id, projects.clientId))
-    .where(and(eq(projects.id, values.projectId), isNull(projects.deletedAt)))
-    .limit(1)
-    .then((rows) => rows[0])
+// as it was agreed when it was logged. It runs in the transaction that writes that row, because its
+// locks hold the rates still only until the transaction ends.
+async function resolveEntryRate(
+  transaction: TimeEntryTransaction,
+  values: RateInput
+): Promise<RateContext> {
+  const locked = await lockProject(transaction, values.projectId)
 
-  if (!project) throw new ExpectedTimeEntryError(t("timeTracking.errors.projectNotFound"))
+  if (locked.status === "moved") {
+    throw new ExpectedTimeEntryError(t("projects.errors.clientJustChanged"))
+  }
+
+  if (locked.status === "notFound" || locked.project.deletedAt) {
+    throw new ExpectedTimeEntryError(t("timeTracking.errors.projectNotFound"))
+  }
+
+  const { project, client, settings } = locked
 
   const task = values.taskId
-    ? await database.query.tasks.findFirst({
+    ? await transaction.query.tasks.findFirst({
         where: and(eq(tasks.id, values.taskId), isNull(tasks.deletedAt)),
         columns: { id: true, projectId: true, hourlyRateCents: true }
       })
@@ -558,22 +579,22 @@ async function resolveEntryRate(values: RateInput): Promise<RateContext> {
 
   const overrideCents = convertTypedAmount(values.hourlyRate, project.currency)
 
-  const settingsRow = await database.query.settings.findFirst({
-    columns: { defaultHourlyRateCents: true }
+  const resolved = resolveHourlyRate({
+    currency: project.currency,
+    entry: { hourlyRateOverrideCents: overrideCents },
+    task: task ? { hourlyRateCents: task.hourlyRateCents } : null,
+    project,
+    client,
+    settings
   })
 
-  return {
-    projectId: project.id,
-    taskId: task?.id ?? null,
-    overrideCents,
-    resolved: resolveHourlyRate({
-      entry: { hourlyRateOverrideCents: overrideCents },
-      task: task ? { hourlyRateCents: task.hourlyRateCents } : null,
-      project: { hourlyRateCents: project.hourlyRateCents },
-      client: { defaultHourlyRateCents: project.clientDefaultHourlyRateCents },
-      settings: settingsRow ?? null
-    })
+  if (resolved.outcome === "inconvertible") {
+    throw new ExpectedTimeEntryError(
+      t("timeTracking.errors.inheritedRateInconvertible", { currency: project.currency })
+    )
   }
+
+  return { projectId: project.id, taskId: task?.id ?? null, overrideCents, resolved }
 }
 
 function requireDurationSeconds(startedAt: Date, endedAt: Date): number {

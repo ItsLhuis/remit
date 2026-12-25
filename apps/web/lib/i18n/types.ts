@@ -1354,6 +1354,7 @@ export type Translations = {
       notFound: string
       clientNotFound: string
       clientChangeBlocked: string
+      clientJustChanged: string
       createFailed: string
       updateFailed: string
       deleteFailed: string
@@ -1626,6 +1627,7 @@ export type Translations = {
       timerNotRunning: string
       timerRunning: string
       endBeforeStart: string
+      inheritedRateInconvertible: string
       amountTooLarge: string
       timerTooLarge: string
       alreadyInvoiced: string

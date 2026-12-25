@@ -12,13 +12,14 @@ import { auth } from "@/lib/auth"
 import { toSessionAuditEntry, type SessionAuditEntry } from "@/lib/auth/auditContext"
 import { getCurrentRole, type Role } from "@/lib/auth/session"
 
-import { writeAuditEntryBestEffort } from "@/lib/audit"
+import { writeAuditEntry, writeAuditEntryBestEffort } from "@/lib/audit"
 
 import { logger } from "@/lib/logger"
 
 import { convertTypedAmount, getIpAddress, RefusedAmountError } from "@/lib/utils"
 
 import { database } from "@/database"
+import { lockProject, type LockedProject } from "@/database/projectLock"
 import { projects, tasks } from "@/database/schema"
 
 import { resolveRestoreBlocker } from "@/features/trash"
@@ -51,6 +52,8 @@ type TaskWriteContext = {
 
 type TaskWriteGate = { context: TaskWriteContext } | { error: string }
 
+type TaskTransaction = Parameters<Parameters<typeof database.transaction>[0]>[0]
+
 type TaskWriteValues = {
   title: string
   description: string | null
@@ -81,43 +84,49 @@ export async function createTask(input: unknown): Promise<TaskMutationResult> {
   const { context } = gate
 
   try {
-    const project = await database.query.projects.findFirst({
-      where: and(eq(projects.id, parsed.data.projectId), isNull(projects.deletedAt)),
-      columns: { id: true, currency: true }
-    })
+    const createdTask = await database.transaction(async (transaction) => {
+      const project = await lockTaskProject(transaction, parsed.data.projectId)
 
-    if (!project) throw new ExpectedTaskError(t("tasks.errors.projectNotFound"))
+      if (project.deletedAt) throw new ExpectedTaskError(t("tasks.errors.projectNotFound"))
 
-    const writeValues = toTaskWriteValues(parsed.data, project.currency)
-    const position = await getNextColumnPosition(project.id, writeValues.status)
+      const writeValues = toTaskWriteValues(parsed.data, project.currency)
+      const position = await getNextColumnPosition(transaction, project.id, writeValues.status)
 
-    const [createdTask] = await database
-      .insert(tasks)
-      .values({
-        projectId: project.id,
-        title: writeValues.title,
-        description: writeValues.description,
-        status: writeValues.status,
-        priority: writeValues.priority,
-        dueAt: writeValues.dueAt,
-        completedAt: writeValues.status === "done" ? new Date() : null,
-        position,
-        hourlyRateCents: writeValues.hourlyRateCents
+      const [inserted] = await transaction
+        .insert(tasks)
+        .values({
+          projectId: project.id,
+          title: writeValues.title,
+          description: writeValues.description,
+          status: writeValues.status,
+          priority: writeValues.priority,
+          dueAt: writeValues.dueAt,
+          completedAt: writeValues.status === "done" ? new Date() : null,
+          position,
+          hourlyRateCents: writeValues.hourlyRateCents
+        })
+        .returning({ id: tasks.id, projectId: tasks.projectId })
+
+      if (!inserted) throw new Error("Task insert returned no row")
+
+      await writeAuditEntry(transaction, "task.created", {
+        ...toTaskAuditEntry(context, inserted.id),
+        metadata: {
+          projectId: inserted.projectId,
+          status: writeValues.status
+        }
       })
-      .returning({ id: tasks.id })
 
-    if (!createdTask) throw new Error("Task insert returned no row")
-
-    await writeAuditEntryBestEffort("task.created", {
-      ...toTaskAuditEntry(context, createdTask.id),
-      metadata: {
-        projectId: project.id,
-        status: writeValues.status
-      }
+      return inserted
     })
-    await emitTaskCreated({ taskId: createdTask.id, projectId: project.id, userId: context.userId })
 
-    revalidateTaskPaths(project.id)
+    await emitTaskCreated({
+      taskId: createdTask.id,
+      projectId: createdTask.projectId,
+      userId: context.userId
+    })
+
+    revalidateTaskPaths(createdTask.projectId)
 
     return await loadTaskResult(createdTask.id)
   } catch (error) {
@@ -141,48 +150,59 @@ export async function updateTask(input: unknown): Promise<TaskMutationResult> {
   const { context } = gate
 
   try {
-    const [row] = await database
-      .select({ existing: tasks, currency: projects.currency })
-      .from(tasks)
-      .innerJoin(projects, eq(projects.id, tasks.projectId))
-      .where(and(eq(tasks.id, parsed.data.id), isNull(tasks.deletedAt)))
+    const updatedTask = await database.transaction(async (transaction) => {
+      const [named] = await transaction
+        .select({ projectId: tasks.projectId })
+        .from(tasks)
+        .where(and(eq(tasks.id, parsed.data.id), isNull(tasks.deletedAt)))
 
-    if (!row) throw new ExpectedTaskError(t("tasks.errors.notFound"))
+      if (!named) throw new ExpectedTaskError(t("tasks.errors.notFound"))
 
-    const { existing, currency } = row
-    const writeValues = toTaskWriteValues(parsed.data, currency)
-    const completedAt = writeValues.status === "done" ? (existing.completedAt ?? new Date()) : null
+      const project = await lockTaskProject(transaction, named.projectId)
+      const writeValues = toTaskWriteValues(parsed.data, project.currency)
 
-    const [updatedTask] = await database
-      .update(tasks)
-      .set({
-        title: writeValues.title,
-        description: writeValues.description,
-        status: writeValues.status,
-        priority: writeValues.priority,
-        dueAt: writeValues.dueAt,
-        hourlyRateCents: writeValues.hourlyRateCents,
-        completedAt
+      // Read again behind the lock, so that `changedFields` compares with the task as the write
+      // that held the project before this one left it.
+      const existing = await transaction.query.tasks.findFirst({
+        where: and(eq(tasks.id, parsed.data.id), isNull(tasks.deletedAt))
       })
-      .where(and(eq(tasks.id, parsed.data.id), isNull(tasks.deletedAt)))
-      .returning({ id: tasks.id, projectId: tasks.projectId })
 
-    if (!updatedTask) throw new ExpectedTaskError(t("tasks.errors.notFound"))
+      if (!existing) throw new ExpectedTaskError(t("tasks.errors.notFound"))
 
-    const changedFields = getChangedTaskFields(existing, writeValues)
+      const [updated] = await transaction
+        .update(tasks)
+        .set({
+          title: writeValues.title,
+          description: writeValues.description,
+          status: writeValues.status,
+          priority: writeValues.priority,
+          dueAt: writeValues.dueAt,
+          hourlyRateCents: writeValues.hourlyRateCents,
+          completedAt: writeValues.status === "done" ? (existing.completedAt ?? new Date()) : null
+        })
+        .where(and(eq(tasks.id, existing.id), isNull(tasks.deletedAt)))
+        .returning({ id: tasks.id, projectId: tasks.projectId })
 
-    await writeAuditEntryBestEffort("task.updated", {
-      ...toTaskAuditEntry(context, updatedTask.id),
-      metadata: {
-        projectId: updatedTask.projectId,
-        changedFields
-      }
+      if (!updated) throw new ExpectedTaskError(t("tasks.errors.notFound"))
+
+      const changedFields = getChangedTaskFields(existing, writeValues)
+
+      await writeAuditEntry(transaction, "task.updated", {
+        ...toTaskAuditEntry(context, updated.id),
+        metadata: {
+          projectId: updated.projectId,
+          changedFields
+        }
+      })
+
+      return { ...updated, changedFields }
     })
+
     await emitTaskUpdated({
       taskId: updatedTask.id,
       projectId: updatedTask.projectId,
       userId: context.userId,
-      changedFields
+      changedFields: updatedTask.changedFields
     })
 
     revalidateTaskPaths(updatedTask.projectId)
@@ -220,7 +240,11 @@ export async function updateTaskStatus(input: unknown): Promise<TaskMutationResu
 
     if (!transition.allowed) throw new ExpectedTaskError(t("tasks.errors.invalidTransition"))
 
-    const position = await getNextColumnPosition(existing.projectId, transition.nextStatus)
+    const position = await getNextColumnPosition(
+      database,
+      existing.projectId,
+      transition.nextStatus
+    )
 
     const [updatedTask] = await database
       .update(tasks)
@@ -446,11 +470,29 @@ export async function softDeleteTask(input: unknown): Promise<DeleteTaskResult> 
   }
 }
 
+async function lockTaskProject(
+  transaction: TaskTransaction,
+  projectId: string
+): Promise<LockedProject["project"]> {
+  const locked = await lockProject(transaction, projectId)
+
+  if (locked.status === "moved") {
+    throw new ExpectedTaskError(t("projects.errors.clientJustChanged"))
+  }
+
+  if (locked.status === "notFound") {
+    throw new ExpectedTaskError(t("tasks.errors.projectNotFound"))
+  }
+
+  return locked.project
+}
+
 async function getNextColumnPosition(
+  executor: Pick<typeof database, "select">,
   projectId: string,
   status: CreateTaskValues["status"]
 ): Promise<number> {
-  const rows = await database
+  const rows = await executor
     .select({ position: tasks.position })
     .from(tasks)
     .where(and(eq(tasks.projectId, projectId), eq(tasks.status, status), isNull(tasks.deletedAt)))

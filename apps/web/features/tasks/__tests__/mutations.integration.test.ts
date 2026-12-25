@@ -1,6 +1,6 @@
 import { and, asc, eq, isNull } from "drizzle-orm"
 
-import { beforeEach, describe, expect, test, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
 
 import { auditLogs, tasks } from "@/database/schema"
 
@@ -9,6 +9,7 @@ import { database } from "@/tests/integration/database"
 import { toStoredAmount } from "@/tests/support/storedAmount"
 
 const mocks = vi.hoisted(() => ({
+  auditInsertFailure: vi.fn(),
   emit: vi.fn(),
   getCurrentRole: vi.fn(),
   getSession: vi.fn(),
@@ -36,6 +37,19 @@ vi.mock("@/lib/auth", () => ({
 vi.mock("@/lib/auth/session", () => ({
   getCurrentRole: mocks.getCurrentRole
 }))
+
+vi.mock("@/lib/audit", async () => {
+  const actual = await vi.importActual<typeof import("@/lib/audit")>("@/lib/audit")
+
+  return {
+    ...actual,
+    writeAuditEntry: async (...args: Parameters<typeof actual.writeAuditEntry>) => {
+      mocks.auditInsertFailure()
+
+      await actual.writeAuditEntry(...args)
+    }
+  }
+})
 
 vi.mock("@/lib/events", () => ({
   emit: mocks.emit
@@ -92,6 +106,10 @@ describe("task mutations", () => {
     mocks.getCurrentRole.mockResolvedValue("owner")
   })
 
+  afterEach(() => {
+    mocks.auditInsertFailure.mockReset()
+  })
+
   test("creates a task with a sparse starting position and integer-cent rate", async () => {
     const { createTask } = await import("../mutations")
 
@@ -133,6 +151,39 @@ describe("task mutations", () => {
       projectId: project.id,
       userId: ownerId
     })
+  })
+
+  test("refuses a new task on a project in the trash", async () => {
+    const { createTask } = await import("../mutations")
+
+    const project = await makeProject({ deletedAt: new Date("2026-08-01T00:00:00.000Z") })
+
+    const result = await createTask({ ...taskInput(), projectId: project.id })
+
+    expect(result).toEqual({ error: "Project not found" })
+    expect(await database.select().from(tasks)).toEqual([])
+  })
+
+  test("changes no task when its audit entry cannot be written", async () => {
+    const { createTask, updateTask } = await import("../mutations")
+
+    const task = await makeTask()
+
+    mocks.auditInsertFailure.mockImplementation(() => {
+      throw new Error("audit insert refused")
+    })
+
+    const results = [
+      await createTask({ ...taskInput(), projectId: task.projectId }),
+      await updateTask({ ...taskInput(), id: task.id })
+    ]
+
+    expect(results).toEqual([
+      { error: "Failed to create task" },
+      { error: "Failed to update task" }
+    ])
+    expect(await database.select().from(tasks)).toEqual([task])
+    expect(mocks.emit).not.toHaveBeenCalled()
   })
 
   test("appends new tasks within a status column at increasing positions", async () => {

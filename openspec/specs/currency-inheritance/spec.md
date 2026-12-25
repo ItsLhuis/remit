@@ -2,7 +2,8 @@
 
 What Remit does with an amount that has no currency of its own but takes the one of another record,
 when it meets a record in a different currency. It covers the amounts of a project and the work on
-it, clients that have no currency, and the amounts of the late-fee settings.
+it, the hourly rate that work inherits, clients that have no currency, and the amounts of the
+late-fee settings.
 
 ## Status
 
@@ -48,6 +49,47 @@ the currency of its client.
 
 <!-- prettier-ignore -->
 Enforced by: `apps/web/features/projects/__tests__/mutations.integration.test.ts` `apps/web/features/projects/components/ProjectForm/__tests__/ProjectForm.test.tsx` `apps/web/features/tasks/__tests__/queries.integration.test.ts` `apps/web/features/timeTracking/__tests__/queries.integration.test.ts` `apps/web/features/dashboard/__tests__/queries.integration.test.ts` `apps/web/features/reports/__tests__/queries.integration.test.ts`
+
+### Requirement: An inherited rate keeps its number
+
+Time SHALL be logged at the first hourly rate that is set, of the entry, its task, its project, the
+client and the instance. When the rate of the client or of the instance is in another currency than
+the project, the time SHALL take the same number in the currency of the project, not what the rate
+is worth.
+
+- A rate of zero is set, so the ones after it SHALL NOT be used.
+- Time SHALL be refused, with a message that asks for a rate on the project, when that number has
+  more decimals than the currency of the project. A rate that is not the first one set SHALL NOT
+  refuse anything.
+- Currencies and rates that change while time or a task is saved SHALL be read all before the change
+  or all after it. If the project moves to another client in that moment, the save SHALL be refused
+  with a message to try again.
+
+#### Scenario: A client in another currency
+
+- WHEN the rate of a client is 50.00 in EUR, and time is logged on its project in JPY, which has no
+  rate of its own
+- THEN the time is logged at 50 JPY an hour
+
+#### Scenario: A client who is not charged
+
+- WHEN the rate of a client is 0, the rate of the instance is 50.00, and time is logged on a project
+  of that client with no rate of its own
+- THEN the time is logged at 0 an hour
+
+#### Scenario: A rate that changes while a timer is started
+
+- WHEN a timer is started while the rate of its client is removed and one is set on the instance
+- THEN the timer runs at one of the two rates, never at none
+
+#### Scenario: A currency that changes while a task is saved
+
+- WHEN a task is saved at 12.34 while the currency of its project changes from EUR to JPY
+- THEN the rate is 12.34 EUR if the task was saved first, and otherwise it is refused with a message
+  that JPY takes no decimals
+
+<!-- prettier-ignore -->
+Enforced by: `apps/web/features/timeTracking/services/__tests__/resolveHourlyRate.test.ts` `apps/web/features/timeTracking/__tests__/mutations.amounts.integration.test.ts` `apps/web/features/timeTracking/__tests__/mutations.concurrency.integration.test.ts` `apps/web/features/tasks/__tests__/mutations.concurrency.integration.test.ts`
 
 ### Requirement: A client with no currency is in the default currency
 
@@ -128,6 +170,12 @@ its own currency, with or without a project.
 and the rate are those of the form, as `amount-input` states, and the rates of the tasks and of the
 time already logged keep their numbers.
 
+A time entry stores the rate it was logged at, so a later change of a rate leaves logged time as it
+was. `resolveHourlyRate` (`apps/web/features/timeTracking/services/`) picks that rate and rescales
+it. Starting a timer, and creating or editing a time entry or a task, first calls `lockProject`
+(`apps/web/database/projectLock.ts`). It holds the settings, the client and the project, in that
+order, until the write commits, and a change to any of them waits.
+
 The form of a client gets two currencies (`ClientFormData`): the one it shows, and the one the row
 holds, which is null for a client that follows the default.
 
@@ -164,6 +212,13 @@ A withdrawn code stays on the records that hold it, and a client that follows th
 none. Rejected: accepting the withdrawn default, which puts it on one more record; saving the rest
 and leaving the client with no currency, when saving the form stores what it shows.
 
+### D4: A rate from another currency is used, not skipped
+
+Unlike a late fee (D1), a rate is a number the owner chose to charge, and the time list shows it in
+the currency of the project. Rejected: skipping the rate, which logs time at zero whenever a client
+and a project differ in currency; converting it by worth, for which Remit has no exchange rates.
+
 ## Known limits
 
-None.
+- GAP-8: Every amount is stored in hundredths, so a rate of 49.50 EUR is taken as 49.50 JPY on a
+  project in JPY instead of being refused.

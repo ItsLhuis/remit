@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, test, vi } from "vitest"
 
 import { auditLogs, timeEntries } from "@/database/schema"
 
-import { makeClient, makeProject, makeTimeEntry, makeUser } from "@/tests/factories"
+import { makeClient, makeProject, makeSettings, makeTimeEntry, makeUser } from "@/tests/factories"
 import { database } from "@/tests/integration/database"
 import { toStoredAmount } from "@/tests/support/storedAmount"
 
@@ -152,4 +152,70 @@ describe("the rate typed on a time entry", () => {
       expect(mocks.loggerError).not.toHaveBeenCalled()
     }
   )
+
+  // Each of these rates is 50.00 in EUR, and the project has none of its own. The default rate is
+  // another one where the client's should win, so a rate that was skipped shows.
+  test.each([
+    {
+      rung: "its client",
+      defaultRate: "20.00",
+      client: { currency: "EUR", defaultHourlyRateCents: toStoredAmount("50.00", "EUR") }
+    },
+    {
+      rung: "a client that follows the default currency",
+      defaultRate: "20.00",
+      client: { currency: null, defaultHourlyRateCents: toStoredAmount("50.00", "EUR") }
+    },
+    {
+      rung: "the instance",
+      defaultRate: "50.00",
+      client: { currency: "KWD", defaultHourlyRateCents: null }
+    }
+  ])(
+    "logs time on a project in JPY at 50 when the rate of $rung is 50.00 in EUR",
+    async ({ defaultRate, client: clientValues }) => {
+      const { createManualTimeEntry, startTimer, updateTimeEntry } = await import("../mutations")
+
+      await makeSettings({
+        defaultCurrency: "EUR",
+        defaultHourlyRateCents: toStoredAmount(defaultRate, "EUR")
+      })
+
+      const client = await makeClient(clientValues)
+      const project = await makeProject({ clientId: client.id, currency: "JPY" })
+      const entry = await makeTimeEntry({ projectId: project.id, hourlyRateSnapshotCents: 0 })
+
+      const results = [
+        await createManualTimeEntry(manualInput(project.id)),
+        await updateTimeEntry({ ...manualInput(project.id), id: entry.id }),
+        await startTimer(timerInput(project.id))
+      ]
+      const rows = await database.select().from(timeEntries)
+
+      expect(results.every((result) => "data" in result)).toBe(true)
+      expect(rows.map((row) => row.hourlyRateSnapshotCents)).toEqual([
+        toStoredAmount("50", "JPY"),
+        toStoredAmount("50", "JPY"),
+        toStoredAmount("50", "JPY")
+      ])
+      expect(rows.map((row) => row.hourlyRateOverrideCents)).toEqual([null, null, null])
+    }
+  )
+
+  test("logs time at zero when the client's rate is zero in another currency", async () => {
+    const { createManualTimeEntry } = await import("../mutations")
+
+    await makeSettings({
+      defaultCurrency: "EUR",
+      defaultHourlyRateCents: toStoredAmount("50.00", "EUR")
+    })
+
+    const client = await makeClient({ currency: "EUR", defaultHourlyRateCents: 0 })
+    const project = await makeProject({ clientId: client.id, currency: "JPY" })
+
+    await createManualTimeEntry(manualInput(project.id))
+    const [row] = await database.select().from(timeEntries)
+
+    expect(row?.hourlyRateSnapshotCents).toBe(0)
+  })
 })

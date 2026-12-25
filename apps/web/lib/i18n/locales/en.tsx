@@ -1416,6 +1416,7 @@ export const english: Language = {
         clientNotFound: "Client not found",
         clientChangeBlocked:
           "This project already has invoices, expenses, contracts, recurring schedules, or proposals, so it cannot be moved to another client",
+        clientJustChanged: "This project has just moved to another client. Try again",
         createFailed: "Failed to create project",
         updateFailed: "Failed to update project",
         deleteFailed: "Failed to delete project",
@@ -1694,6 +1695,8 @@ export const english: Language = {
         timerNotRunning: "That timer is not running",
         timerRunning: "Stop the timer before editing this entry",
         endBeforeStart: "The end time must be after the start time",
+        inheritedRateInconvertible:
+          "The hourly rate this project inherits has more decimals than {currency} takes. Set a rate on the project",
         amountTooLarge:
           "The amount for this time is too large. Lower the hourly rate or the duration",
         timerTooLarge:
