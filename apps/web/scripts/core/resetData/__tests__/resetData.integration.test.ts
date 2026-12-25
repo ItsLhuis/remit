@@ -2,6 +2,7 @@ import { count, eq } from "drizzle-orm"
 
 import { expect, test, vi } from "vitest"
 
+import { lockProject } from "@/database/projectLock"
 import * as schema from "@/database/schema"
 import {
   auditLogs,
@@ -21,7 +22,9 @@ import {
   users
 } from "@/database/schema"
 
+import { makeClient, makeClientContact, makeProject, makeSettings } from "@/tests/factories"
 import { database } from "@/tests/integration/database"
+import { holdTransaction, waitForBlockedConnections } from "@/tests/integration/heldTransactions"
 
 import { runSeedDemo } from "../../seedDemo/runSeedDemo"
 import { runResetData } from "../runResetData"
@@ -126,6 +129,36 @@ test("writes one audit entry carrying the per-table deleted counts", async () =>
     deletedCounts: { clients: clientsBefore },
     keptTables: expect.arrayContaining(["settings", "audit_logs", "users", "tax_rates"])
   })
+})
+
+// The contacts are deleted after the projects and before the clients, so holding one stops the
+// reset at the point where a write of a task or of time could hold a client and wait for its
+// project.
+test("empties the instance while somebody saves work on a project", async () => {
+  await makeSettings()
+
+  const client = await makeClient()
+  const project = await makeProject({ clientId: client.id })
+  const contact = await makeClientContact({ clientId: client.id })
+  const gate = await holdTransaction((transaction) =>
+    transaction.select().from(clientContacts).where(eq(clientContacts.id, contact.id)).for("update")
+  )
+  const resetting = runResetData(database, schema, { dryRun: false, help: false, yes: true })
+  let locking: ReturnType<typeof lockProject> | undefined
+
+  try {
+    await waitForBlockedConnections(1)
+
+    locking = database.transaction((transaction) => lockProject(transaction, project.id))
+
+    await waitForBlockedConnections(2)
+  } finally {
+    await gate.commit()
+  }
+
+  expect(await resetting).toMatchObject({ wrote: true, deletedCounts: { clients: 1, projects: 1 } })
+  expect(await locking).toEqual({ status: "notFound" })
+  expect(await tableCount(clients)).toBe(0)
 })
 
 test("makes no database writes when dry-run is used", async () => {

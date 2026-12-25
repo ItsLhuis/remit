@@ -34,6 +34,8 @@ export async function deleteDomainRows(
 ): Promise<DomainDeleteResult> {
   const { readUploadReferences, releaseObjects } = await loadObjectDeletions()
 
+  await lockParentRows(database, schema)
+
   const entries = DOMAIN_DATA_INVENTORY.filter((entry) => entry[scope] === "delete")
   const releasesUploads = entries.some((entry) => entry.key === "uploads")
   const referencedBefore = releasesUploads ? await readUploadReferences(database) : []
@@ -80,6 +82,17 @@ export async function deleteDomainRows(
   if (releasesUploads) counts.uploads = release.uploadRows
 
   return { counts, storageObjects: release.objects, deletionIds: release.deletionIds }
+}
+
+// The deletes reach the projects and the clients last, and both callers then rewind the counters on
+// the settings, while whoever saves a task or time in the running app holds the three in the order
+// that `database/projectLock.ts` states. Locked first, in that order, neither waits for the other.
+async function lockParentRows(database: DeleteDatabase, schema: Schema): Promise<void> {
+  const { clients, projects, settings } = schema
+
+  await database.select({ id: settings.id }).from(settings).for("update")
+  await database.select({ id: clients.id }).from(clients).orderBy(clients.id).for("update")
+  await database.select({ id: projects.id }).from(projects).orderBy(projects.id).for("update")
 }
 
 export async function countTableRows(database: DeleteDatabase, table: PgTable): Promise<number> {

@@ -10,6 +10,7 @@ import {
 } from "@/lib/storage/objectDeletions"
 
 import { database } from "@/database"
+import { lockClientsAndProjects } from "@/database/projectLock"
 import {
   clientContacts,
   clients,
@@ -120,6 +121,9 @@ export async function planRetentionPurge(
 // before its deletes and after them (`lib/storage/objectOwnership.ts`), and only a single snapshot
 // keeps another session's concurrent writes out of that difference. A conflicting write fails the
 // purge, and BullMQ's retry runs it again against the new state.
+//
+// The clients and the projects are locked first, because the deletes reach them last, and a timer
+// started on such a project holds the client before the project (`database/projectLock.ts`).
 export async function runRetentionPurge(
   policy: RetentionPolicy,
   now: Date
@@ -134,6 +138,12 @@ export async function runRetentionPurge(
       const { entries, totalRows } = summarize(due)
 
       if (totalRows === 0) return { entries, totalRows, storageObjects: 0, deletionIds: [] }
+
+      await lockClientsAndProjects(
+        transaction,
+        { clientIds: getDueIds(due, "clients"), projectIds: getDueIds(due, "projects") },
+        "update"
+      )
 
       const referencedBefore = await readUploadReferences(transaction)
 
@@ -263,6 +273,10 @@ async function toPurgeSubjects(
     id,
     subject: { kind: "record", window, deletedAt }
   }))
+}
+
+function getDueIds(due: DuePurge[], table: string): string[] {
+  return due.find((entry) => entry.table === table)?.ids ?? []
 }
 
 function summarize(due: DuePurge[]): Pick<RetentionPurgeResult, "entries" | "totalRows"> {

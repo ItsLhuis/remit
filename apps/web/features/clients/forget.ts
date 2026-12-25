@@ -1,10 +1,11 @@
-import { and, eq, exists, inArray, or, sql, type SQL } from "drizzle-orm"
+import { and, DrizzleQueryError, eq, exists, inArray, or, sql, type SQL } from "drizzle-orm"
 
 import { type AuditExecutor } from "@/lib/audit"
 
 import { readUploadReferences, releaseObjects } from "@/lib/storage/objectDeletions"
 
 import { database } from "@/database"
+import { lockClientsAndProjects } from "@/database/projectLock"
 import {
   activityLogs,
   clientContacts,
@@ -48,6 +49,27 @@ type ForgetTransaction = Parameters<Parameters<typeof database.transaction>[0]>[
 
 type DeletableTable = Parameters<ForgetTransaction["delete"]>[0]
 
+const ERASURE_ATTEMPTS = 5
+
+// Work saved on the client while the erasure waits for its locks is newer than the erasure's
+// snapshot, and Postgres then refuses the erasure (40001). It also refuses one of two transactions
+// that wait for each other (40P01), as the erasure and an edit that moves an expense or a schedule
+// to another project can: the edit holds that row before the project. The owner asked for the data
+// to be gone, so either is tried again on a new snapshot. A refused attempt leaves nothing behind,
+// because all it does, the audit entry included, is in its transaction.
+export async function forgetClientWrite(
+  clientId: string,
+  audit: ForgottenClientAudit
+): Promise<ForgetClientResult> {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await eraseClient(clientId, audit)
+    } catch (error) {
+      if (attempt >= ERASURE_ATTEMPTS || !isConcurrencyRefusal(error)) throw error
+    }
+  }
+}
+
 // The right to be forgotten (ARCHITECTURE.md, "Data model principles"). Unlike the retention
 // purge this ignores every window: the owner is answering an erasure request rather than tidying a
 // trash, and no window can hold data the subject has asked to have removed.
@@ -59,6 +81,9 @@ type DeletableTable = Parameters<ForgetTransaction["delete"]>[0]
 // because "the last to reference" is the difference between two reads of every reference, and only
 // one snapshot keeps a concurrent session's writes out of it.
 //
+// The client and its projects are locked first, because the deletes reach them last, and every
+// write of their tasks and time holds the client before the project (`database/projectLock.ts`).
+//
 // The order below is the domain inventory's FK-safe order narrowed to one client's subgraph, and two
 // of its positions are load-bearing rather than incidental. The runtime logs go first because their
 // rows carry ids rather than foreign keys, so nothing would clean them up afterwards. Projects go
@@ -66,7 +91,7 @@ type DeletableTable = Parameters<ForgetTransaction["delete"]>[0]
 // already run by the time the client delete nulls `client_id`, and
 // `chk_contracts_project_requires_client` never sees a surviving contract naming a project with no
 // client.
-export async function forgetClientWrite(
+async function eraseClient(
   clientId: string,
   audit: ForgottenClientAudit
 ): Promise<ForgetClientResult> {
@@ -79,11 +104,10 @@ export async function forgetClientWrite(
 
       if (!client) return { status: "not_found" }
 
-      const projectIds = await selectIds(
-        transaction
-          .select({ id: projects.id })
-          .from(projects)
-          .where(eq(projects.clientId, clientId))
+      const projectIds = await lockClientsAndProjects(
+        transaction,
+        { clientIds: [clientId] },
+        "update"
       )
 
       const invoiceIds = await selectIds(
@@ -254,6 +278,16 @@ export async function listErasureBlockingContracts(clientId: string): Promise<st
     .orderBy(contracts.number)
 
   return rows.map((row) => row.number)
+}
+
+function isConcurrencyRefusal(error: unknown): boolean {
+  const refusal = error instanceof DrizzleQueryError ? error.cause : error
+
+  return (
+    refusal instanceof Error &&
+    "code" in refusal &&
+    (refusal.code === "40001" || refusal.code === "40P01")
+  )
 }
 
 function isCountersigned(): SQL {
