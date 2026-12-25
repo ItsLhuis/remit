@@ -223,7 +223,7 @@ export async function updateClient(input: unknown): Promise<ClientMutationResult
     revalidatePath(clientsPath)
     revalidatePath(`${clientsPath}/${clientId}`)
 
-    if (movedProjects.length > 0) revalidatePath("/projects", "layout")
+    if (movedProjects.length > 0) revalidatePath("/projects")
 
     return { data: { client: toClientFormData(updatedClient, currency) } }
   } catch (error) {

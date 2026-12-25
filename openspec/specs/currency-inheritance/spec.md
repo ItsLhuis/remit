@@ -63,7 +63,8 @@ in another currency.
 - The client, and each project and task whose stored values change, SHALL have an audit entry, saved
   with the change or not at all.
 - The documents of the client SHALL stay as they are.
-- A project that is created at that moment SHALL be in the new currency too.
+- A project that is created for the client, or moved to it, at that moment SHALL be in the new
+  currency too.
 
 #### Scenario: A client that changes currency
 

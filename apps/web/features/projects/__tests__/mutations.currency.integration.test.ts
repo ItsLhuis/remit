@@ -1,6 +1,6 @@
 import { asc, sql } from "drizzle-orm"
 
-import { beforeEach, describe, expect, test, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
 
 import { auditLogs, projects, tasks, timeEntries } from "@/database/schema"
 
@@ -16,6 +16,7 @@ import { database } from "@/tests/integration/database"
 import { holdTransaction, waitForBlockedConnections } from "@/tests/integration/heldTransactions"
 
 const mocks = vi.hoisted(() => ({
+  auditInsertFailure: vi.fn(),
   emit: vi.fn(),
   getCurrentRole: vi.fn(),
   getSession: vi.fn(),
@@ -50,6 +51,19 @@ vi.mock("@/lib/auth/session", () => ({
   getCurrentRole: mocks.getCurrentRole,
   getSession: mocks.getSession
 }))
+
+vi.mock("@/lib/audit", async () => {
+  const actual = await vi.importActual<typeof import("@/lib/audit")>("@/lib/audit")
+
+  return {
+    ...actual,
+    writeAuditEntry: async (...args: Parameters<typeof actual.writeAuditEntry>) => {
+      mocks.auditInsertFailure()
+
+      await actual.writeAuditEntry(...args)
+    }
+  }
+})
 
 vi.mock("@/lib/events", () => ({
   emit: mocks.emit
@@ -95,6 +109,29 @@ async function start(projectId: string) {
   return startTimer({ projectId, taskId: "", description: "", billable: true, hourlyRate: "" })
 }
 
+async function saveClientCurrency(clientId: string, currency: string) {
+  const { updateClient } = await import("@/features/clients/server")
+
+  return updateClient({
+    id: clientId,
+    name: "Acme Studio",
+    email: "billing@example.com",
+    phone: "",
+    currency,
+    locale: "",
+    taxId: "",
+    addressLine1: "",
+    addressLine2: "",
+    city: "",
+    state: "",
+    postalCode: "",
+    country: "",
+    notes: "",
+    website: "",
+    defaultHourlyRate: ""
+  })
+}
+
 // A project in EUR, and a client in JPY that it can move to.
 async function makeMove() {
   const client = await makeClient({ currency: "EUR" })
@@ -121,6 +158,10 @@ beforeEach(async () => {
     user: { id: ownerId, email: ownerEmail }
   })
   mocks.getCurrentRole.mockResolvedValue("owner")
+})
+
+afterEach(() => {
+  mocks.auditInsertFailure.mockReset()
 })
 
 describe("moving a project to a client in another currency", () => {
@@ -210,6 +251,26 @@ describe("moving a project to a client in another currency", () => {
     expect(mocks.loggerError).not.toHaveBeenCalled()
   })
 
+  // The entry of the project is stored by then.
+  test("changes nothing when the audit entry of a task cannot be written", async () => {
+    const { newClient, project } = await makeMove()
+    const task = await makeTask({ projectId: project.id, hourlyRateCents: 4500 })
+
+    mocks.auditInsertFailure
+      .mockImplementationOnce(() => undefined)
+      .mockImplementationOnce(() => {
+        throw new Error("audit insert refused")
+      })
+
+    const result = await save(project.id, newClient.id)
+
+    expect(result).toEqual({ error: "Failed to update project" })
+    expect(await database.select().from(projects)).toEqual([project])
+    expect(await database.select().from(tasks)).toEqual([task])
+    expect(await database.select().from(auditLogs)).toEqual([])
+    expect(mocks.emit).not.toHaveBeenCalled()
+  })
+
   test.each([
     { name: "time", deletedAt: null },
     { name: "time in the trash", deletedAt: DELETED_AT }
@@ -244,6 +305,81 @@ describe("moving a project to a client in another currency", () => {
     })
     expect(await database.select().from(tasks)).toEqual([task])
     expect(await database.select().from(timeEntries)).toEqual([entry])
+  })
+})
+
+describe("moving a project to a client whose currency changes", () => {
+  // The table lock stops the first one where it locks the tasks. By then the change has found the
+  // projects of the client, and the move has stored the project with its new client.
+  async function runBoth(first: () => Promise<unknown>, second: () => Promise<unknown>) {
+    const gate = await holdTransaction((transaction) =>
+      transaction.execute(sql`lock table ${tasks} in exclusive mode`)
+    )
+    const firstWrite = first()
+    let secondWrite: Promise<unknown> | undefined
+
+    try {
+      await waitForBlockedConnections(1)
+
+      secondWrite = second()
+
+      await waitForBlockedConnections(2)
+    } finally {
+      await gate.commit()
+    }
+
+    return [await firstWrite, await secondWrite]
+  }
+
+  async function makeMoveToDollars() {
+    const client = await makeClient({ currency: "EUR" })
+    const newClient = await makeClient({ currency: "USD" })
+    const project = await makeProject({ clientId: client.id, currency: "EUR" })
+
+    await makeProject({ clientId: newClient.id, name: "Already there", currency: "USD" })
+
+    return { newClient, project }
+  }
+
+  test("stores the project in the new currency when the change came first", async () => {
+    const { newClient, project } = await makeMoveToDollars()
+
+    const results = await runBoth(
+      () => saveClientCurrency(newClient.id, "JPY"),
+      () => save(project.id, newClient.id)
+    )
+
+    expect(results).toEqual([
+      { data: { client: expect.objectContaining({ currency: "JPY" }) } },
+      { data: { project: expect.objectContaining({ currency: "JPY" }) } }
+    ])
+    expect(await database.select().from(projects)).toMatchObject([
+      { clientId: newClient.id, currency: "JPY" },
+      { clientId: newClient.id, currency: "JPY" }
+    ])
+  })
+
+  test("moves the project along with the client when the change came second", async () => {
+    const { newClient, project } = await makeMoveToDollars()
+
+    const results = await runBoth(
+      () => save(project.id, newClient.id, { budget: "1500.00" }),
+      () => saveClientCurrency(newClient.id, "JPY")
+    )
+
+    expect(results).toEqual([
+      { data: { project: expect.objectContaining({ id: project.id }) } },
+      { data: { client: expect.objectContaining({ currency: "JPY" }) } }
+    ])
+    expect(
+      await database
+        .select({ name: projects.name, currency: projects.currency, budget: projects.budgetCents })
+        .from(projects)
+        .orderBy(asc(projects.name))
+    ).toEqual([
+      { name: "Already there", currency: "JPY", budget: null },
+      { name: "Website", currency: "JPY", budget: 1500 }
+    ])
   })
 })
 

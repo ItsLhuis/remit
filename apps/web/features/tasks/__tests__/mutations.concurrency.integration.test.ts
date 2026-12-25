@@ -1,8 +1,8 @@
-import { eq, sql } from "drizzle-orm"
+import { asc, eq, sql } from "drizzle-orm"
 
 import { beforeEach, describe, expect, test, vi } from "vitest"
 
-import { auditLogs, projects, tasks } from "@/database/schema"
+import { auditLogs, clients, projects, tasks } from "@/database/schema"
 
 import { makeClient, makeProject, makeTask, makeUser } from "@/tests/factories"
 import { database } from "@/tests/integration/database"
@@ -35,7 +35,8 @@ vi.mock("@/lib/auth", () => ({
 }))
 
 vi.mock("@/lib/auth/session", () => ({
-  getCurrentRole: mocks.getCurrentRole
+  getCurrentRole: mocks.getCurrentRole,
+  getSession: mocks.getSession
 }))
 
 vi.mock("@/lib/events", () => ({
@@ -55,6 +56,10 @@ const ownerSessionId = "session-tasks-concurrency-owner"
 const ownerEmail = "owner-tasks-concurrency@example.com"
 
 const TYPED_RATE = "12.34"
+
+const LOWEST_TASK_ID = "00000000-0000-4000-8000-000000000a71"
+const MIDDLE_TASK_ID = "00000000-0000-4000-8000-000000000a72"
+const HIGHEST_TASK_ID = "00000000-0000-4000-8000-000000000a73"
 
 type Transaction = Parameters<Parameters<typeof database.transaction>[0]>[0]
 
@@ -97,24 +102,47 @@ function taskInput() {
   }
 }
 
+async function saveClientCurrency(clientId: string, currency: string) {
+  const { updateClient } = await import("@/features/clients/server")
+
+  return updateClient({
+    id: clientId,
+    name: "Acme Studio",
+    email: "billing@example.com",
+    phone: "",
+    currency,
+    locale: "",
+    taxId: "",
+    addressLine1: "",
+    addressLine2: "",
+    city: "",
+    state: "",
+    postalCode: "",
+    country: "",
+    notes: "",
+    website: "",
+    defaultHourlyRate: ""
+  })
+}
+
 function changeCurrency(transaction: Transaction, { project }: ProjectWithTask) {
   return transaction.update(projects).set({ currency: "JPY" }).where(eq(projects.id, project.id))
 }
 
-describe("a task saved while the currency of its project changes", () => {
-  beforeEach(async () => {
-    vi.clearAllMocks()
+beforeEach(async () => {
+  vi.clearAllMocks()
 
-    await makeUser({ id: ownerId, email: ownerEmail })
+  await makeUser({ id: ownerId, email: ownerEmail })
 
-    mocks.headers.mockResolvedValue(new Headers({ "user-agent": "Vitest" }))
-    mocks.getSession.mockResolvedValue({
-      session: { id: ownerSessionId },
-      user: { id: ownerId, email: ownerEmail }
-    })
-    mocks.getCurrentRole.mockResolvedValue("owner")
+  mocks.headers.mockResolvedValue(new Headers({ "user-agent": "Vitest" }))
+  mocks.getSession.mockResolvedValue({
+    session: { id: ownerSessionId },
+    user: { id: ownerId, email: ownerEmail }
   })
+  mocks.getCurrentRole.mockResolvedValue("owner")
+})
 
+describe("a task saved while the currency of its project changes", () => {
   test.each(writes)(
     "reads the rate of $name in the new currency when the change came first",
     async ({ write }) => {
@@ -191,4 +219,56 @@ describe("a task saved while the currency of its project changes", () => {
       expect(mocks.loggerError).not.toHaveBeenCalled()
     }
   )
+})
+
+// The tasks are stored from the highest id to the lowest. With statistics, PostgreSQL reads such a
+// small table from its start, so an UPDATE alone locks them in that order. The gate holds the
+// lowest, the first one that the change locks.
+test("repacks a column while the client of its project changes currency", async () => {
+  const client = await makeClient({ currency: "EUR" })
+  const project = await makeProject({ clientId: client.id, currency: "EUR" })
+  const shared = { projectId: project.id, status: "todo", hourlyRateCents: 5000 } as const
+  const last = await makeTask({ ...shared, id: HIGHEST_TASK_ID, position: 3 })
+  const middle = await makeTask({ ...shared, id: MIDDLE_TASK_ID, position: 2 })
+  const first = await makeTask({ ...shared, id: LOWEST_TASK_ID, position: 1 })
+  const { reorderTask } = await import("../mutations")
+
+  await database.execute(sql`analyze ${tasks}`)
+
+  const gate = await holdTransaction((transaction) =>
+    transaction
+      .select({ id: tasks.id })
+      .from(tasks)
+      .where(eq(tasks.id, LOWEST_TASK_ID))
+      .for("no key update")
+  )
+  const changing = saveClientCurrency(client.id, "USD")
+  let reordering: ReturnType<typeof reorderTask> | undefined
+
+  try {
+    await waitForBlockedConnections(1)
+
+    reordering = reorderTask({ id: last.id, toIndex: 1 })
+
+    await waitForBlockedConnections(2)
+  } finally {
+    await gate.commit()
+  }
+
+  expect("data" in (await changing)).toBe(true)
+  expect(await reordering).toEqual({ data: { task: expect.objectContaining({ id: last.id }) } })
+  expect(await database.select({ currency: clients.currency }).from(clients)).toEqual([
+    { currency: "USD" }
+  ])
+  expect(
+    await database
+      .select({ id: tasks.id, position: tasks.position })
+      .from(tasks)
+      .orderBy(asc(tasks.position))
+  ).toEqual([
+    { id: first.id, position: 1000 },
+    { id: last.id, position: 2000 },
+    { id: middle.id, position: 3000 }
+  ])
+  expect(mocks.loggerError).not.toHaveBeenCalled()
 })

@@ -35,7 +35,12 @@ import {
   type CreateTaskValues,
   type UpdateTaskValues
 } from "./schemas"
-import { canTransitionTaskStatus, getInitialTaskPosition, planTaskReorder } from "./services"
+import {
+  canTransitionTaskStatus,
+  getInitialTaskPosition,
+  planTaskReorder,
+  type TaskPositionUpdate
+} from "./services"
 import { type TaskFormData } from "./types"
 
 export type TaskMutationResult = { data: { task: TaskFormData } } | { error: string }
@@ -319,28 +324,7 @@ export async function reorderTask(input: unknown): Promise<TaskMutationResult> {
 
     const updates = planTaskReorder(siblings, existing.id, parsed.data.toIndex)
 
-    if (updates.length > 0) {
-      // One statement with a CASE rather than a loop of updates: `planTaskReorder` may return a
-      // full repack of the column, and applying those row by row would leave the board in states
-      // where two tasks briefly share a position or only half the column has been renumbered.
-      await database
-        .update(tasks)
-        .set({
-          position: sql`CASE ${sql.join(
-            updates.map(
-              (update) =>
-                sql`WHEN ${tasks.id} = ${update.id}::uuid THEN ${update.position}::integer`
-            ),
-            sql` `
-          )} END`
-        })
-        .where(
-          inArray(
-            tasks.id,
-            updates.map((update) => update.id)
-          )
-        )
-    }
+    if (updates.length > 0) await writeTaskPositions(updates)
 
     await writeAuditEntryBestEffort("task.updated", {
       ...toTaskAuditEntry(context, existing.id),
@@ -485,6 +469,37 @@ async function lockTaskProject(
   }
 
   return locked.project
+}
+
+async function writeTaskPositions(updates: TaskPositionUpdate[]): Promise<void> {
+  const isUpdated = inArray(
+    tasks.id,
+    updates.map((update) => update.id)
+  )
+
+  await database.transaction(async (transaction) => {
+    // An UPDATE locks its rows in the order it finds them, so a repack and a change of currency
+    // could wait for each other (`database/projectLock.ts`).
+    await transaction
+      .select({ id: tasks.id })
+      .from(tasks)
+      .where(isUpdated)
+      .orderBy(tasks.id)
+      .for("no key update")
+
+    // One statement with a CASE, because `planTaskReorder` may return a full repack of the column.
+    await transaction
+      .update(tasks)
+      .set({
+        position: sql`CASE ${sql.join(
+          updates.map(
+            (update) => sql`WHEN ${tasks.id} = ${update.id}::uuid THEN ${update.position}::integer`
+          ),
+          sql` `
+        )} END`
+      })
+      .where(isUpdated)
+  })
 }
 
 async function getNextColumnPosition(

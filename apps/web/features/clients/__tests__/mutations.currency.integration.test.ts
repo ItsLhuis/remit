@@ -1,6 +1,6 @@
 import { asc, eq, sql } from "drizzle-orm"
 
-import { beforeEach, describe, expect, test, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
 
 import {
   auditLogs,
@@ -26,6 +26,7 @@ import { database } from "@/tests/integration/database"
 import { holdTransaction, waitForBlockedConnections } from "@/tests/integration/heldTransactions"
 
 const mocks = vi.hoisted(() => ({
+  auditInsertFailure: vi.fn(),
   emit: vi.fn(),
   getCurrentRole: vi.fn(),
   getSession: vi.fn(),
@@ -60,6 +61,19 @@ vi.mock("@/lib/auth/session", () => ({
   getCurrentRole: mocks.getCurrentRole,
   getSession: mocks.getSession
 }))
+
+vi.mock("@/lib/audit", async () => {
+  const actual = await vi.importActual<typeof import("@/lib/audit")>("@/lib/audit")
+
+  return {
+    ...actual,
+    writeAuditEntry: async (...args: Parameters<typeof actual.writeAuditEntry>) => {
+      mocks.auditInsertFailure()
+
+      await actual.writeAuditEntry(...args)
+    }
+  }
+})
 
 vi.mock("@/lib/events", () => ({
   emit: mocks.emit
@@ -123,6 +137,16 @@ async function create(clientId: string, budget: string) {
   })
 }
 
+function refuseAuditEntry(position: number) {
+  for (let accepted = 1; accepted < position; accepted += 1) {
+    mocks.auditInsertFailure.mockImplementationOnce(() => undefined)
+  }
+
+  mocks.auditInsertFailure.mockImplementationOnce(() => {
+    throw new Error("audit insert refused")
+  })
+}
+
 async function readProjects() {
   return database
     .select({
@@ -164,6 +188,10 @@ beforeEach(async () => {
     user: { id: ownerId, email: ownerEmail }
   })
   mocks.getCurrentRole.mockResolvedValue("owner")
+})
+
+afterEach(() => {
+  mocks.auditInsertFailure.mockReset()
 })
 
 describe("changing the currency of a client", () => {
@@ -354,6 +382,33 @@ describe("changing the currency of a client", () => {
     expect(await readAuditEntries()).toEqual([])
     expect(mocks.emit).not.toHaveBeenCalled()
     expect(mocks.loggerError).not.toHaveBeenCalled()
+  })
+
+  // The entries before the last one are stored by then: the client's, and those of the first project
+  // and its task.
+  test("changes nothing when its last audit entry cannot be written", async () => {
+    const client = await makeClient({ currency: "EUR" })
+    const shared = { clientId: client.id, budgetCents: 150_000, hourlyRateCents: 5000 }
+    const storedProjects = [await makeProject(shared), await makeProject(shared)]
+    const storedTasks = [
+      await makeTask({ projectId: storedProjects[0]?.id, hourlyRateCents: 4500 }),
+      await makeTask({ projectId: storedProjects[1]?.id, hourlyRateCents: 4500 })
+    ]
+
+    refuseAuditEntry(5)
+
+    const result = await saveCurrency(client.id, "JPY")
+    const projectRows = await database.select().from(projects)
+    const taskRows = await database.select().from(tasks)
+
+    expect(result).toEqual({ error: "Failed to update client" })
+    expect(await database.select().from(clients)).toEqual([client])
+    expect(projectRows).toHaveLength(2)
+    expect(projectRows).toEqual(expect.arrayContaining(storedProjects))
+    expect(taskRows).toHaveLength(2)
+    expect(taskRows).toEqual(expect.arrayContaining(storedTasks))
+    expect(await readAuditEntries()).toEqual([])
+    expect(mocks.emit).not.toHaveBeenCalled()
   })
 })
 

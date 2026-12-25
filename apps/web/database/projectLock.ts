@@ -39,6 +39,9 @@ export type ProjectEditLock =
 // transaction whose writes reach them in another order, as deletes do that take children before
 // their parents, locks them all first (`lockClientsAndProjects`).
 //
+// Several rows of one table are locked by id, for the same reason. An UPDATE of several rows locks
+// them in whatever order it reads them, so a SELECT ordered by id has to lock them before it.
+//
 // It is here and not in the projects feature because tasks and time tracking both need it, and
 // time tracking reaching the `server.ts` of projects would close an import cycle through billing.
 export async function lockProject(
