@@ -56,8 +56,8 @@ PostgreSQL pads what it returns with zeros. The formatters drop them; elsewhere 
 ## Typed amounts are stored exactly or refused
 
 A schema keeps an amount as the text that was typed. Where it is checked depends on who knows the
-currency. `isAmountText` and `requireAmount` come from `@remit/core`, and the other helpers named
-here from `@/lib/utils` (`apps/web/lib/utils/amounts.ts`):
+currency. `refineAmounts`, `convertTypedAmount` and `revalidateAmounts` come from `@/lib/utils`
+(`apps/web/lib/utils/amounts.ts`), and every other helper named here from `@remit/core`:
 
 - **The form names its currency**: the schema checks the amounts with `refineAmounts`, so the
   message is on the field, and the action converts with `requireAmount`

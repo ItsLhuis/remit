@@ -250,8 +250,9 @@ when one does not convert exactly.
 - **Writes that overlap.** Every write that changes one of these currencies, or stores an amount
   that depends on one, locks what it reads, in one order. Erasure, the retention purge, billing and
   the job of a recurring schedule take the same locks, so invoiced time cannot change under its
-  invoice. Starting a timer, creating or editing a task, and creating, editing or deleting a time
-  entry gain a transaction for them, and write their audit entry in it.
+  invoice. Starting a timer, creating, editing or deleting a time entry, creating or editing a task
+  or a project, editing a client and saving the invoicing settings write their audit entry in the
+  transaction that takes these locks, so each fails when its entry cannot be written.
 - **An inherited rate.** A project can now differ in currency from its client or the instance. Time
   logged on it still takes the number of their rate, as today, and is refused with a message when
   the project's currency cannot hold that number.
