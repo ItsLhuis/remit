@@ -101,6 +101,11 @@ describe("calculateEntryAmountCents", () => {
     expect(calculateEntryAmountCents(522, 12_500)).toBe(1813)
   })
 
+  // 77.425 again, at 95 an hour in a currency with no decimals.
+  test("rounds to a whole unit of a currency with no decimals", () => {
+    expect(calculateEntryAmountCents(2934, 95)).toBe(77)
+  })
+
   test("prices an entry that is still running at zero", () => {
     expect(calculateEntryAmountCents(null, 9500)).toBe(0)
   })

@@ -1,4 +1,4 @@
-import { rescaleStoredAmount } from "./rescaleStoredAmount"
+import { rescaleStoredAmount } from "@remit/core"
 
 type MovedProject = {
   name: string

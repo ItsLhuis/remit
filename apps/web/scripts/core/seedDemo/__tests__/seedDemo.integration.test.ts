@@ -1,4 +1,4 @@
-import { asc, count, eq } from "drizzle-orm"
+import { asc, count, eq, sql } from "drizzle-orm"
 
 import { afterEach, expect, test, vi } from "vitest"
 
@@ -7,15 +7,18 @@ import {
   auditLogs,
   clients,
   contractSignatures,
+  creditNotes,
   invoices,
   lineItems,
   members,
   organizations,
+  proposals,
   recurringInvoices,
   settings,
   taxRates,
   users
 } from "@/database/schema"
+import { readStoredAmount } from "@/database/storedAmount"
 
 import { database } from "@/tests/integration/database"
 
@@ -166,6 +169,30 @@ test("records the seed as the seed-demo command acting from the host", async () 
   ])
 })
 
+test("seeds documents whose totals are the sums of their lines", async () => {
+  await createOwner()
+
+  await runSeedDemo(database, schema, {
+    countOverrides: {},
+    dryRun: false,
+    help: false,
+    reseed: false,
+    seed: 42,
+    size: "large",
+    yes: true
+  })
+
+  const documents = [
+    ...(await sumDocumentLines(proposals, lineItems.proposalId)),
+    ...(await sumDocumentLines(invoices, lineItems.invoiceId)),
+    ...(await sumDocumentLines(creditNotes, lineItems.creditNoteId))
+  ]
+
+  expect(documents).toHaveLength(20 + 24 + 4)
+
+  for (const { document, lines } of documents) expect(document).toEqual(lines)
+})
+
 // The first two active schedules of the medium seed are due on 26 February and 27 April 2026.
 test("seeds active schedules that raise their invoice when they are due", async () => {
   await createOwner()
@@ -224,6 +251,29 @@ test("seeds active schedules that raise their invoice when they are due", async 
     }
   ])
 })
+
+async function sumDocumentLines(
+  table: typeof proposals | typeof invoices | typeof creditNotes,
+  documentId:
+    typeof lineItems.proposalId | typeof lineItems.invoiceId | typeof lineItems.creditNoteId
+) {
+  return await database
+    .select({
+      document: {
+        subtotalCents: table.subtotalCents,
+        taxAmountCents: table.taxAmountCents,
+        totalCents: table.totalCents
+      },
+      lines: {
+        subtotalCents: sql`sum(${lineItems.subtotalCents})`.mapWith(readStoredAmount),
+        taxAmountCents: sql`sum(${lineItems.taxAmountCents})`.mapWith(readStoredAmount),
+        totalCents: sql`sum(${lineItems.totalCents})`.mapWith(readStoredAmount)
+      }
+    })
+    .from(table)
+    .innerJoin(lineItems, eq(documentId, table.id))
+    .groupBy(table.id)
+}
 
 async function getGenerateHandler(): Promise<GenerateHandler> {
   await import("@/features/recurringInvoices/jobs")

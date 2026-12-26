@@ -2,9 +2,25 @@ import { createHash } from "node:crypto"
 
 import { faker } from "@faker-js/faker"
 
-import { toMajorUnits } from "@remit/core"
+import {
+  addDecimals,
+  multiplyDecimals,
+  parseDecimal,
+  requireAmount,
+  toDecimalText,
+  toPlainDecimal
+} from "@remit/core"
 
 import { mintPublicToken } from "@/lib/publicToken"
+
+import {
+  calculateCreditNoteLineTotals,
+  calculateCreditNoteTotal
+} from "@/features/creditNotes/services"
+
+import { calculateInvoiceLineTotals, calculateInvoiceTotal } from "@/features/invoices/services"
+
+import { calculateProposalLineTotals, calculateProposalTotal } from "@/features/proposals/services"
 
 import { DEFAULT_DEMO_SEED_SIZE } from "./inventory"
 import {
@@ -74,18 +90,35 @@ export function buildDemoSeedPlan(
   )
   const expenses = buildExpenses(seed, clients, projects, baseDate, createdAt, updatedAt)
   const leads = buildLeads(seed, clients, baseDate, createdAt, updatedAt, profile)
-  const proposals = buildProposals(seed, projects, baseDate, createdAt, updatedAt, profile)
-  const invoices = buildInvoices(
+  const proposals = buildProposals(
     seed,
-    clients,
     projects,
-    proposals,
+    taxRates,
     baseDate,
     createdAt,
     updatedAt,
     profile
   )
-  const creditNotes = buildCreditNotes(seed, invoices, baseDate, createdAt, updatedAt, profile)
+  const invoices = buildInvoices(
+    seed,
+    clients,
+    projects,
+    proposals,
+    taxRates,
+    baseDate,
+    createdAt,
+    updatedAt,
+    profile
+  )
+  const creditNotes = buildCreditNotes(
+    seed,
+    invoices,
+    taxRates,
+    baseDate,
+    createdAt,
+    updatedAt,
+    profile
+  )
   const lineItems = buildLineItems(
     seed,
     taxRates,
@@ -344,8 +377,8 @@ function buildProjects(
       description: faker.company.catchPhrase(),
       status,
       currency: client.currency,
-      budgetCents: 450_000 + rowIndex * 85_000,
-      hourlyRateCents: 9_500 + (rowIndex % 4) * 1_500,
+      budgetCents: requireAmount(growMoney("4500", "850", rowIndex), client.currency),
+      hourlyRateCents: requireAmount(growMoney("95", "15", rowIndex % 4), client.currency),
       startDate,
       endDate,
       createdAt: timestamp(createdAt, rowIndex),
@@ -445,13 +478,12 @@ function buildExpenses(
 
   return projects.map((project, index) => {
     const client = clients.find((candidate) => candidate.id === project.clientId)
-    const amountCents = 4_500 + (index % 6) * 3_250
 
     return {
       id: deterministicUuid(seed, "expense", index),
       projectId: project.id,
       clientId: project.clientId,
-      amountCents,
+      amountCents: requireAmount(growMoney("45", "32", index % 6), project.currency),
       currency: project.currency,
       category: categories[index % categories.length] ?? "Software",
       description: `${faker.commerce.productName()} subscription`,
@@ -511,6 +543,7 @@ function buildLeads(
 function buildProposals(
   seed: number,
   projects: DemoProjectRow[],
+  taxRates: DemoTaxRateRow[],
   baseDate: Date,
   createdAt: Date,
   updatedAt: Date,
@@ -526,8 +559,6 @@ function buildProposals(
     }
 
     const status = statuses[index % statuses.length] ?? "draft"
-    const subtotalCents = 180_000 + index * 55_000
-    const taxAmountCents = Math.round(subtotalCents * 0.23)
     const respondedAt =
       status === "accepted" || status === "rejected" ? timestamp(baseDate, -10 + index) : null
 
@@ -538,10 +569,7 @@ function buildProposals(
       number: `PROP-${String(index + 1).padStart(4, "0")}`,
       status,
       currency: project.currency,
-      subtotalCents,
-      discountAmountTotalCents: 0,
-      taxAmountCents,
-      totalCents: subtotalCents + taxAmountCents,
+      ...calculateProposalTotal(draftProposalLines(taxRates, index), project.currency),
       validUntil: dateOnly(baseDate, 21 + index),
       notes: "Prepared for review; scope can be adjusted before acceptance.",
       // The one field a seed does not determine: a demo instance's public links are real bearer
@@ -567,6 +595,7 @@ function buildInvoices(
   clients: DemoClientRow[],
   projects: DemoProjectRow[],
   proposals: DemoProposalRow[],
+  taxRates: DemoTaxRateRow[],
   baseDate: Date,
   createdAt: Date,
   updatedAt: Date,
@@ -584,11 +613,10 @@ function buildInvoices(
     const status = statuses[index % statuses.length] ?? "draft"
     const proposal =
       index === 2 ? (proposals.find((candidate) => candidate.status === "accepted") ?? null) : null
-    const subtotalCents = 95_000 + index * 42_500
-    const taxAmountCents = Math.round(subtotalCents * 0.23)
-    const totalCents = subtotalCents + taxAmountCents
     const paidAt = status === "paid" ? timestamp(baseDate, -5 + index) : null
     const client = clients.find((candidate) => candidate.id === project.clientId)
+    const currency = client?.currency ?? project.currency
+    const totals = calculateInvoiceTotal(draftInvoiceLines(taxRates, index), currency)
 
     return {
       id: deterministicUuid(seed, "invoice", index),
@@ -597,12 +625,9 @@ function buildInvoices(
       proposalId: proposal?.id ?? null,
       number: `INV-${String(index + 1).padStart(4, "0")}`,
       status,
-      currency: client?.currency ?? project.currency,
-      subtotalCents,
-      discountAmountTotalCents: 0,
-      taxAmountCents,
-      totalCents,
-      amountPaidCents: status === "paid" ? totalCents : 0,
+      currency,
+      ...totals,
+      amountPaidCents: status === "paid" ? totals.totalCents : 0,
       issueDate: dateOnly(baseDate, -20 + index * 4),
       dueDate: dateOnly(baseDate, 10 + index * 4),
       paidAt,
@@ -618,6 +643,7 @@ function buildInvoices(
 function buildCreditNotes(
   seed: number,
   invoices: DemoInvoiceRow[],
+  taxRates: DemoTaxRateRow[],
   baseDate: Date,
   createdAt: Date,
   updatedAt: Date,
@@ -632,23 +658,87 @@ function buildCreditNotes(
       number: `CN-${String(index + 1).padStart(4, "0")}`,
       reason: "Courtesy adjustment for unused workshop hours",
       currency: invoice.currency,
-      subtotalCents: 15_000 + index * 2_500,
-      taxAmountCents: Math.round((15_000 + index * 2_500) * 0.23),
-      totalCents: 15_000 + index * 2_500 + Math.round((15_000 + index * 2_500) * 0.23),
+      ...calculateCreditNoteTotal(draftCreditNoteLines(taxRates, index), invoice.currency),
       issuedAt: timestamp(baseDate, -1 + index),
       createdAt: timestamp(createdAt, index),
       updatedAt
     }))
 }
 
-type BuildLineItemInput = Omit<
+// The lines of a document before they are priced. The document and its line items are both priced
+// from the same drafts, by the calculator of its feature, so the lines add up to the document.
+type DemoLineDraft = Pick<
   DemoLineItemRow,
-  "id" | "unitPrice" | "subtotalCents" | "taxAmountCents" | "totalCents"
+  "taxRateId" | "description" | "unit" | "quantity" | "unitPrice"
 > & {
-  seed: number
-  index: number
-  currency: string
-  priceCents: number
+  discount: null
+  taxPercentage: string
+}
+
+type DemoLineTotals = Pick<DemoLineItemRow, "subtotalCents" | "taxAmountCents" | "totalCents">
+
+function draftProposalLines(taxRates: DemoTaxRateRow[], index: number): DemoLineDraft[] {
+  const standardTax = taxRates[0]
+
+  return [
+    {
+      ...taxedAt(standardTax),
+      description: "Discovery, planning, and technical direction",
+      unit: "project",
+      quantity: "1.00",
+      unitPrice: growMoney("990", "302.5", index)
+    },
+    {
+      ...taxedAt(standardTax),
+      description: "Implementation and launch support",
+      unit: "project",
+      quantity: "1.00",
+      unitPrice: growMoney("810", "247.5", index)
+    }
+  ]
+}
+
+function draftInvoiceLines(taxRates: DemoTaxRateRow[], index: number): DemoLineDraft[] {
+  const standardTax = taxRates[0]
+  const zeroTax = taxRates[2]
+
+  return [
+    {
+      ...taxedAt(standardTax),
+      description: "Professional services",
+      unit: "hours",
+      quantity: "8.00",
+      unitPrice: growMoney("89.0625", "39.84375", index)
+    },
+    {
+      ...taxedAt(zeroTax),
+      description: "Reimbursable tools and hosting",
+      unit: "item",
+      quantity: "1.00",
+      unitPrice: growMoney("237.5", "106.25", index)
+    }
+  ]
+}
+
+function draftCreditNoteLines(taxRates: DemoTaxRateRow[], index: number): DemoLineDraft[] {
+  const standardTax = taxRates[0]
+
+  return [
+    {
+      ...taxedAt(standardTax),
+      description: "Unused workshop hours adjustment",
+      unit: "hours",
+      quantity: "2.00",
+      unitPrice: growMoney("75", "12.5", index)
+    }
+  ]
+}
+
+function taxedAt({
+  id,
+  percentage
+}: DemoTaxRateRow): Pick<DemoLineDraft, "discount" | "taxPercentage" | "taxRateId"> {
+  return { discount: null, taxPercentage: percentage, taxRateId: id }
 }
 
 function buildLineItems(
@@ -662,152 +752,81 @@ function buildLineItems(
   createdAt: Date,
   updatedAt: Date
 ): DemoLineItemRow[] {
-  const standardTax = taxRates[0]
-  const zeroTax = taxRates[2]
   const rows: DemoLineItemRow[] = []
 
   proposals.forEach((proposal, index) => {
-    rows.push(
-      buildLineItem({
-        seed,
-        index: rows.length,
-        currency: proposal.currency,
+    const drafts = draftProposalLines(taxRates, index)
+    const totals = calculateProposalLineTotals(drafts, proposal.currency)
+
+    drafts.forEach((draft, position) => {
+      rows.push({
+        ...buildLineItem(seed, rows.length, draft, totals[position]),
         proposalId: proposal.id,
-        invoiceId: null,
-        creditNoteId: null,
-        taxRateId: standardTax.id,
-        position: 0,
-        description: "Discovery, planning, and technical direction",
-        unit: "project",
-        quantity: "1.00",
-        priceCents: Math.round(proposal.subtotalCents * 0.55),
-        taxPercentageSnapshot: standardTax.percentage,
-        sourceTimeEntryId: null,
-        sourceExpenseId: null,
-        createdAt: timestamp(createdAt, index),
-        updatedAt
-      }),
-      buildLineItem({
-        seed,
-        index: rows.length + 1,
-        currency: proposal.currency,
-        proposalId: proposal.id,
-        invoiceId: null,
-        creditNoteId: null,
-        taxRateId: standardTax.id,
-        position: 1,
-        description: "Implementation and launch support",
-        unit: "project",
-        quantity: "1.00",
-        priceCents: proposal.subtotalCents - Math.round(proposal.subtotalCents * 0.55),
-        taxPercentageSnapshot: standardTax.percentage,
-        sourceTimeEntryId: null,
-        sourceExpenseId: null,
+        position,
         createdAt: timestamp(createdAt, index),
         updatedAt
       })
-    )
+    })
   })
 
   invoices.forEach((invoice, index) => {
+    const drafts = draftInvoiceLines(taxRates, index)
+    const totals = calculateInvoiceLineTotals(drafts, invoice.currency)
     const sourceTimeEntry = timeEntries[index] ?? null
     const sourceExpense =
       expenses.find((expense) => expense.projectId === invoice.projectId) ?? null
 
-    rows.push(
-      buildLineItem({
-        seed,
-        index: rows.length,
-        currency: invoice.currency,
-        proposalId: null,
+    drafts.forEach((draft, position) => {
+      rows.push({
+        ...buildLineItem(seed, rows.length, draft, totals[position]),
         invoiceId: invoice.id,
-        creditNoteId: null,
-        taxRateId: standardTax.id,
-        position: 0,
-        description: "Professional services",
-        unit: "hours",
-        quantity: "8.00",
-        priceCents: Math.round(invoice.subtotalCents * 0.75) / 8,
-        taxPercentageSnapshot: standardTax.percentage,
-        sourceTimeEntryId: sourceTimeEntry?.id ?? null,
-        sourceExpenseId: null,
-        createdAt: timestamp(createdAt, index),
-        updatedAt
-      }),
-      buildLineItem({
-        seed,
-        index: rows.length + 1,
-        currency: invoice.currency,
-        proposalId: null,
-        invoiceId: invoice.id,
-        creditNoteId: null,
-        taxRateId: zeroTax.id,
-        position: 1,
-        description: "Reimbursable tools and hosting",
-        unit: "item",
-        quantity: "1.00",
-        priceCents: invoice.subtotalCents - Math.round(invoice.subtotalCents * 0.75),
-        taxPercentageSnapshot: zeroTax.percentage,
-        sourceTimeEntryId: null,
-        sourceExpenseId: sourceExpense?.id ?? null,
+        position,
+        sourceTimeEntryId: position === 0 ? (sourceTimeEntry?.id ?? null) : null,
+        sourceExpenseId: position === 1 ? (sourceExpense?.id ?? null) : null,
         createdAt: timestamp(createdAt, index),
         updatedAt
       })
-    )
+    })
   })
 
-  creditNotes.forEach((creditNote) => {
-    rows.push(
-      buildLineItem({
-        seed,
-        index: rows.length,
-        currency: creditNote.currency,
-        proposalId: null,
-        invoiceId: null,
+  creditNotes.forEach((creditNote, index) => {
+    const drafts = draftCreditNoteLines(taxRates, index)
+    const totals = calculateCreditNoteLineTotals(drafts, creditNote.currency)
+
+    drafts.forEach((draft, position) => {
+      rows.push({
+        ...buildLineItem(seed, rows.length, draft, totals[position]),
         creditNoteId: creditNote.id,
-        taxRateId: standardTax.id,
-        position: 0,
-        description: "Unused workshop hours adjustment",
-        unit: "hours",
-        quantity: "2.00",
-        priceCents: 7_500,
-        taxPercentageSnapshot: standardTax.percentage,
-        sourceTimeEntryId: null,
-        sourceExpenseId: null,
+        position,
         createdAt,
         updatedAt
       })
-    )
+    })
   })
 
   return rows
 }
 
-function buildLineItem(input: BuildLineItemInput): DemoLineItemRow {
-  const quantity = Number(input.quantity)
-  const taxPercentage = Number(input.taxPercentageSnapshot)
-  const subtotalCents = Math.round(quantity * input.priceCents)
-  const taxAmountCents = Math.round((subtotalCents * taxPercentage) / 100)
-
+function buildLineItem(
+  seed: number,
+  index: number,
+  draft: DemoLineDraft,
+  totals: DemoLineTotals
+): Omit<DemoLineItemRow, "position" | "createdAt" | "updatedAt"> {
   return {
-    id: deterministicUuid(input.seed, "line-item", input.index),
-    proposalId: input.proposalId,
-    invoiceId: input.invoiceId,
-    creditNoteId: input.creditNoteId,
-    taxRateId: input.taxRateId,
-    position: input.position,
-    description: input.description,
-    unit: input.unit,
-    quantity: input.quantity,
-    unitPrice: toMajorUnits(Math.round(input.priceCents), input.currency),
-    taxPercentageSnapshot: input.taxPercentageSnapshot,
-    subtotalCents,
-    taxAmountCents,
-    totalCents: subtotalCents + taxAmountCents,
-    sourceTimeEntryId: input.sourceTimeEntryId,
-    sourceExpenseId: input.sourceExpenseId,
-    createdAt: input.createdAt,
-    updatedAt: input.updatedAt
+    id: deterministicUuid(seed, "line-item", index),
+    proposalId: null,
+    invoiceId: null,
+    creditNoteId: null,
+    taxRateId: draft.taxRateId,
+    description: draft.description,
+    unit: draft.unit,
+    quantity: draft.quantity,
+    unitPrice: draft.unitPrice,
+    taxPercentageSnapshot: draft.taxPercentage,
+    ...totals,
+    sourceTimeEntryId: null,
+    sourceExpenseId: null
   }
 }
 
@@ -921,12 +940,28 @@ function buildRecurringInvoices(
         }
       ],
       includedHours: index === 0 ? 12 : null,
-      overageRateCents: index === 0 ? 12_500 : null,
+      overageRateCents: index === 0 ? requireAmount("125", client.currency) : null,
       notes: "Demo recurring invoice schedule.",
       createdAt: timestamp(createdAt, index),
       updatedAt
     }
   })
+}
+
+// The money of a row, as text in major units: `base`, and one more `step` for each row before it.
+// What becomes an amount is stated in whole units, which every currency can store. A unit price may
+// have decimals.
+function growMoney(base: string, step: string, index: number): string {
+  const start = parseDecimal(base)
+  const growth = parseDecimal(step)
+
+  if (!start || !growth) {
+    throw new Error(`Demo seed money must be decimal text: "${base}", "${step}".`)
+  }
+
+  const grown = addDecimals(start, multiplyDecimals(growth, { units: BigInt(index), scale: 0 }))
+
+  return toPlainDecimal(toDecimalText(grown))
 }
 
 function getBaseDate(seed: number): Date {

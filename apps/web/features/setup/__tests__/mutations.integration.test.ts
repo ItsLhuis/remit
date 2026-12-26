@@ -18,12 +18,6 @@ const mocks = vi.hoisted(() => ({
   setActiveOrganization: vi.fn()
 }))
 
-vi.mock("@remit/core", async (importOriginal) => {
-  const { withIsoRescale } = await import("@/tests/support/isoRescale")
-
-  return withIsoRescale(await importOriginal<typeof import("@remit/core")>())
-})
-
 vi.mock("next/cache", () => ({
   revalidatePath: mocks.revalidatePath
 }))

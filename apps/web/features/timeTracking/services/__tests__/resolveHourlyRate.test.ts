@@ -1,12 +1,6 @@
-import { describe, expect, test, vi } from "vitest"
+import { describe, expect, test } from "vitest"
 
 import { resolveHourlyRate, type HourlyRateSources } from "../resolveHourlyRate"
-
-vi.mock("@remit/core", async (importOriginal) => {
-  const { withIsoRescale } = await import("@/tests/support/isoRescale")
-
-  return withIsoRescale(await importOriginal<typeof import("@remit/core")>())
-})
 
 const RUNGS = ["entry", "task", "project", "client", "settings"] as const
 

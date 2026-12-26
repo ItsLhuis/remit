@@ -1,4 +1,4 @@
-import { rescaleStoredAmount } from "@/features/projects/services"
+import { rescaleStoredAmount } from "@remit/core"
 
 export type DefaultAmounts = {
   defaultHourlyRateCents: number | null

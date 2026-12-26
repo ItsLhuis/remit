@@ -5,6 +5,8 @@ import chalk from "chalk"
 import { count, eq } from "drizzle-orm"
 import { type PgTable } from "drizzle-orm/pg-core"
 
+import { formatCurrency } from "@remit/core"
+
 import { writeOperationalAudit } from "../audit/operationalAudit"
 import { deleteDomainRows, loadObjectDeletions } from "../domainData/deleteDomainRows"
 import { DOMAIN_DATA_INVENTORY } from "../domainData/inventory"
@@ -542,12 +544,12 @@ export function formatSamplePreview(plan: DemoSeedPlan): string {
   return [
     chalk.bold("Sample preview"),
     `  Client: ${client.name} - ${client.email} - ${client.currency} - ${client.locale}`,
-    `  Project: ${project.name} - ${project.status} - ${formatMoney(
+    `  Project: ${project.name} - ${project.status} - ${formatCurrency(
       project.budgetCents,
       project.currency,
       client.locale
     )} budget`,
-    `  Invoice: ${invoice.number} - ${invoice.status} - ${formatMoney(
+    `  Invoice: ${invoice.number} - ${invoice.status} - ${formatCurrency(
       invoice.totalCents,
       invoice.currency,
       client.locale
@@ -556,7 +558,7 @@ export function formatSamplePreview(plan: DemoSeedPlan): string {
       timeEntry.startedAt,
       client.locale
     )} - ${timeEntry.description}`,
-    `  Expense: ${expense.category} - ${formatMoney(
+    `  Expense: ${expense.category} - ${formatCurrency(
       expense.amountCents,
       expense.currency,
       client.locale
@@ -587,13 +589,6 @@ export function formatExistingRowsList(counts: ReseedTableCounts): string {
     .filter(([, value]) => value > 0)
     .map(([table, value]) => `  ${table}: ${value}`)
     .join("\n")
-}
-
-function formatMoney(amountCents: number, currency: string, locale: string): string {
-  return new Intl.NumberFormat(locale, {
-    style: "currency",
-    currency
-  }).format(amountCents / 100)
 }
 
 function formatDate(date: Date, locale: string): string {

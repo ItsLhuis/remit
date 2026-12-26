@@ -2,12 +2,7 @@ import { type FieldPath, type FieldValues, type UseFormReturn } from "react-hook
 
 import { type z } from "zod"
 
-import {
-  getAmountRefusal,
-  getTypedAmountDigits,
-  hasCurrencyDigits,
-  requireAmount
-} from "@remit/core"
+import { getAmountDigits, getAmountRefusal, hasCurrencyDigits, requireAmount } from "@remit/core"
 
 import i18n from "@/lib/i18n/i18n"
 
@@ -88,7 +83,7 @@ function getRefusalMessage(
     case "tooManyDecimals":
       return i18n.t("errors.amountDecimals", {
         currency,
-        decimals: getTypedAmountDigits(currency)
+        decimals: getAmountDigits(currency)
       })
     case "tooLarge":
       return tooLargeMessage

@@ -18,13 +18,14 @@ function listMessages(currency: string, value: string | null, tooLargeMessage?: 
 }
 
 describe("refineAmounts", () => {
-  // The number in the message comes from the scale amounts are stored at as well as from ISO 4217,
-  // so what is checked is that a person who follows the message is accepted.
-  test.each(["EUR", "KWD", "MGA", "CLF"])("names a limit that %s accepts", (currency) => {
-    const [message = ""] = listMessages(currency, "1.11111")
-    const limit = Number(/at most (\d+) decimals/.exec(message)?.[1])
+  test.each([
+    { currency: "EUR", limit: 2 },
+    { currency: "MGA", limit: 2 },
+    { currency: "KWD", limit: 3 },
+    { currency: "CLF", limit: 4 }
+  ])("says that $currency takes at most $limit decimals", ({ currency, limit }) => {
+    const message = `Amounts in ${currency} can have at most ${limit} decimals`
 
-    expect(message).toBe(`Amounts in ${currency} can have at most ${limit} decimals`)
     expect(listMessages(currency, `1.${"1".repeat(limit)}`)).toEqual([])
     expect(listMessages(currency, `1.${"1".repeat(limit + 1)}`)).toEqual([message])
   })

@@ -35,12 +35,6 @@ const mocks = vi.hoisted(() => ({
   revalidatePath: vi.fn()
 }))
 
-vi.mock("@remit/core", async (importOriginal) => {
-  const { withIsoRescale } = await import("@/tests/support/isoRescale")
-
-  return withIsoRescale(await importOriginal<typeof import("@remit/core")>())
-})
-
 vi.mock("next/cache", () => ({
   revalidatePath: mocks.revalidatePath
 }))
@@ -273,6 +267,34 @@ describe("changing the currency of a client", () => {
       userId: ownerId,
       ...budgetMoved
     })
+  })
+
+  // 1,500.00 and 50.00 an hour, and a task at 45.00.
+  test("keeps the numbers of its projects in a currency with more decimals", async () => {
+    const client = await makeClient({ currency: "EUR" })
+    const shared = { clientId: client.id, budgetCents: 150_000, hourlyRateCents: 5000 }
+    const live = await makeProject({ ...shared, name: "Live" })
+    const trashed = await makeProject({ ...shared, name: "Trashed", deletedAt: DELETED_AT })
+
+    await makeTask({ projectId: live.id, title: "Live", hourlyRateCents: 4500 })
+    await makeTask({
+      projectId: trashed.id,
+      title: "Trashed",
+      hourlyRateCents: 4500,
+      deletedAt: DELETED_AT
+    })
+
+    const result = await saveCurrency(client.id, "KWD")
+
+    expect("data" in result).toBe(true)
+    expect(await readProjects()).toEqual([
+      { name: "Live", currency: "KWD", budgetCents: 1_500_000, hourlyRateCents: 50_000 },
+      { name: "Trashed", currency: "KWD", budgetCents: 1_500_000, hourlyRateCents: 50_000 }
+    ])
+    expect(await readTaskRates()).toEqual([
+      { title: "Live", hourlyRateCents: 45_000 },
+      { title: "Trashed", hourlyRateCents: 45_000 }
+    ])
   })
 
   // 49.50 cannot be kept in JPY, so the change would be refused if either project moved.

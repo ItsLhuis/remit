@@ -1,12 +1,6 @@
-import { describe, expect, test, vi } from "vitest"
+import { describe, expect, test } from "vitest"
 
 import { planCurrencyMoves, planTaskRates, type MovableProject } from "../planCurrencyMoves"
-
-vi.mock("@remit/core", async (importOriginal) => {
-  const { withIsoRescale } = await import("@/tests/support/isoRescale")
-
-  return withIsoRescale(await importOriginal<typeof import("@remit/core")>())
-})
 
 const DELETED_AT = new Date("2026-08-05T09:00:00.000Z")
 

@@ -10,6 +10,7 @@ import { database } from "@/tests/integration/database"
 import { holdTransaction, waitForBlockedConnections } from "@/tests/integration/heldTransactions"
 import { storeUnreadableAmount } from "@/tests/integration/unreadableAmounts"
 
+import { getInvoiceDetail } from "../queries"
 import { lateFeeAuditMetadataSchema } from "../schemas"
 
 const mocks = vi.hoisted(() => ({
@@ -196,8 +197,8 @@ describe("late fee application", () => {
     expect(await countLateFeeAudits(invoice.id)).toBe(1)
   })
 
-  // `xmin` is the transaction that last wrote the invoice, and a trigger stamps the audit entry with
-  // the one that inserted it.
+  // `xmin` is the transaction that last wrote the invoice, and a trigger stamps the audit entry
+  // with the one that inserted it.
   test("writes the audit entry in the transaction that charges the fee", async () => {
     await enablePercentagePolicy()
 
@@ -456,6 +457,29 @@ describe("late fee application", () => {
 
     expect(await readInvoice(invoice.id)).toMatchObject({ lateFeeCents: 4_000 })
     await expectSkipped(otherInvoice.id, "fixed_fee_other_currency")
+  })
+
+  test("gives the invoice page a fixed fee in JPY as the policy states it", async () => {
+    await makeSettings({
+      defaultCurrency: "JPY",
+      lateFeeEnabled: true,
+      lateFeeType: "fixed",
+      lateFeeAmountCents: 4_000
+    })
+
+    const invoice = await makeOverdueInvoice({ currency: "JPY" })
+
+    const sweep = await getOverdueSweep()
+
+    await sweep()
+
+    const detail = await getInvoiceDetail({ id: invoice.id })
+
+    expect(detail).toMatchObject({
+      currency: "JPY",
+      totalCents: 104_000,
+      lateFee: { feeCents: 4_000, policy: { kind: "fixed", amountCents: 4_000 } }
+    })
   })
 
   test("names every skipped invoice on one log line when several share the reason", async () => {

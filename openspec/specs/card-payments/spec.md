@@ -105,5 +105,4 @@ or records a sum that is not on the invoice.
 
 ## Known limits
 
-- GAP-8: Every amount is stored in hundredths, so tax or a discount can leave an invoice in a
-  currency with no decimals owing a fraction, such as 621.15 JPY, which cannot be paid by card.
+None.

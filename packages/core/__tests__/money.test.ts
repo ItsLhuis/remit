@@ -1,6 +1,5 @@
 import { describe, expect, test } from "vitest"
 
-import { CURRENCIES } from "../currencies"
 import {
   allocateAmount,
   approximateMajorUnits,
@@ -23,18 +22,23 @@ import {
   readTypedUnitPrice,
   requireAmount,
   rescaleAmount,
+  rescaleStoredAmount,
   toMajorUnits,
   toSafeAmount,
   UnsafeAmountError
 } from "../money"
 
 describe("getAmountDigits", () => {
-  test("returns 2 for every currency that has a minor unit", () => {
-    const codes = CURRENCIES.filter(({ exponent }) => exponent !== null).map(({ code }) => code)
-
-    expect(codes).toContain("JPY")
-    expect(codes).toContain("KWD")
-    expect(codes.filter((code) => getAmountDigits(code) !== 2)).toEqual([])
+  test.each([
+    { currency: "EUR", digits: 2 },
+    { currency: "JPY", digits: 0 },
+    { currency: "UGX", digits: 0 },
+    { currency: "MGA", digits: 2 },
+    { currency: "KWD", digits: 3 },
+    { currency: "CLF", digits: 4 },
+    { currency: "BGN", digits: 2 }
+  ])("stores $currency with the $digits decimals ISO 4217 gives it", ({ currency, digits }) => {
+    expect(getAmountDigits(currency)).toBe(digits)
   })
 
   test.each(["ABC", "eur", "", "XAU", "DEM"])("throws for %j", (code) => {
@@ -50,11 +54,11 @@ describe("parseAmountToCents", () => {
     { value: "8.20", currency: "EUR", expected: 820 },
     { value: "12.34", currency: "EUR", expected: 1234 },
     { value: " 12.3 ", currency: "EUR", expected: 1230 },
-    { value: "500", currency: "JPY", expected: 50000 },
-    { value: "5", currency: "UGX", expected: 500 },
+    { value: "500", currency: "JPY", expected: 500 },
+    { value: "5", currency: "UGX", expected: 5 },
     { value: "7.50", currency: "MGA", expected: 750 },
-    { value: "1.25", currency: "KWD", expected: 125 },
-    { value: "1.250", currency: "KWD", expected: 125 }
+    { value: "1.25", currency: "KWD", expected: 1250 },
+    { value: "1.255", currency: "KWD", expected: 1255 }
   ])("stores $value in $currency", ({ value, currency, expected }) => {
     expect(parseAmountToCents(value, currency)).toBe(expected)
   })
@@ -69,10 +73,6 @@ describe("parseAmountToCents", () => {
     { value: "1.2500", currency: "KWD" }
   ])("refuses $value in $currency, which has fewer decimals", ({ value, currency }) => {
     expect(parseAmountToCents(value, currency)).toBeNull()
-  })
-
-  test("refuses rather than rounds an amount the stored scale cannot hold", () => {
-    expect(parseAmountToCents("1.255", "KWD")).toBeNull()
   })
 
   test.each(["", "  ", "-5", "-0", "1,500", "1e3", "abc"])("refuses %j", (value) => {
@@ -207,20 +207,14 @@ describe("formatCentsForInput", () => {
   ])("gives back the $typed typed in $currency", ({ currency, typed }) => {
     expect(formatCentsForInput(parseAmountToCents(typed, currency), currency)).toBe(typed)
   })
-
-  test("keeps decimals the currency does not have, which the parser then refuses", () => {
-    expect(formatCentsForInput(50050, "JPY")).toBe("500.50")
-    expect(parseAmountToCents("500.50", "JPY")).toBeNull()
-  })
 })
 
 describe("formatCentsForFile", () => {
   test.each([
     { cents: 123_450, currency: "EUR", written: "1234.50" },
     { cents: -5, currency: "EUR", written: "-0.05" },
-    { cents: 50_000, currency: "JPY", written: "500" },
-    { cents: 50_050, currency: "JPY", written: "500.50" },
-    { cents: 125, currency: "KWD", written: "1.250" }
+    { cents: 500, currency: "JPY", written: "500" },
+    { cents: 1250, currency: "KWD", written: "1.250" }
   ])("writes $cents $currency as $written", ({ cents, currency, written }) => {
     expect(formatCentsForFile(cents, currency)).toBe(written)
   })
@@ -260,8 +254,8 @@ describe("toMajorUnits", () => {
     expect(toMajorUnits(5, "EUR")).toBe("0.05")
     expect(toMajorUnits(-5, "EUR")).toBe("-0.05")
     expect(toMajorUnits(0, "EUR")).toBe("0.00")
-    expect(toMajorUnits(50000, "JPY")).toBe("500")
-    expect(toMajorUnits(125, "KWD")).toBe("1.250")
+    expect(toMajorUnits(500, "JPY")).toBe("500")
+    expect(toMajorUnits(1250, "KWD")).toBe("1.250")
   })
 
   test("keeps every digit of the largest amount", () => {
@@ -277,8 +271,13 @@ describe("toMajorUnits", () => {
 describe("rescaleAmount", () => {
   test("keeps the number that was typed", () => {
     expect(rescaleAmount(5000, { from: "EUR", to: "USD" })).toBe(5000)
-    expect(rescaleAmount(5000, { from: "EUR", to: "JPY" })).toBe(5000)
-    expect(rescaleAmount(50000, { from: "JPY", to: "KWD" })).toBe(50000)
+    expect(rescaleAmount(5000, { from: "EUR", to: "JPY" })).toBe(50)
+    expect(rescaleAmount(50, { from: "JPY", to: "KWD" })).toBe(50000)
+  })
+
+  test("gives null for a number that the other currency has too few decimals for", () => {
+    expect(rescaleAmount(4950, { from: "EUR", to: "JPY" })).toBeNull()
+    expect(rescaleAmount(1255, { from: "KWD", to: "EUR" })).toBeNull()
   })
 
   test("throws when the amount is not a safe integer or a currency has no minor unit", () => {
@@ -288,29 +287,46 @@ describe("rescaleAmount", () => {
   })
 })
 
+describe("rescaleStoredAmount", () => {
+  test("keeps the number, and an amount that is not set", () => {
+    expect(rescaleStoredAmount(5000, { from: "EUR", to: "KWD" })).toBe(50000)
+    expect(rescaleStoredAmount(0, { from: "EUR", to: "JPY" })).toBe(0)
+    expect(rescaleStoredAmount(null, { from: "EUR", to: "JPY" })).toBeNull()
+  })
+
+  test("gives undefined for a number that the other currency cannot hold", () => {
+    expect(rescaleStoredAmount(4950, { from: "EUR", to: "JPY" })).toBeUndefined()
+    expect(rescaleStoredAmount(9007199254740991, { from: "EUR", to: "KWD" })).toBeUndefined()
+  })
+
+  test("throws when a currency has no minor unit", () => {
+    expect(() => rescaleStoredAmount(5000, { from: "EUR", to: "XAU" })).toThrow(/no minor unit/i)
+  })
+})
+
 describe("compareAmounts", () => {
   test("orders amounts of different currencies by their major units", () => {
     const fiveEuros = { amount: 500, currency: "EUR" }
     const fiveHundredEuros = { amount: 50000, currency: "EUR" }
-    const fiveHundredYen = { amount: 50000, currency: "JPY" }
+    const fiveHundredYen = { amount: 500, currency: "JPY" }
 
     expect(compareAmounts(fiveHundredYen, fiveEuros)).toBeGreaterThan(0)
     expect(compareAmounts(fiveEuros, fiveHundredYen)).toBeLessThan(0)
     expect(compareAmounts(fiveHundredYen, fiveHundredEuros)).toBe(0)
   })
 
-  // Not the two largest amounts: floats still tell those apart when both are scaled up. They lose
-  // this pair whether the amounts are scaled up or divided into major units.
-  test("tells apart two amounts one minor unit apart near the end of the safe range", () => {
-    const larger = { amount: 9007199254740977, currency: "EUR" }
-    const smaller = { amount: 9007199254740976, currency: "KWD" }
+  // Not any two large amounts: floats lose this pair whether the amounts are scaled up or divided
+  // into major units, and tell most others apart one way or the other.
+  test("tells apart two amounts one thousandth apart near the end of the safe range", () => {
+    const larger = { amount: 900719925474094, currency: "EUR" }
+    const smaller = { amount: 9007199254740939, currency: "KWD" }
 
     expect(compareAmounts(larger, smaller)).toBeGreaterThan(0)
   })
 
   test("compares totals beyond the safe integer range", () => {
-    const larger = { amount: 36_028_797_018_963_968, currency: "EUR" }
-    const smaller = { amount: 18_014_398_509_481_984, currency: "JPY" }
+    const larger = { amount: 18_014_398_509_481_984, currency: "JPY" }
+    const smaller = { amount: 36_028_797_018_963_968, currency: "EUR" }
 
     expect(compareAmounts(larger, smaller)).toBeGreaterThan(0)
     expect(compareAmounts(smaller, larger)).toBeLessThan(0)

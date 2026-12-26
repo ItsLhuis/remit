@@ -48,17 +48,13 @@ describe("formatCurrency", () => {
   })
 
   test("shows three decimals in KWD and IQD and none in JPY", () => {
-    expect(formatCurrency(125, "KWD", "en-US")).toBe("KWD\u00a01.250")
-    expect(formatCurrency(125, "IQD", "en-US")).toBe("IQD\u00a01.250")
-    expect(formatCurrency(50000, "JPY", "en-US")).toBe("¥500")
+    expect(formatCurrency(1250, "KWD", "en-US")).toBe("KWD\u00a01.250")
+    expect(formatCurrency(1250, "IQD", "en-US")).toBe("IQD\u00a01.250")
+    expect(formatCurrency(500, "JPY", "en-US")).toBe("¥500")
   })
 
   test("shows an amount in a withdrawn currency", () => {
     expect(formatCurrency(123450, "BGN", "en-US")).toBe("BGN\u00a01,234.50")
-  })
-
-  test("rounds for display an amount with more decimals than its currency", () => {
-    expect(formatCurrency(50050, "JPY", "en-US")).toBe("¥501")
   })
 
   test("keeps every digit of the largest amount", () => {
@@ -147,13 +143,14 @@ describe("formatCompactCurrency", () => {
 
   test("shows the currency's own digits below the threshold", () => {
     expect(formatCompactCurrency(999999, "HUF", "en-US")).toBe("HUF\u00a09,999.99")
-    expect(formatCompactCurrency(125, "KWD", "en-US")).toBe("KWD\u00a01.250")
-    expect(formatCompactCurrency(50000, "JPY", "en-US")).toBe("¥500")
+    expect(formatCompactCurrency(1250, "KWD", "en-US")).toBe("KWD\u00a01.250")
+    expect(formatCompactCurrency(500, "JPY", "en-US")).toBe("¥500")
   })
 
   test("abbreviates at the same major-unit threshold in every currency", () => {
-    expect(formatCompactCurrency(1000000, "JPY", "en-US")).toBe("¥10K")
-    expect(formatCompactCurrency(-1250000, "KWD", "en-US")).toBe("-KWD\u00a012.5K")
+    expect(formatCompactCurrency(9999, "JPY", "en-US")).toBe("¥9,999")
+    expect(formatCompactCurrency(10000, "JPY", "en-US")).toBe("¥10K")
+    expect(formatCompactCurrency(-12500000, "KWD", "en-US")).toBe("-KWD\u00a012.5K")
   })
 
   test("rounds a number between two minor units instead of throwing", () => {

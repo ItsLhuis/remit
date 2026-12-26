@@ -72,6 +72,12 @@ is worth.
   rate of its own
 - THEN the time is logged at 50 JPY an hour
 
+#### Scenario: A rate the currency of the project cannot hold
+
+- WHEN the rate of a client is 49.50 in EUR, and time is logged on its project in JPY, which has no
+  rate of its own
+- THEN it is refused with a message that asks for a rate on the project, and no time is stored
+
 #### Scenario: A client who is not charged
 
 - WHEN the rate of a client is 0, the rate of the instance is 50.00, and time is logged on a project
@@ -176,6 +182,11 @@ and SHALL be used only on invoices in that currency.
 - THEN the one in EUR is charged 40.00, and the one in USD is not charged and is logged with the
   reason `fixed_fee_other_currency`
 
+#### Scenario: A fixed fee in a currency with no decimals
+
+- WHEN the default currency is JPY, the late fee is 4000, and an invoice in JPY is overdue
+- THEN it is charged 4,000 JPY, and its page shows that fee and the same amount as the policy
+
 #### Scenario: A percentage with a cap
 
 - WHEN the default currency is EUR, the late fee is 5 % and at most 25.00, and 1,000.00 is overdue
@@ -195,7 +206,7 @@ and SHALL be used only on invoices in that currency.
 - THEN it is not charged, because of the grace period, and nothing is logged
 
 <!-- prettier-ignore -->
-Enforced by: `apps/web/features/invoices/services/__tests__/lateFee.test.ts` `apps/web/features/invoices/__tests__/lateFees.integration.test.ts`
+Enforced by: `apps/web/features/invoices/services/__tests__/lateFee.test.ts` `apps/web/features/invoices/__tests__/lateFees.integration.test.ts` `apps/web/features/invoices/components/InvoiceDetailPage/__tests__/InvoiceLateFeeCard.test.tsx`
 
 ## How it works
 
@@ -261,5 +272,4 @@ exchange rates; one balance per currency on the row, which needs a design of its
 
 ## Known limits
 
-- GAP-8: Every amount is stored in hundredths, so a rate of 49.50 EUR is taken as 49.50 JPY on a
-  project in JPY instead of being refused.
+None.

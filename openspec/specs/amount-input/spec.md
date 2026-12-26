@@ -22,8 +22,8 @@ refused with a message. It SHALL NOT be rounded, and one that is refused SHALL N
   100, with at most six decimals.
 - The markup of an expense SHALL be 0 or more and below 1000, with at most six decimals.
 - An amount SHALL be 0 or more, a payment above 0, inside the safe integer range and with at most
-  the decimals of its currency, trailing zeros included. The message SHALL say how many decimals can
-  be stored, or that the amount is too large.
+  the decimals of its currency, trailing zeros included. The message SHALL say how many decimals the
+  currency takes, or that the amount is too large.
 - The buttons of a number field SHALL add and take off its step exactly, so 0.2 and 0.01 make 0.21.
 
 #### Scenario: Six decimals
@@ -162,8 +162,7 @@ comes from depends on who knows the currency (`apps/web/lib/utils/amounts.ts`):
   form shows an error of the save. The request may name a currency; the schema drops it.
 
 `parseAmountToCents` in `packages/core/money.ts` does the conversion, and `getAmountRefusal` says
-why it gives none. Text may have as many decimals as the currency, and is refused when the scale
-amounts are stored at cannot hold it. `formatCentsForInput` goes the other way.
+why it gives none. `formatCentsForInput` goes the other way.
 
 A quantity, a unit price or a percentage is decimal text from the control to its column. Its limits
 are those of the column, `QUANTITY_DECIMALS` and the constants beside it in
@@ -189,6 +188,4 @@ amount.
 
 ## Known limits
 
-- GAP-8: Every amount is stored in hundredths, so 1.255 KWD is refused. An amount that was computed
-  in a currency with no decimals can have a fraction, such as a balance of 540.50 JPY, and the form
-  that shows it does not accept it back.
+None.

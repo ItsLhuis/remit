@@ -11,8 +11,6 @@ import {
   toPlainDecimal
 } from "./decimal"
 
-const STORED_AMOUNT_DIGITS = 2
-
 // The most decimals each value may have. A longer one is refused, because rounding it here would
 // price a value nobody wrote.
 export const QUANTITY_DECIMALS = 6
@@ -26,21 +24,11 @@ export const QUANTITY_WHOLE_DIGITS = 14
 export const UNIT_PRICE_WHOLE_DIGITS = 18
 export const PERCENTAGE_WHOLE_DIGITS = 3
 
-// The scale amounts are stored at, and the only place a helper reads it from. It is not the number
-// of decimals a currency has, which is `getCurrencyDigits`: 500 JPY is stored as 50000 and shown
-// with none.
+// The scale amounts are stored at: the minor unit ISO 4217 gives the currency, so 12.34 EUR is 1234
+// and 500 JPY is 500. Whatever reads or writes a stored amount asks here and not
+// `getCurrencyDigits`, which says how many decimals to show, so that the scale has one owner.
 export function getAmountDigits(currency: string): number {
-  // Called for its refusal: an amount in a currency with no minor unit has no scale to read it at.
-  getCurrencyDigits(currency)
-
-  return STORED_AMOUNT_DIGITS
-}
-
-// The most decimals a typed amount may have, trailing zeros aside. It is what to tell a person whose
-// amount has too many, so it is the smaller of what the currency has and what the stored scale
-// holds: 1.255 has as many decimals as KWD, and hundredths still cannot hold it.
-export function getTypedAmountDigits(currency: string): number {
-  return Math.min(getCurrencyDigits(currency), getAmountDigits(currency))
+  return getCurrencyDigits(currency)
 }
 
 // Whether the text is an amount at all. How many decimals it may have and how large it may be follow
@@ -155,9 +143,7 @@ export function formatUnitPriceForInput(unitPrice: string, currency: string): st
   return padded ? toDecimalText(padded) : toPlainDecimal(unitPrice)
 }
 
-// Written with the decimals the currency has, which is what `parseAmountToCents` reads back. An
-// amount that needs more keeps them: 500.50 stored in JPY stays "500.50", which the parser refuses,
-// because "501" in an input would save an amount nobody typed.
+// Written with the decimals the currency has, which is what `parseAmountToCents` reads back.
 export function toMajorUnits(amount: number, currency: string): string {
   return toMajorUnitsText(toExactAmount(amount), currency)
 }
@@ -172,6 +158,24 @@ export function rescaleAmount(
   const rescaled = rescaleDecimal(stored, getAmountDigits(to))
 
   return rescaled && toSafeAmount(rescaled.units)
+}
+
+// For an amount whose currency is that of another record, when that one changes. Null is an amount
+// that is not set, and `undefined` one whose number the other currency cannot hold, because it has
+// too many decimals or would be outside the safe integer range.
+export function rescaleStoredAmount(
+  amount: number | null,
+  conversion: { from: string; to: string }
+): number | null | undefined {
+  if (amount === null) return null
+
+  try {
+    return rescaleAmount(amount, conversion) ?? undefined
+  } catch (error) {
+    if (error instanceof UnsafeAmountError) return undefined
+
+    throw error
+  }
 }
 
 export type CurrencyAmount = {
@@ -302,31 +306,25 @@ function parsePercentage(value: string): Decimal | null {
   return percentage && percentage.units >= 0n ? percentage : null
 }
 
-// The text may have the decimals the currency has, and the amount must then fit the scale it is
-// stored at. The two are separate checks because the scale can be the smaller: 1.255 is a valid KWD
-// amount that hundredths cannot hold.
 function parseAmountInCurrency(
   value: string,
   currency: string
 ): { amount: number } | { refusal: AmountRefusal } {
-  const digits = getCurrencyDigits(currency)
+  const digits = getAmountDigits(currency)
 
   if (!isAmountText(value)) return { refusal: "malformed" }
 
   const typed = parseDecimal(value, { scale: digits })
-  const stored = typed && rescaleDecimal(typed, getAmountDigits(currency))
 
-  if (!stored) return { refusal: "tooManyDecimals" }
+  if (!typed) return { refusal: "tooManyDecimals" }
 
-  const amount = Number(stored.units)
+  const amount = Number(typed.units)
 
   return Number.isSafeInteger(amount) ? { amount } : { refusal: "tooLarge" }
 }
 
 function toMajorUnitsText(units: bigint, currency: string): string {
-  const stored = { units, scale: getAmountDigits(currency) }
-
-  return toDecimalText(rescaleDecimal(stored, getCurrencyDigits(currency)) ?? stored)
+  return toDecimalText({ units, scale: getAmountDigits(currency) })
 }
 
 // "1." is on the way to "1.5", so it reads as 1 and the total does not drop to zero in between.

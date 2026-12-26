@@ -496,8 +496,7 @@ describe("the amounts of an invoice", () => {
   })
 
   // The lines weigh 1:1:10, so no share of 25 comes out even. The line totals are compared and not
-  // named, because which line takes the unit left over depends on the scale the amounts are stored
-  // at.
+  // named, because which line takes the unit left over depends on the decimals of the currency.
   test.each(["EUR", "JPY", "KWD"])(
     "has the lines and totals of the proposal when the discount does not divide evenly in %s",
     async (currency) => {
@@ -520,8 +519,8 @@ describe("the amounts of an invoice", () => {
     }
   )
 
-  // Every step lands on a whole yen and a whole fils, whatever scale they are stored at. The euro
-  // case is the one above: shares of 2.09, 2.08 and 20.83, so 6 % of 7.91 and 23 % of 79.17.
+  // Every step lands on a whole yen and a whole fils. The euro case is the one above: shares of
+  // 2.09, 2.08 and 20.83, so 6 % of 7.91 and 23 % of 79.17.
   test.each([
     {
       currency: "EUR",

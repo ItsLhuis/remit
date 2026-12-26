@@ -341,7 +341,7 @@ Each is `draft`.
 
 ## The switch
 
-- [ ] 21. Store every amount at its currency's exponent (closes GAP-8)
+- [x] 21. Store every amount at its currency's exponent (closes GAP-8)
   - Do, in one commit:
     - `getAmountDigits` returns the ISO exponent. No call site changes.
     - Fixtures, factories and tests that name a stored integer of another exponent move to the new

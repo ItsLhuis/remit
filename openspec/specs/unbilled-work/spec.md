@@ -22,6 +22,11 @@ SHALL add up values that are already rounded.
 - WHEN 2,934 seconds are logged at 95.00 an hour
 - THEN the entry is worth 77.43 in the time list, the time report, the dashboard and the API
 
+#### Scenario: An entry in a currency with no decimals
+
+- WHEN 2,934 seconds are logged at 95 JPY an hour
+- THEN the entry is worth 77 JPY
+
 #### Scenario: A markup that ends in half a cent
 
 - WHEN an expense of 0.90 is rebilled with a markup of 15 %
@@ -202,5 +207,4 @@ real rate in a currency of low value.
 
 ## Known limits
 
-- GAP-8: Every amount is kept in hundredths, so work in a currency with no decimals can be worth a
-  fraction, such as 77.43 JPY.
+None.

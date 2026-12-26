@@ -18,12 +18,6 @@ const mocks = vi.hoisted(() => ({
   revalidatePath: vi.fn()
 }))
 
-vi.mock("@remit/core", async (importOriginal) => {
-  const { withIsoRescale } = await import("@/tests/support/isoRescale")
-
-  return withIsoRescale(await importOriginal<typeof import("@remit/core")>())
-})
-
 vi.mock("next/cache", () => ({
   revalidatePath: mocks.revalidatePath
 }))
@@ -251,6 +245,26 @@ describe("changing the default currency", () => {
       userId: ownerId,
       ...changedRate
     })
+  })
+
+  test("keeps the numbers in a currency with more decimals", async () => {
+    await makeSettings(typedInEuros)
+    await makeClient({ name: "Live", defaultHourlyRateCents: 6000 })
+    await makeClient({ name: "Trashed", defaultHourlyRateCents: 4500, deletedAt: DELETED_AT })
+
+    const result = await saveDefaultCurrency("KWD")
+
+    expect("data" in result).toBe(true)
+    expect(await readSettings()).toEqual({
+      currency: "KWD",
+      hourlyRate: 50_000,
+      lateFee: 40_000,
+      lateFeeMax: 25_000
+    })
+    expect(await readClientRates()).toEqual([
+      { name: "Live", currency: null, hourlyRate: 60_000 },
+      { name: "Trashed", currency: null, hourlyRate: 45_000 }
+    ])
   })
 
   test("keeps every stored amount between currencies with the same decimals", async () => {

@@ -351,8 +351,6 @@ describe("calculateProposalLineTotals", () => {
   })
 })
 
-// Every step lands on a whole minor unit of the currency, so the amounts are the same numbers
-// whatever scale they are stored at.
 describe("currencies whose decimals are not two", () => {
   test("prices a proposal in yen whose lines add up to its total", () => {
     const yen = (typed: string) => toStoredAmount(typed, "JPY")

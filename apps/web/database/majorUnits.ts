@@ -20,8 +20,6 @@ const [commonScale, ...otherScales] = listStoredScales()
 // It multiplies by the unit, because a product of `numeric` is exact at any size, while a quotient
 // of a large one is rounded to about sixteen digits.
 export function toMajorUnitsSql(amount: SQLWrapper, currency: SQLWrapper): SQL<string> {
-  if (otherScales.length === 0) return sql<string>`(${amount} * ${commonScale.unit})`
-
   const cases = otherScales.map(
     ({ codes, unit }) => sql`when ${inArray(currency, codes)} then ${unit}`
   )

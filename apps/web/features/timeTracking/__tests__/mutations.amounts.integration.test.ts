@@ -54,6 +54,11 @@ const ownerId = "00000000-0000-4000-8000-000000000b41"
 const ownerSessionId = "session-time-rates-owner"
 const ownerEmail = "owner-time-rates@example.com"
 
+const INCONVERTIBLE = {
+  error:
+    "The hourly rate this project inherits has more decimals than JPY takes. Set a rate on the project"
+}
+
 function timerInput(projectId: string, overrides?: Record<string, unknown>) {
   return {
     projectId,
@@ -223,6 +228,49 @@ describe("the rate typed on a time entry", () => {
       expect(rows.map((row) => row.hourlyRateOverrideCents)).toEqual([null, null, null])
     }
   )
+
+  test.each([
+    { rung: "its client", client: { currency: "EUR", defaultHourlyRateCents: 4950 } },
+    { rung: "the instance", client: { currency: "KWD", defaultHourlyRateCents: null } }
+  ])(
+    "refuses time on a project in JPY when the rate of $rung is 49.50 in EUR",
+    async ({ client: clientValues }) => {
+      const { createManualTimeEntry, startTimer, updateTimeEntry } = await import("../mutations")
+
+      await makeSettings({ defaultCurrency: "EUR", defaultHourlyRateCents: 4950 })
+
+      const client = await makeClient(clientValues)
+      const project = await makeProject({ clientId: client.id, currency: "JPY" })
+      const entry = await makeTimeEntry({ projectId: project.id })
+
+      const results = [
+        await createManualTimeEntry(manualInput(project.id)),
+        await updateTimeEntry({ ...manualInput(project.id), id: entry.id }),
+        await startTimer(timerInput(project.id))
+      ]
+
+      expect(results).toEqual([INCONVERTIBLE, INCONVERTIBLE, INCONVERTIBLE])
+      expect(await database.select().from(timeEntries)).toEqual([entry])
+      expect(await database.select().from(auditLogs)).toEqual([])
+      expect(mocks.loggerError).not.toHaveBeenCalled()
+    }
+  )
+
+  // The client has the currency of the instance, not the euro: 50 stored in EUR would be 0.50.
+  test("logs time at the rate of a client with no currency when the default one is JPY", async () => {
+    const { createManualTimeEntry } = await import("../mutations")
+
+    await makeSettings({ defaultCurrency: "JPY", defaultHourlyRateCents: 20 })
+
+    const client = await makeClient({ currency: null, defaultHourlyRateCents: 50 })
+    const project = await makeProject({ clientId: client.id, currency: "JPY" })
+
+    const result = await createManualTimeEntry(manualInput(project.id))
+    const [row] = await database.select().from(timeEntries)
+
+    expect("data" in result).toBe(true)
+    expect(row?.hourlyRateSnapshotCents).toBe(50)
+  })
 
   test("logs time at zero when the client's rate is zero in another currency", async () => {
     const { createManualTimeEntry } = await import("../mutations")

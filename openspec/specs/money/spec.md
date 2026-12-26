@@ -48,11 +48,6 @@ ISO 4217 table that keeps withdrawn currencies.
 - WHEN an invoice is raised from a proposal in BGN, or a payment is recorded on an invoice in BGN
 - THEN the new record is in BGN
 
-#### Scenario: A currency whose decimals are not two
-
-- WHEN the number of decimals of JPY, KWD or CLF is looked up
-- THEN it is 0, 3 or 4
-
 #### Scenario: A currency withdrawn after an amount was recorded in it
 
 - WHEN an amount in BGN is shown
@@ -66,6 +61,19 @@ ISO 4217 table that keeps withdrawn currencies.
 
 <!-- prettier-ignore -->
 Enforced by: `packages/core/__tests__/currencies.test.ts` `packages/core/__tests__/format.test.ts` `packages/core/__tests__/money.test.ts` `apps/web/components/ui/__tests__/CurrencySelect.test.tsx` `apps/web/features/clients/components/__tests__/ClientForm.currency.test.tsx` `apps/web/features/clients/__tests__/mutations.integration.test.ts` `apps/web/features/leads/__tests__/mutations.integration.test.ts` `apps/web/features/invoices/__tests__/mutations.currency.integration.test.ts` `apps/web/features/invoices/__tests__/billing.integration.test.ts` `apps/web/features/proposals/__tests__/mutations.integration.test.ts` `apps/web/features/recurringInvoices/__tests__/mutations.integration.test.ts` `apps/web/features/recurringInvoices/__tests__/generation.integration.test.ts` `apps/web/features/expenses/__tests__/mutations.integration.test.ts` `apps/web/features/settings/business/__tests__/mutations.integration.test.ts` `apps/web/features/setup/__tests__/mutations.integration.test.ts` `apps/web/features/projects/__tests__/mutations.integration.test.ts` `apps/web/features/creditNotes/__tests__/mutations.integration.test.ts` `apps/web/features/payments/__tests__/mutations.integration.test.ts`
+
+### Requirement: An amount is stored in the minor unit of its currency
+
+An amount SHALL be stored as an integer in the minor unit that ISO 4217 gives its currency.
+
+#### Scenario: Currencies with two decimals, with none and with three
+
+- WHEN 12.34 EUR, 500 JPY or 1.250 KWD is saved as an invoice, a payment, an expense or the budget
+  of a project
+- THEN it is stored as 1234, 500 or 1250
+
+<!-- prettier-ignore -->
+Enforced by: `packages/core/__tests__/money.test.ts` `apps/web/database/__tests__/storedScale.integration.test.ts` `apps/web/database/__tests__/amountScale.integration.test.ts`
 
 ### Requirement: The core money operations are exact and round once
 
@@ -166,8 +174,7 @@ exception is the compact format, which SHALL show an amount of 10,000 major unit
 sign, in the compact notation of the locale with at most one decimal.
 
 In the CSV file of a report or of expenses, amounts and hours SHALL have a point before their
-decimals whatever the locale, because they are values to sum. An amount SHALL have the decimals of
-its currency there, and more only when it was stored with more. The tax rate of a report row is a
+decimals whatever the locale, because they are values to sum. The tax rate of a report row is a
 label, and SHALL read there as it does on the page, in the number format of the instance's locale.
 
 #### Scenario: Currencies for which Intl shows other decimals
@@ -189,11 +196,6 @@ label, and SHALL read there as it does on the page, in the number format of the 
 
 - WHEN a unit price of 0.0042 EUR is formatted
 - THEN it reads 0.0042, and a unit price of 95 reads 95.00
-
-#### Scenario: An amount with more decimals than its currency
-
-- WHEN an amount stored as 500.50 in JPY is shown
-- THEN it reads 501 on a page, and 500.50 in a CSV file
 
 #### Scenario: Amounts in a CSV file
 
@@ -240,10 +242,8 @@ copies that of the proposal, the unbilled work or the recurring schedule it is r
 credit note and a payment that of their invoice. None of these writes checks whether the currency
 can still be chosen.
 
-An amount is an integer. `getAmountDigits` says at which scale it is stored, and every helper that
-reads or writes a stored amount in a currency asks it; today it is two decimals in every currency.
-`getCurrencyDigits` says how many decimals the currency has. `toMajorUnits` turns an amount into the
-decimal string that `Intl` formats.
+`getAmountDigits` says at which scale an amount is stored, and every helper that reads or writes one
+asks it. `toMajorUnits` turns an amount into the decimal string that `Intl` formats.
 
 `compareAmounts` compares two amounts, and `rankCurrencyTotals` orders a summary with it.
 `toMajorUnitsSql` (`apps/web/database/majorUnits.ts`) does the same for the lists that PostgreSQL
@@ -296,4 +296,4 @@ accepting it on a new record, which would start new business in a currency that 
 
 ## Known limits
 
-- GAP-8: Every amount is stored in hundredths, whatever the minor unit of its currency.
+None.

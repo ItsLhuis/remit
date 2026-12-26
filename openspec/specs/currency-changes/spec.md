@@ -151,6 +151,4 @@ stops it from following; leaving the stored number, which turns 50.00 EUR an hou
 
 ## Known limits
 
-- GAP-8: Every amount is stored in hundredths, so a client whose project has a budget of 49.50 EUR
-  can change to JPY instead of being refused, and the default currency can change to JPY while the
-  late fee is 49.50.
+None.

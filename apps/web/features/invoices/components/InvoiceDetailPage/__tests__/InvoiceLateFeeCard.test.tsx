@@ -85,6 +85,18 @@ describe("invoice late fee card", () => {
     ).toBeInTheDocument()
   })
 
+  test("shows a fixed fee in JPY, and the policy it was charged under, in whole yen", () => {
+    renderCard(
+      makeLateFee({ feeCents: 4_000, policy: { kind: "fixed", amountCents: 4_000 } }),
+      "JPY"
+    )
+
+    expect(screen.getByText("¥4,000")).toBeInTheDocument()
+    expect(
+      screen.getByText('invoices.detail.lateFeeFixedPolicy {"amount":"¥4,000"}')
+    ).toBeInTheDocument()
+  })
+
   test("flags a charged fee the invoice's template leaves off the PDF", () => {
     renderCard(makeLateFee({ shownOnDocument: false }))
 

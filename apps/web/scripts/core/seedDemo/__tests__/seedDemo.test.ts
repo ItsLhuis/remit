@@ -3,6 +3,7 @@ import { expect, test } from "vitest"
 import { parseSeedDemoArgs } from "../args"
 import { DEFAULT_DEMO_SEED, DEFAULT_DEMO_SEED_SIZE } from "../inventory"
 import { buildDemoSeedPlan } from "../plan"
+import { formatSamplePreview } from "../runSeedDemo"
 
 const OWNER_ID = "3fdd6b4f-71b8-4dbb-b5e2-5b626c08348c"
 
@@ -40,14 +41,52 @@ test("gives every seeded client its contacts, one of them primary", () => {
   }
 })
 
-// The first proposal is worth 1,800.00 before tax, 55 % of it on its first line.
-test("prices the lines of the documents in major units", () => {
+// 8 hours at 89.0625 are 712.50, and only they are taxed: 23 % of them is 163.875.
+test("prices the first invoice from its lines, each taxed at its own rate", () => {
   const plan = buildDemoSeedPlan(42, OWNER_ID)
 
-  const [proposal] = plan.proposals
-  const lines = plan.lineItems.filter((line) => line.proposalId === proposal?.id)
+  const [invoice] = plan.invoices
+  const lines = plan.lineItems.filter((line) => line.invoiceId === invoice?.id)
 
-  expect(lines.map((line) => line.unitPrice)).toEqual(["990.00", "810.00"])
+  expect(lines).toMatchObject([
+    { unitPrice: "89.0625", subtotalCents: 71_250, taxAmountCents: 16_388, totalCents: 87_638 },
+    { unitPrice: "237.5", subtotalCents: 23_750, taxAmountCents: 0, totalCents: 23_750 }
+  ])
+  expect(invoice).toMatchObject({
+    currency: "USD",
+    subtotalCents: 95_000,
+    taxAmountCents: 16_388,
+    totalCents: 111_388
+  })
+})
+
+test("states the money of its first rows in major units", () => {
+  const plan = buildDemoSeedPlan(42, OWNER_ID)
+
+  expect(plan.projects[0]).toMatchObject({ budgetCents: 450_000, hourlyRateCents: 9_500 })
+  expect(plan.projects[1]).toMatchObject({ budgetCents: 535_000, hourlyRateCents: 11_000 })
+  expect(plan.expenses.slice(0, 2).map((expense) => expense.amountCents)).toEqual([4_500, 7_700])
+  expect(plan.recurringInvoices[0]?.overageRateCents).toBe(12_500)
+})
+
+test("pays every paid invoice in full, and no other", () => {
+  const plan = buildDemoSeedPlan(42, OWNER_ID, "large")
+
+  const paid = new Map(plan.payments.map((payment) => [payment.invoiceId, payment.amountCents]))
+
+  expect(paid.size).toBe(plan.payments.length)
+
+  for (const invoice of plan.invoices) {
+    expect(paid.get(invoice.id)).toBe(invoice.status === "paid" ? invoice.totalCents : undefined)
+    expect(invoice.amountPaidCents).toBe(invoice.status === "paid" ? invoice.totalCents : 0)
+  }
+})
+
+test("shows amounts in the format of the client's locale", () => {
+  const plan = buildDemoSeedPlan(42, OWNER_ID)
+
+  expect(formatSamplePreview(plan)).toContain("$4,500.00 budget")
+  expect(formatSamplePreview(plan)).toContain("$1,113.88 due")
 })
 
 test("scales deterministic plans when a larger seed size is used", () => {

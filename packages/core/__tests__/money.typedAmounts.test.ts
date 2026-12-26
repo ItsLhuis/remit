@@ -1,12 +1,6 @@
 import { describe, expect, test } from "vitest"
 
-import {
-  getAmountRefusal,
-  getTypedAmountDigits,
-  isAmountText,
-  readTypedAmount,
-  requireAmount
-} from "../money"
+import { getAmountRefusal, isAmountText, readTypedAmount, requireAmount } from "../money"
 
 describe("getAmountRefusal", () => {
   test.each([
@@ -16,7 +10,8 @@ describe("getAmountRefusal", () => {
     { value: "90071992547409.91", currency: "EUR", refusal: null },
     { value: "12.345", currency: "EUR", refusal: "tooManyDecimals" },
     { value: "500.00", currency: "JPY", refusal: "tooManyDecimals" },
-    { value: "1.255", currency: "KWD", refusal: "tooManyDecimals" },
+    { value: "1.255", currency: "KWD", refusal: null },
+    { value: "1.2555", currency: "KWD", refusal: "tooManyDecimals" },
     { value: "90071992547409.92", currency: "EUR", refusal: "tooLarge" },
     { value: "", currency: "EUR", refusal: "malformed" },
     { value: "-5", currency: "EUR", refusal: "malformed" },
@@ -31,18 +26,6 @@ describe("getAmountRefusal", () => {
 
   test("throws when the currency has no minor unit", () => {
     expect(() => getAmountRefusal("abc", "XAU")).toThrow(/no minor unit/i)
-  })
-})
-
-// Written without the number itself, which follows the scale amounts are stored at.
-describe("getTypedAmountDigits", () => {
-  test.each(["EUR", "JPY", "KWD", "MGA", "UGX", "CLF"])("is the most that %s takes", (currency) => {
-    const digits = getTypedAmountDigits(currency)
-    const longest = digits === 0 ? "1" : `1.${"1".repeat(digits)}`
-    const tooLong = `1.${"1".repeat(digits + 1)}`
-
-    expect(getAmountRefusal(longest, currency)).toBeNull()
-    expect(getAmountRefusal(tooLong, currency)).toBe("tooManyDecimals")
   })
 })
 

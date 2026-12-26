@@ -25,12 +25,6 @@ const mocks = vi.hoisted(() => ({
   revalidatePath: vi.fn()
 }))
 
-vi.mock("@remit/core", async (importOriginal) => {
-  const { withIsoRescale } = await import("@/tests/support/isoRescale")
-
-  return withIsoRescale(await importOriginal<typeof import("@remit/core")>())
-})
-
 vi.mock("next/cache", () => ({
   revalidatePath: mocks.revalidatePath
 }))
@@ -216,6 +210,35 @@ describe("moving a project to a client in another currency", () => {
     )
     expect(mocks.emit.mock.calls).toEqual([
       ["project.updated", { projectId: project.id, userId: ownerId, changedFields }]
+    ])
+  })
+
+  test("keeps the numbers of its tasks in a currency with more decimals", async () => {
+    const { project } = await makeMove()
+    const newClient = await makeClient({ currency: "KWD" })
+
+    await makeTask({ projectId: project.id, title: "Live", hourlyRateCents: 4500 })
+    await makeTask({
+      projectId: project.id,
+      title: "Trashed",
+      hourlyRateCents: 4000,
+      deletedAt: DELETED_AT
+    })
+
+    const result = await save(project.id, newClient.id, { budget: "1500", hourlyRate: "50.000" })
+
+    expect("data" in result).toBe(true)
+    expect(await database.select().from(projects)).toMatchObject([
+      { currency: "KWD", budgetCents: 1_500_000, hourlyRateCents: 50_000 }
+    ])
+    expect(
+      await database
+        .select({ title: tasks.title, hourlyRateCents: tasks.hourlyRateCents })
+        .from(tasks)
+        .orderBy(asc(tasks.title))
+    ).toEqual([
+      { title: "Live", hourlyRateCents: 45_000 },
+      { title: "Trashed", hourlyRateCents: 40_000 }
     ])
   })
 

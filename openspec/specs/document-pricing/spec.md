@@ -52,6 +52,11 @@ percentages.
 - WHEN three units at 500 JPY are invoiced, proposed or credited
 - THEN the document is 1,500 JPY
 
+#### Scenario: Tax in a currency with no decimals
+
+- WHEN an invoice has two lines of 333 JPY, each taxed at 10 %
+- THEN each line is 366 with its tax, and the invoice is 732
+
 #### Scenario: A document too large to hold
 
 - WHEN an invoice, a proposal or a credit note is saved and an amount on the document would be above
@@ -220,6 +225,4 @@ beyond the retainer.
 
 ## Known limits
 
-- GAP-8: Every amount is stored in hundredths, so a line in a currency with no decimals can be worth
-  a fraction and be shown rounded: two lines of 333 JPY taxed at 10 % read 366 each, and their
-  total 733.
+None.

@@ -324,9 +324,24 @@ describe("calculateInvoiceLineTotals", () => {
   })
 })
 
-// Every step lands on a whole minor unit of the currency, so the amounts are the same numbers
-// whatever scale they are stored at.
 describe("currencies whose decimals are not two", () => {
+  // 10 % of 333 is 33.3.
+  test("rounds the tax of each line to a whole yen", () => {
+    const lineItems = [
+      makeLine({ quantity: "1", unitPrice: "333", taxPercentage: "10" }),
+      makeLine({ quantity: "1", unitPrice: "333", taxPercentage: "10" })
+    ]
+
+    const line = { subtotalCents: 333, taxAmountCents: 33, totalCents: 366 }
+
+    expect(calculateInvoiceLineTotals(lineItems, "JPY")).toEqual([line, line])
+    expect(calculateInvoiceTotal(lineItems, "JPY")).toMatchObject({
+      subtotalCents: 666,
+      taxAmountCents: 66,
+      totalCents: 732
+    })
+  })
+
   test("prices an invoice in yen whose lines add up to its total", () => {
     const yen = (typed: string) => toStoredAmount(typed, "JPY")
 
