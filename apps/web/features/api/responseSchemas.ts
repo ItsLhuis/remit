@@ -62,13 +62,18 @@ const paginationSchema = z
   })
   .meta({ id: "Pagination" })
 
+const clientBalanceMinorUnits = minorUnits.meta({
+  description:
+    "What the client still owes on its invoices in `currency`, in integer minor units, after payments and credit notes. An invoice in another currency is not counted; its own `outstandingCents` says what is owed on it."
+})
+
 export const apiClientSchema = z
   .object({
     id: z.uuid(),
     name: z.string(),
     email: z.string(),
     currency: currencyCode,
-    outstandingBalanceCents: minorUnits,
+    outstandingBalanceCents: clientBalanceMinorUnits,
     createdAt: timestamp
   })
   .meta({ id: "Client" })

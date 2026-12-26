@@ -18,6 +18,7 @@ import {
 import { normalizeDecimal } from "@remit/core"
 
 import { database } from "@/database"
+import { toMajorUnitsSql } from "@/database/majorUnits"
 import { clients, expenses, projects, uploads } from "@/database/schema"
 
 import { canWriteAttachments, listAttachmentsByParents } from "@/features/attachments/server"
@@ -344,9 +345,9 @@ async function listExpenseCurrencyOptions(): Promise<string[]> {
 }
 
 function getExpenseOrderBy(query: ExpenseListQuery): SQL[] {
-  const sortColumns: Record<ExpenseSortField, AnyColumn> = {
+  const sortColumns: Record<ExpenseSortField, AnyColumn | SQL> = {
     spentAt: expenses.spentAt,
-    amount: expenses.amountCents,
+    amount: toMajorUnitsSql(expenses.amountCents, expenses.currency),
     category: expenses.category
   }
 

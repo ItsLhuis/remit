@@ -1,4 +1,5 @@
-import { toCurrencyTotals, type CurrencyTotal } from "./currencyTotals"
+import { rankCurrencyTotals, type CurrencyTotal } from "@remit/core"
+
 import {
   isWithinWindow,
   startOfUtcMonth,
@@ -42,9 +43,9 @@ export function summarizeRevenue(
   }
 
   return {
-    monthToDate: toCurrencyTotals(monthToDate),
-    yearToDate: toCurrencyTotals(yearToDate),
-    period: toCurrencyTotals(period)
+    monthToDate: rankCurrencyTotals(monthToDate),
+    yearToDate: rankCurrencyTotals(yearToDate),
+    period: rankCurrencyTotals(period)
   }
 }
 

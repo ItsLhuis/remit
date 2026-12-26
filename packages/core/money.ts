@@ -180,12 +180,38 @@ export type CurrencyAmount = {
 }
 
 // Compares the numbers in major units, not what they are worth: 500 JPY is more than 5.00 EUR. The
-// sign is the one `sort` expects.
+// sign is the one `sort` expects. `apps/web/database/majorUnits.ts` is its counterpart in SQL.
+//
+// It takes totals beyond the safe integer range, because a summary adds up amounts that are each
+// valid, and refusing their sum here would take down the page that shows it.
 export function compareAmounts(left: CurrencyAmount, right: CurrencyAmount): number {
-  const leftUnits = toExactAmount(left.amount) * powerOfTen(getAmountDigits(right.currency))
-  const rightUnits = toExactAmount(right.amount) * powerOfTen(getAmountDigits(left.currency))
+  const leftUnits = BigInt(left.amount) * powerOfTen(getAmountDigits(right.currency))
+  const rightUnits = BigInt(right.amount) * powerOfTen(getAmountDigits(left.currency))
 
   return Number(leftUnits - rightUnits)
+}
+
+export type CurrencyTotal = {
+  currency: string
+  totalCents: number
+}
+
+// One total for each currency, the largest first, for a summary that leads with one of them. The
+// totals are never added up, because Remit holds no exchange rates.
+export function rankCurrencyTotals(totals: ReadonlyMap<string, number>): CurrencyTotal[] {
+  return Array.from(totals, ([currency, totalCents]) => ({ currency, totalCents })).sort(
+    (first, second) =>
+      compareAmounts(
+        { amount: second.totalCents, currency: second.currency },
+        { amount: first.totalCents, currency: first.currency }
+      )
+  )
+}
+
+// A float, for the length of a bar or a figure that is rounded anyway. Nothing may be computed or
+// stored from it.
+export function approximateMajorUnits(amount: number, currency: string): number {
+  return amount / 10 ** getAmountDigits(currency)
 }
 
 // A class of its own because a user can type an amount too large to hold, so a caller has to tell it

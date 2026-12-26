@@ -2,6 +2,7 @@ import { getCurrencyDigits } from "./currencies"
 import { toHundredthHours } from "./datetime"
 import { isDecimalText, toDecimalText } from "./decimal"
 import {
+  approximateMajorUnits,
   getAmountDigits,
   PERCENTAGE_DECIMALS,
   QUANTITY_DECIMALS,
@@ -224,7 +225,7 @@ export function formatBytes(bytes: number, locale: string): string {
 // drop the sign of a negated zero.
 function formatAmount(formatter: Intl.NumberFormat, cents: number, currency: string): string {
   if (cents === 0 || !Number.isSafeInteger(cents)) {
-    return formatter.format(cents / 10 ** getAmountDigits(currency))
+    return formatter.format(approximateMajorUnits(cents, currency))
   }
 
   return formatDecimalText(formatter, toMajorUnits(cents, currency))

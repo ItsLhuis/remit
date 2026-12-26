@@ -3,6 +3,7 @@ import { describe, expect, test } from "vitest"
 import { CURRENCIES } from "../currencies"
 import {
   allocateAmount,
+  approximateMajorUnits,
   calculatePercentage,
   compareAmounts,
   formatCentsForFile,
@@ -16,9 +17,11 @@ import {
   parseAmountToCents,
   priceLine,
   prorateAmount,
+  rankCurrencyTotals,
   readTypedPercentage,
   readTypedQuantity,
   readTypedUnitPrice,
+  requireAmount,
   rescaleAmount,
   toMajorUnits,
   toSafeAmount,
@@ -305,10 +308,42 @@ describe("compareAmounts", () => {
     expect(compareAmounts(larger, smaller)).toBeGreaterThan(0)
   })
 
+  test("compares totals beyond the safe integer range", () => {
+    const larger = { amount: 36_028_797_018_963_968, currency: "EUR" }
+    const smaller = { amount: 18_014_398_509_481_984, currency: "JPY" }
+
+    expect(compareAmounts(larger, smaller)).toBeGreaterThan(0)
+    expect(compareAmounts(smaller, larger)).toBeLessThan(0)
+  })
+
   test("throws when an amount is not an integer", () => {
     const euros = { amount: 500, currency: "EUR" }
 
     expect(() => compareAmounts(euros, { amount: 0.5, currency: "EUR" })).toThrow("not an integer")
+  })
+})
+
+describe("rankCurrencyTotals", () => {
+  test("lists the total of each currency, the largest first", () => {
+    const totals = new Map([
+      ["EUR", requireAmount("5.00", "EUR")],
+      ["KWD", requireAmount("1.250", "KWD")],
+      ["JPY", requireAmount("500", "JPY")]
+    ])
+
+    expect(rankCurrencyTotals(totals)).toEqual([
+      { currency: "JPY", totalCents: requireAmount("500", "JPY") },
+      { currency: "EUR", totalCents: requireAmount("5.00", "EUR") },
+      { currency: "KWD", totalCents: requireAmount("1.250", "KWD") }
+    ])
+    expect(rankCurrencyTotals(new Map())).toEqual([])
+  })
+})
+
+describe("approximateMajorUnits", () => {
+  test("gives the major units of an amount, and of a total beyond the safe integer range", () => {
+    expect(approximateMajorUnits(1234, "EUR")).toBe(12.34)
+    expect(approximateMajorUnits(18_014_398_509_481_984, "EUR")).toBe(180_143_985_094_819.84)
   })
 })
 

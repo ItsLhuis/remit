@@ -1,5 +1,7 @@
 import { describe, expect, test } from "vitest"
 
+import { toStoredAmount } from "@/tests/support/storedAmount"
+
 import { summarizeInvoices, type InvoiceSummaryInput } from "../summarizeInvoices"
 
 const NOW = new Date("2026-08-02T12:00:00.000Z")
@@ -99,5 +101,31 @@ describe("summarizeInvoices", () => {
       { currency: "EUR", totalCents: 50000 }
     ])
     expect(summary.hasSingleCurrency).toBe(false)
+  })
+
+  test("leads with 500 JPY before 400.00 EUR", () => {
+    const summary = summarizeInvoices(
+      [
+        makeInvoice({ currency: "EUR", totalCents: toStoredAmount("400.00", "EUR") }),
+        makeInvoice({ currency: "JPY", totalCents: toStoredAmount("500", "JPY") })
+      ],
+      NOW
+    )
+
+    expect(summary.outstandingByCurrency.map(({ currency }) => currency)).toEqual(["JPY", "EUR"])
+  })
+
+  // Every amount fits, and only what they add up to does not. The page has to show it.
+  test("ranks totals that are too large to be an amount", () => {
+    const summary = summarizeInvoices(
+      [
+        makeInvoice({ currency: "USD" }),
+        makeInvoice({ totalCents: 9_007_199_254_740_991 }),
+        makeInvoice({ totalCents: 9_007_199_254_740_991 })
+      ],
+      NOW
+    )
+
+    expect(summary.outstandingByCurrency.map(({ currency }) => currency)).toEqual(["EUR", "USD"])
   })
 })

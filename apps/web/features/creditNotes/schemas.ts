@@ -16,10 +16,10 @@ import {
 import i18n from "@/lib/i18n/i18n"
 
 import {
+  readAmountRangeParam,
   readArrayParam,
   readDateAt,
   readIntParam,
-  readNumberAt,
   readSortParam,
   readStringParam,
   DEFAULT_PAGE_SIZE,
@@ -209,8 +209,8 @@ export const CREDIT_NOTE_OVERVIEW_DEFAULT_SORT = [{ id: "issuedAt", desc: true }
 const creditNoteOverviewQuerySchema = z.object({
   search: z.string().trim().default(""),
   clientIds: z.array(z.uuid()).default([]),
-  totalMin: z.number().int().nonnegative().nullable().default(null),
-  totalMax: z.number().int().nonnegative().nullable().default(null),
+  totalMin: z.string().refine(isAmountText).nullable().default(null),
+  totalMax: z.string().refine(isAmountText).nullable().default(null),
   issuedFrom: z.coerce.date().nullable().catch(null),
   issuedTo: z.coerce.date().nullable().catch(null),
   page: z.number().int().positive().catch(1),
@@ -224,14 +224,14 @@ export type CreditNoteOverviewQuery = z.infer<typeof creditNoteOverviewQuerySche
 // filterable column and names it after the column. Renaming a column id here without renaming it in
 // components/CreditNotesOverviewPage/columns.tsx silently drops that filter on the server.
 export function parseCreditNoteOverviewQuery(input: unknown): CreditNoteOverviewQuery {
-  const total = readArrayParam(input, "total")
+  const [totalMin, totalMax] = readAmountRangeParam(input, "total")
   const issuedAt = readArrayParam(input, "issuedAt")
 
   return creditNoteOverviewQuerySchema.parse({
     search: readStringParam(input, "search"),
     clientIds: readArrayParam(input, "client").filter((value) => z.uuid().safeParse(value).success),
-    totalMin: readNumberAt(total, 0),
-    totalMax: readNumberAt(total, 1),
+    totalMin,
+    totalMax,
     issuedFrom: readDateAt(issuedAt, 0),
     issuedTo: readDateAt(issuedAt, 1),
     page: readIntParam(input, "page", 1),

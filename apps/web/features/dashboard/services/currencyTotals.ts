@@ -1,7 +1,4 @@
-export type CurrencyTotal = {
-  currency: string
-  totalCents: number
-}
+import { rankCurrencyTotals, type CurrencyTotal } from "@remit/core"
 
 export type PrimaryCurrency = {
   currency: string
@@ -11,13 +8,7 @@ export type PrimaryCurrency = {
 // Every money figure on the dashboard is a per-currency bucket rather than one combined number.
 // Remit holds no exchange rates, so adding cents across currencies would be arithmetic on unlike
 // units — the same reason `features/invoices/services/summarizeInvoices.ts` buckets outstanding
-// value. Sorted by value so the surface can lead with the currency that carries the most money.
-export function toCurrencyTotals(totals: ReadonlyMap<string, number>): CurrencyTotal[] {
-  return Array.from(totals.entries())
-    .map(([currency, totalCents]) => ({ currency, totalCents }))
-    .sort((first, second) => second.totalCents - first.totalCents)
-}
-
+// value.
 export function getCurrencyTotal(totals: readonly CurrencyTotal[], currency: string): number {
   return totals.find((total) => total.currency === currency)?.totalCents ?? 0
 }
@@ -39,7 +30,7 @@ export function resolvePrimaryCurrency(
     }
   }
 
-  const ranked = toCurrencyTotals(combined)
+  const ranked = rankCurrencyTotals(combined)
   const leading = ranked[0]
 
   if (!leading) return { currency: fallback, otherCurrencyCount: 0 }

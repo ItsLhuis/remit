@@ -11,6 +11,7 @@ import {
   isNotNull,
   isNull,
   lte,
+  not,
   or,
   sql,
   type AnyColumn,
@@ -20,13 +21,15 @@ import {
 import { formatCentsForInput } from "@remit/core"
 
 import { database } from "@/database"
+import { toMajorUnitsSql } from "@/database/majorUnits"
 import { clients, invoices, projects, recurringInvoices, uploads } from "@/database/schema"
 
 import { listErasureBlockingContracts } from "./forget"
 import {
   getClientCurrencySql,
   getClientInvoiceCountSubquery,
-  getClientOutstandingSubquery
+  getClientOutstandingSubquery,
+  getOwingClientsSubquery
 } from "./queryFragments"
 import {
   clientIdSchema,
@@ -39,9 +42,9 @@ import {
   buildClientBillingTrend,
   getClientHealth,
   summarizeClients,
+  type ClientBalanceRow,
   type ClientBillingPoint,
-  type ClientsSummary,
-  type ClientSummaryRow
+  type ClientsSummary
 } from "./services"
 import {
   type ClientDefaults,
@@ -60,6 +63,7 @@ export type ClientListRow = {
   imageStorageKey: string | null
   currency: string | null
   outstandingBalanceCents: number
+  isOwing: boolean
   invoiceCount: number
   createdAt: Date
   deletedAt: Date | null
@@ -70,6 +74,8 @@ export type ClientOption = {
   name: string
   currency: string
 }
+
+type ClientBalance = Omit<ClientBalanceRow, "clientId">
 
 type ClientDetailRow = typeof clients.$inferSelect
 
@@ -94,7 +100,7 @@ export async function getClientsPageData(input: unknown): Promise<ClientListPage
   const [list, filterOptions, summary] = await Promise.all([
     listClients(query, defaults.defaultCurrency),
     getClientFilterOptions(defaults.defaultCurrency),
-    getClientsSummary(defaults.defaultCurrency)
+    getClientsSummary()
   ])
 
   return {
@@ -112,15 +118,24 @@ export async function listClients(
   defaultCurrency = "EUR"
 ): Promise<{ rows: ClientListItem[]; rowCount: number }> {
   const outstanding = getClientOutstandingSubquery()
+  const owingClients = getOwingClientsSubquery()
   const invoiceCounts = getClientInvoiceCountSubquery()
 
+  const currencyExpr = getClientCurrencySql(defaultCurrency)
   const outstandingExpr = sql<number>`cast(coalesce(${outstanding.outstandingCents}, 0) as bigint)`
+  const outstandingMajorUnits = toMajorUnitsSql(outstandingExpr, currencyExpr)
+  const isOwingExpr = sql<boolean>`(${isNotNull(owingClients.clientId)})`
   const invoiceCountExpr = sql<number>`cast(coalesce(${invoiceCounts.invoiceCount}, 0) as int)`
 
-  const currencyExpr = getClientCurrencySql(defaultCurrency)
+  // The balance of a client is what it owes in its own currency, so this finds at most one row.
+  const isOwnBalance = and(
+    eq(outstanding.clientId, clients.id),
+    eq(outstanding.currency, currencyExpr)
+  )
 
   const whereClause = getClientListWhereClause(query, {
-    outstandingExpr,
+    outstandingMajorUnits,
+    isOwingExpr,
     invoiceCountExpr,
     currencyExpr
   })
@@ -129,7 +144,7 @@ export async function listClients(
     name: clients.name,
     currency: currencyExpr,
     joined: clients.createdAt,
-    outstanding: outstandingExpr
+    outstanding: outstandingMajorUnits
   }
 
   const orderBy =
@@ -144,11 +159,13 @@ export async function listClients(
       .select({
         ...clientListColumns,
         outstandingBalanceCents: outstandingExpr,
+        isOwing: isOwingExpr,
         invoiceCount: invoiceCountExpr
       })
       .from(clients)
       .leftJoin(uploads, eq(uploads.id, clients.imageUploadId))
-      .leftJoin(outstanding, eq(outstanding.clientId, clients.id))
+      .leftJoin(outstanding, isOwnBalance)
+      .leftJoin(owingClients, eq(owingClients.clientId, clients.id))
       .leftJoin(invoiceCounts, eq(invoiceCounts.clientId, clients.id))
       .where(whereClause)
       .orderBy(...orderBy)
@@ -157,7 +174,8 @@ export async function listClients(
     database
       .select({ value: count() })
       .from(clients)
-      .leftJoin(outstanding, eq(outstanding.clientId, clients.id))
+      .leftJoin(outstanding, isOwnBalance)
+      .leftJoin(owingClients, eq(owingClients.clientId, clients.id))
       .leftJoin(invoiceCounts, eq(invoiceCounts.clientId, clients.id))
       .where(whereClause)
   ])
@@ -168,30 +186,41 @@ export async function listClients(
   }
 }
 
-async function getClientsSummary(defaultCurrency = "EUR"): Promise<ClientsSummary> {
+async function getClientsSummary(): Promise<ClientsSummary> {
   const outstanding = getClientOutstandingSubquery()
   const invoiceCounts = getClientInvoiceCountSubquery()
 
-  const rows = await database
-    .select({
-      currency: clients.currency,
-      createdAt: clients.createdAt,
-      outstandingBalanceCents: sql<number>`cast(coalesce(${outstanding.outstandingCents}, 0) as bigint)`,
-      invoiceCount: sql<number>`cast(coalesce(${invoiceCounts.invoiceCount}, 0) as int)`
-    })
-    .from(clients)
-    .leftJoin(outstanding, eq(outstanding.clientId, clients.id))
-    .leftJoin(invoiceCounts, eq(invoiceCounts.clientId, clients.id))
-    .where(isNull(clients.deletedAt))
+  const [clientRows, balanceRows] = await Promise.all([
+    database
+      .select({
+        id: clients.id,
+        createdAt: clients.createdAt,
+        invoiceCount: sql<number>`cast(coalesce(${invoiceCounts.invoiceCount}, 0) as int)`
+      })
+      .from(clients)
+      .leftJoin(invoiceCounts, eq(invoiceCounts.clientId, clients.id))
+      .where(isNull(clients.deletedAt)),
+    database
+      .select({
+        clientId: clients.id,
+        currency: outstanding.currency,
+        outstandingCents: outstanding.outstandingCents
+      })
+      .from(clients)
+      .innerJoin(outstanding, eq(outstanding.clientId, clients.id))
+      .where(isNull(clients.deletedAt))
+  ])
 
-  const summaryRows: ClientSummaryRow[] = rows.map((row) => ({
-    currency: row.currency ?? defaultCurrency,
-    createdAt: row.createdAt,
-    outstandingBalanceCents: Number(row.outstandingBalanceCents),
-    invoiceCount: Number(row.invoiceCount)
-  }))
-
-  return summarizeClients(summaryRows, new Date())
+  return summarizeClients(
+    {
+      clients: clientRows.map((row) => ({ ...row, invoiceCount: Number(row.invoiceCount) })),
+      balances: balanceRows.map((row) => ({
+        ...row,
+        outstandingCents: Number(row.outstandingCents)
+      }))
+    },
+    new Date()
+  )
 }
 
 export async function getClientFilterOptions(
@@ -240,22 +269,22 @@ export async function getClientDetail(input: unknown): Promise<ClientDetail | nu
   if (!client) return null
 
   const now = new Date()
+  const currency = client.currency ?? defaults.defaultCurrency
 
-  const [outstandingBalanceCents, relatedResources, billingTrend, erasureBlockingContracts] =
-    await Promise.all([
-      getOutstandingBalanceCents(client.id),
-      getClientRelatedResourceCounts(client.id),
-      getClientBillingTrend(client.id, now),
-      listErasureBlockingContracts(client.id)
-    ])
+  const [balances, relatedResources, billingTrend, erasureBlockingContracts] = await Promise.all([
+    listClientBalances(client.id),
+    getClientRelatedResourceCounts(client.id),
+    getClientBillingTrend({ clientId: client.id, currency }, now),
+    listErasureBlockingContracts(client.id)
+  ])
 
   return toClientDetail({
     row: client,
-    outstandingBalanceCents,
+    currency,
+    balances,
     relatedResources,
     billingTrend,
-    erasureBlockingContracts,
-    defaultCurrency: defaults.defaultCurrency
+    erasureBlockingContracts
   })
 }
 
@@ -314,14 +343,15 @@ export function toClientFormData(row: ClientDetailRow, currency: string): Client
 }
 
 type ClientListExpressions = {
-  outstandingExpr: SQL<number>
+  outstandingMajorUnits: SQL<string>
+  isOwingExpr: SQL<boolean>
   invoiceCountExpr: SQL<number>
   currencyExpr: SQL<string>
 }
 
 function getClientListWhereClause(
   query: ClientListQuery,
-  { outstandingExpr, invoiceCountExpr, currencyExpr }: ClientListExpressions
+  { outstandingMajorUnits, isOwingExpr, invoiceCountExpr, currencyExpr }: ClientListExpressions
 ): SQL | undefined {
   const conditions: SQL[] = []
 
@@ -340,12 +370,16 @@ function getClientListWhereClause(
 
   if (query.currencies.length > 0) conditions.push(inArray(currencyExpr, query.currencies))
 
-  const healthCondition = getClientHealthCondition(query.healths, outstandingExpr, invoiceCountExpr)
+  const healthCondition = getClientHealthCondition(query.healths, isOwingExpr, invoiceCountExpr)
 
   if (healthCondition) conditions.push(healthCondition)
 
-  if (query.outstandingMin !== null) conditions.push(gte(outstandingExpr, query.outstandingMin))
-  if (query.outstandingMax !== null) conditions.push(lte(outstandingExpr, query.outstandingMax))
+  if (query.outstandingMin !== null) {
+    conditions.push(gte(outstandingMajorUnits, query.outstandingMin))
+  }
+  if (query.outstandingMax !== null) {
+    conditions.push(lte(outstandingMajorUnits, query.outstandingMax))
+  }
 
   if (query.joinedFrom) conditions.push(gte(clients.createdAt, query.joinedFrom))
   if (query.joinedTo) conditions.push(lte(clients.createdAt, query.joinedTo))
@@ -359,7 +393,7 @@ function getClientListWhereClause(
 // contradicts. Filtering cannot call the service because the predicate has to run in the database.
 function getClientHealthCondition(
   healths: ClientHealthValue[],
-  outstandingExpr: SQL<number>,
+  isOwingExpr: SQL<boolean>,
   invoiceCountExpr: SQL<number>
 ): SQL | undefined {
   if (healths.length === 0) return undefined
@@ -368,20 +402,20 @@ function getClientHealthCondition(
 
   for (const health of healths) {
     if (health === "owing") {
-      parts.push(gt(outstandingExpr, 0))
+      parts.push(isOwingExpr)
 
       continue
     }
 
     if (health === "settled") {
-      const condition = and(eq(outstandingExpr, 0), gt(invoiceCountExpr, 0))
+      const condition = and(not(isOwingExpr), gt(invoiceCountExpr, 0))
 
       if (condition) parts.push(condition)
 
       continue
     }
 
-    const condition = and(eq(outstandingExpr, 0), eq(invoiceCountExpr, 0))
+    const condition = and(not(isOwingExpr), eq(invoiceCountExpr, 0))
 
     if (condition) parts.push(condition)
   }
@@ -389,28 +423,32 @@ function getClientHealthCondition(
   return parts.length > 0 ? or(...parts) : undefined
 }
 
-// The same per-client subquery the list and the summary join (`queryFragments.ts`), so the detail
-// page, the list row and the summary band cannot quote one client two balances.
-async function getOutstandingBalanceCents(clientId: string): Promise<number> {
+// The same subquery the list and the summary join (`queryFragments.ts`), so the detail page, the
+// list row and the summary band cannot quote one client two balances.
+async function listClientBalances(clientId: string): Promise<ClientBalance[]> {
   const outstanding = getClientOutstandingSubquery()
 
-  const [row] = await database
-    .select({
-      outstandingBalanceCents: sql<number>`cast(coalesce(${outstanding.outstandingCents}, 0) as bigint)`
-    })
-    .from(clients)
-    .leftJoin(outstanding, eq(outstanding.clientId, clients.id))
-    .where(and(eq(clients.id, clientId), isNull(clients.deletedAt)))
+  const rows = await database
+    .select({ currency: outstanding.currency, outstandingCents: outstanding.outstandingCents })
+    .from(outstanding)
+    .where(eq(outstanding.clientId, clientId))
 
-  return Number(row?.outstandingBalanceCents ?? 0)
+  return rows.map((row) => ({ ...row, outstandingCents: Number(row.outstandingCents) }))
 }
 
-async function getClientBillingTrend(clientId: string, now: Date): Promise<ClientBillingPoint[]> {
+async function getClientBillingTrend(
+  { clientId, currency }: { clientId: string; currency: string },
+  now: Date
+): Promise<ClientBillingPoint[]> {
   const windowStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 5, 1))
 
   const [invoiceRows, projectRows, recurringRows] = await Promise.all([
     database
-      .select({ createdAt: invoices.createdAt, totalCents: invoices.totalCents })
+      .select({
+        createdAt: invoices.createdAt,
+        currency: invoices.currency,
+        totalCents: invoices.totalCents
+      })
       .from(invoices)
       .where(
         and(
@@ -443,10 +481,8 @@ async function getClientBillingTrend(clientId: string, now: Date): Promise<Clien
 
   return buildClientBillingTrend(
     {
-      invoices: invoiceRows.map((row) => ({
-        createdAt: row.createdAt,
-        totalCents: Number(row.totalCents)
-      })),
+      currency,
+      invoices: invoiceRows.map((row) => ({ ...row, totalCents: Number(row.totalCents) })),
       projects: projectRows,
       recurringInvoices: recurringRows
     },
@@ -480,7 +516,6 @@ async function getClientRelatedResourceCounts(
 }
 
 function toClientListItem(row: ClientListRow, defaultCurrency: string): ClientListItem {
-  const outstandingBalanceCents = Number(row.outstandingBalanceCents)
   const invoiceCount = Number(row.invoiceCount)
 
   return {
@@ -489,9 +524,9 @@ function toClientListItem(row: ClientListRow, defaultCurrency: string): ClientLi
     email: row.email,
     imageStorageKey: row.imageStorageKey,
     currency: row.currency ?? defaultCurrency,
-    outstandingBalanceCents,
+    outstandingBalanceCents: Number(row.outstandingBalanceCents),
     invoiceCount,
-    health: getClientHealth({ outstandingBalanceCents, invoiceCount }),
+    health: getClientHealth({ isOwing: row.isOwing, invoiceCount }),
     createdAt: row.createdAt,
     deletedAt: row.deletedAt
   }
@@ -499,21 +534,23 @@ function toClientListItem(row: ClientListRow, defaultCurrency: string): ClientLi
 
 type ToClientDetailInput = {
   row: ClientDetailRowWithImage
-  outstandingBalanceCents: number
+  currency: string
+  balances: ClientBalance[]
   relatedResources: ClientRelatedResourceCounts
   billingTrend: ClientBillingPoint[]
   erasureBlockingContracts: string[]
-  defaultCurrency: string
 }
 
 function toClientDetail({
   row,
-  outstandingBalanceCents,
+  currency,
+  balances,
   relatedResources,
   billingTrend,
-  erasureBlockingContracts,
-  defaultCurrency
+  erasureBlockingContracts
 }: ToClientDetailInput): ClientDetail {
+  const ownBalance = balances.find((balance) => balance.currency === currency)
+
   return {
     id: row.id,
     name: row.name,
@@ -521,7 +558,7 @@ function toClientDetail({
     phone: row.phone ?? "",
     website: row.website ?? "",
     taxId: row.taxId ?? "",
-    currency: row.currency ?? defaultCurrency,
+    currency,
     address: {
       line1: row.addressLine1 ?? "",
       line2: row.addressLine2 ?? "",
@@ -533,9 +570,9 @@ function toClientDetail({
     notes: row.notes ?? "",
     imageStorageKey: row.image?.path ?? null,
     portalPath: row.portalToken ? `/s/${row.portalToken}` : null,
-    outstandingBalanceCents,
+    outstandingBalanceCents: ownBalance?.outstandingCents ?? 0,
     health: getClientHealth({
-      outstandingBalanceCents,
+      isOwing: balances.some((balance) => balance.outstandingCents > 0),
       invoiceCount: relatedResources.invoices
     }),
     deletedAt: row.deletedAt,

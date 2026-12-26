@@ -17,10 +17,10 @@ import {
 import i18n from "@/lib/i18n/i18n"
 
 import {
+  readAmountRangeParam,
   readArrayParam,
   readDateAt,
   readIntParam,
-  readNumberAt,
   readSortParam,
   readStringParam,
   refineAmounts,
@@ -414,8 +414,8 @@ export const proposalListQuerySchema = z.object({
   search: z.string().trim().default(""),
   statuses: z.array(z.enum(PROPOSAL_STATUS_VALUES)).default([]),
   clientIds: z.array(z.uuid()).default([]),
-  totalMin: z.number().int().nonnegative().nullable().default(null),
-  totalMax: z.number().int().nonnegative().nullable().default(null),
+  totalMin: z.string().refine(isAmountText).nullable().default(null),
+  totalMax: z.string().refine(isAmountText).nullable().default(null),
   validUntilFrom: z.coerce.date().nullable().catch(null),
   validUntilTo: z.coerce.date().nullable().catch(null),
   page: z.number().int().positive().catch(1),
@@ -426,7 +426,7 @@ export const proposalListQuerySchema = z.object({
 export type ProposalListQuery = z.infer<typeof proposalListQuerySchema>
 
 export function parseProposalListQuery(input: unknown): ProposalListQuery {
-  const total = readArrayParam(input, "total")
+  const [totalMin, totalMax] = readAmountRangeParam(input, "total")
   const validUntil = readArrayParam(input, "validUntil")
 
   return proposalListQuerySchema.parse({
@@ -435,8 +435,8 @@ export function parseProposalListQuery(input: unknown): ProposalListQuery {
       (PROPOSAL_STATUS_VALUES as readonly string[]).includes(value)
     ),
     clientIds: readArrayParam(input, "client").filter((value) => z.uuid().safeParse(value).success),
-    totalMin: readNumberAt(total, 0),
-    totalMax: readNumberAt(total, 1),
+    totalMin,
+    totalMax,
     validUntilFrom: readDateAt(validUntil, 0),
     validUntilTo: readDateAt(validUntil, 1),
     page: readIntParam(input, "page", 1),

@@ -1,3 +1,5 @@
+import { rankCurrencyTotals } from "@remit/core"
+
 import { type ProposalStatus } from "../schemas"
 
 export type ProposalSummaryInput = {
@@ -48,9 +50,7 @@ export function summarizeProposals(
     }
   }
 
-  const acceptedValueByCurrency = Array.from(acceptedTotals.entries())
-    .map(([currency, totalCents]) => ({ currency, totalCents }))
-    .sort((first, second) => second.totalCents - first.totalCents)
+  const acceptedValueByCurrency = rankCurrencyTotals(acceptedTotals)
 
   return {
     total: proposals.length,

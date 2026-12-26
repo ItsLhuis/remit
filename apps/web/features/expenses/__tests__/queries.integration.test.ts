@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, test, vi } from "vitest"
 
 import { makeClient, makeExpense, makeInvoice, makeProject, makeUpload } from "@/tests/factories"
+import { toStoredAmount } from "@/tests/support/storedAmount"
 
 import { parseExpenseListQuery } from "../schemas"
 
@@ -195,6 +196,38 @@ describe("expense filters", () => {
     const result = await listWith({})
 
     expect(result.rows[0]?.rebillableCents).toBe(9_007_199_254_740_991)
+  })
+})
+
+describe("expense amounts in several currencies", () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+
+    mocks.getSession.mockResolvedValue(null)
+  })
+
+  test("are sorted by the number a person reads", async () => {
+    for (const [typed, currency] of [
+      ["500", "JPY"],
+      ["400.00", "EUR"],
+      ["5.00", "EUR"],
+      ["1.250", "KWD"]
+    ] as const) {
+      await makeExpense({
+        description: `${typed} ${currency}`,
+        currency,
+        amountCents: toStoredAmount(typed, currency)
+      })
+    }
+
+    const result = await listWith({ sort: '[{"id":"amount","desc":true}]' })
+
+    expect(result.rows.map((row) => row.description)).toEqual([
+      "500 JPY",
+      "400.00 EUR",
+      "5.00 EUR",
+      "1.250 KWD"
+    ])
   })
 })
 

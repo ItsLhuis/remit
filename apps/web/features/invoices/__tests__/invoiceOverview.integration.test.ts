@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
 
 import { makeClient, makeInvoice, makeProject, makeSettings } from "@/tests/factories"
+import { toStoredAmount } from "@/tests/support/storedAmount"
 
 const NOW = new Date("2026-08-02T12:00:00.000Z")
 
@@ -301,4 +302,71 @@ describe("getInvoiceOverviewPageData", () => {
       liveClient.name
     ])
   })
+})
+
+describe("the totals of invoices in several currencies", () => {
+  // Each invoice is numbered by what it is worth, and each is newer than the one before.
+  async function makeInvoicesWorth(...totals: [typed: string, currency: string][]) {
+    await makeSettings()
+
+    const client = await makeClient()
+
+    for (const [index, [typed, currency]] of totals.entries()) {
+      await makeInvoice({
+        clientId: client.id,
+        number: `${typed} ${currency}`,
+        status: "sent",
+        currency,
+        totalCents: toStoredAmount(typed, currency),
+        createdAt: new Date(Date.UTC(2026, 6, index + 1))
+      })
+    }
+  }
+
+  async function listNumbers(searchParams: Record<string, string>) {
+    const { getInvoiceOverviewPageData } = await import("../overviewQueries")
+
+    const data = await getInvoiceOverviewPageData(searchParams)
+
+    expect(data.rowCount).toBe(data.invoices.length)
+
+    return data.invoices.map((invoice) => invoice.number)
+  }
+
+  test("are filtered by the number a person reads", async () => {
+    await makeInvoicesWorth(["500", "JPY"], ["500.00", "EUR"], ["5.00", "EUR"], ["1.250", "KWD"])
+
+    expect(await listNumbers({ total: "100,600" })).toEqual(["500.00 EUR", "500 JPY"])
+    expect(await listNumbers({ total: ",5" })).toEqual(["1.250 KWD", "5.00 EUR"])
+    expect(await listNumbers({ total: "5.01," })).toEqual(["500.00 EUR", "500 JPY"])
+    expect(await listNumbers({ total: "1.25,1.25" })).toEqual(["1.250 KWD"])
+  })
+
+  test.each(["total", "outstanding"])(
+    "are sorted by the number a person reads, the newest first when it is the same (%s)",
+    async (column) => {
+      await makeInvoicesWorth(
+        ["500", "JPY"],
+        ["500.00", "EUR"],
+        ["400.00", "EUR"],
+        ["5.00", "EUR"],
+        ["1.250", "KWD"]
+      )
+
+      expect(await listNumbers({ sort: `[{"id":"${column}","desc":true}]` })).toEqual([
+        "500.00 EUR",
+        "500 JPY",
+        "400.00 EUR",
+        "5.00 EUR",
+        "1.250 KWD"
+      ])
+      expect(await listNumbers({ sort: `[{"id":"${column}","desc":false}]` })).toEqual([
+        "1.250 KWD",
+        "5.00 EUR",
+        "400.00 EUR",
+        "500.00 EUR",
+        "500 JPY"
+      ])
+    }
+  )
 })

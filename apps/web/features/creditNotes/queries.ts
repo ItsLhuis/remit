@@ -19,6 +19,7 @@ import { alias } from "drizzle-orm/pg-core"
 import { normalizeDecimal, toPlainDecimal } from "@remit/core"
 
 import { database } from "@/database"
+import { toMajorUnitsSql } from "@/database/majorUnits"
 import { clients, creditNotes, invoices, lineItems, projects, taxRates } from "@/database/schema"
 
 import { getInvoiceOutstandingCents } from "@/features/invoices"
@@ -52,6 +53,8 @@ import {
 // `clients` table is also joined directly for an invoice raised straight against a client, and an
 // invoice may have either link, or both.
 const projectClients = alias(clients, "credit_note_project_clients")
+
+const totalMajorUnits = toMajorUnitsSql(creditNotes.totalCents, creditNotes.currency)
 
 type LineItemRow = typeof lineItems.$inferSelect
 
@@ -245,7 +248,7 @@ async function listCreditNoteOverview(
     invoice: invoices.number,
     client: sql`coalesce(${clients.name}, ${projectClients.name})`,
     issuedAt: creditNotes.issuedAt,
-    total: creditNotes.totalCents
+    total: totalMajorUnits
   }
 
   const sort = query.sort.length > 0 ? query.sort : [...CREDIT_NOTE_OVERVIEW_DEFAULT_SORT]
@@ -378,8 +381,8 @@ function getCreditNoteOverviewWhereClause(query: CreditNoteOverviewQuery): SQL |
     if (clientCondition) conditions.push(clientCondition)
   }
 
-  if (query.totalMin !== null) conditions.push(gte(creditNotes.totalCents, query.totalMin))
-  if (query.totalMax !== null) conditions.push(lte(creditNotes.totalCents, query.totalMax))
+  if (query.totalMin !== null) conditions.push(gte(totalMajorUnits, query.totalMin))
+  if (query.totalMax !== null) conditions.push(lte(totalMajorUnits, query.totalMax))
 
   if (query.issuedFrom) conditions.push(gte(creditNotes.issuedAt, query.issuedFrom))
   if (query.issuedTo) conditions.push(lte(creditNotes.issuedAt, query.issuedTo))

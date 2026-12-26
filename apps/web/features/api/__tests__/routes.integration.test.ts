@@ -17,10 +17,12 @@ import {
   makeMember,
   makeOrganization,
   makeProject,
+  makeSettings,
   makeTimeEntry,
   makeUser
 } from "@/tests/factories"
 import { database } from "@/tests/integration/database"
+import { toStoredAmount } from "@/tests/support/storedAmount"
 
 const mocks = vi.hoisted(() => ({
   consume: vi.fn()
@@ -114,6 +116,41 @@ describe("public API reads", () => {
     expect(response.status).toBe(200)
     expect(JSON.parse(text).data.id).toBe(client.id)
     expect(text).not.toContain("Private note")
+  })
+
+  test("returns a client's balance in its own currency, the default one when it has none", async () => {
+    const { token } = await makeCaller("owner", ["clients:read"])
+
+    await makeSettings({ defaultCurrency: "JPY" })
+
+    const client = await makeClient({ currency: null })
+
+    await makeInvoice({
+      clientId: client.id,
+      status: "sent",
+      currency: "EUR",
+      totalCents: toStoredAmount("500.00", "EUR")
+    })
+    await makeInvoice({
+      clientId: client.id,
+      status: "sent",
+      currency: "JPY",
+      totalCents: toStoredAmount("300", "JPY")
+    })
+
+    const { GET } = await import("@/app/api/v1/clients/[id]/route")
+
+    const list = await getClients("/api/v1/clients", token.token)
+    const detail = await GET(apiRequest(`/api/v1/clients/${client.id}`, token.token), {
+      params: Promise.resolve({ id: client.id })
+    })
+    const balance = {
+      currency: "JPY",
+      outstandingBalanceCents: toStoredAmount("300", "JPY")
+    }
+
+    expect(await list.json()).toMatchObject({ data: [balance], pagination: { total: 1 } })
+    expect(await detail.json()).toMatchObject({ data: balance })
   })
 
   test("lists a project with the largest budget and rate that can be saved", async () => {

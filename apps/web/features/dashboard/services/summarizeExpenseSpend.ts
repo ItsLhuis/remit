@@ -1,4 +1,5 @@
-import { toCurrencyTotals, type CurrencyTotal } from "./currencyTotals"
+import { rankCurrencyTotals, type CurrencyTotal } from "@remit/core"
+
 import { isWithinWindow, type DashboardWindow } from "./dashboardPeriod"
 
 export type ExpenseSpendRow = {
@@ -31,5 +32,5 @@ export function summarizeExpenseSpend(
     count += 1
   }
 
-  return { period: toCurrencyTotals(totals), count }
+  return { period: rankCurrencyTotals(totals), count }
 }

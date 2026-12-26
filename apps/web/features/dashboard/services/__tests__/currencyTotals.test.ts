@@ -1,29 +1,10 @@
 import { describe, expect, test } from "vitest"
 
-import {
-  getCurrencyTotal,
-  resolvePrimaryCurrency,
-  toCurrencyTotals,
-  type CurrencyTotal
-} from "../currencyTotals"
+import { type CurrencyTotal } from "@remit/core"
 
-describe("toCurrencyTotals", () => {
-  test("orders currencies by value, largest first", () => {
-    const totals = toCurrencyTotals(
-      new Map([
-        ["EUR", 500],
-        ["USD", 9000],
-        ["GBP", 1200]
-      ])
-    )
+import { toStoredAmount } from "@/tests/support/storedAmount"
 
-    expect(totals.map((total) => total.currency)).toEqual(["USD", "GBP", "EUR"])
-  })
-
-  test("returns an empty list when there is nothing to total", () => {
-    expect(toCurrencyTotals(new Map())).toEqual([])
-  })
-})
+import { getCurrencyTotal, resolvePrimaryCurrency } from "../currencyTotals"
 
 describe("getCurrencyTotal", () => {
   const totals: CurrencyTotal[] = [
@@ -54,6 +35,21 @@ describe("resolvePrimaryCurrency", () => {
     )
 
     expect(primary).toEqual({ currency: "EUR", otherCurrencyCount: 1 })
+  })
+
+  test("picks 500 JPY over 400.00 EUR and 1.250 KWD", () => {
+    const primary = resolvePrimaryCurrency(
+      [
+        [{ currency: "EUR", totalCents: toStoredAmount("400.00", "EUR") }],
+        [
+          { currency: "KWD", totalCents: toStoredAmount("1.250", "KWD") },
+          { currency: "JPY", totalCents: toStoredAmount("500", "JPY") }
+        ]
+      ],
+      "GBP"
+    )
+
+    expect(primary).toEqual({ currency: "JPY", otherCurrencyCount: 2 })
   })
 
   test("falls back to the instance default when no money is recorded at all", () => {

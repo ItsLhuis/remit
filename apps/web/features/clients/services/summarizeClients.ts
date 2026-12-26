@@ -1,3 +1,5 @@
+import { rankCurrencyTotals } from "@remit/core"
+
 import { getClientHealth } from "./clientHealth"
 
 const NEW_CLIENT_WINDOW_DAYS = 30
@@ -5,10 +7,21 @@ const MILLISECONDS_PER_DAY = 24 * 60 * 60 * 1000
 const ACQUISITION_TREND_MONTHS = 6
 
 export type ClientSummaryRow = {
-  currency: string
+  id: string
   createdAt: Date
-  outstandingBalanceCents: number
   invoiceCount: number
+}
+
+// What one client owes in one currency. A client has a row for each currency it is billed in.
+export type ClientBalanceRow = {
+  clientId: string
+  currency: string
+  outstandingCents: number
+}
+
+export type ClientsSummaryInput = {
+  clients: readonly ClientSummaryRow[]
+  balances: readonly ClientBalanceRow[]
 }
 
 export type OutstandingByCurrency = {
@@ -38,50 +51,49 @@ export type ClientsSummary = {
   acquisitionTrend: ClientAcquisitionPoint[]
 }
 
+// Clients are counted from their own rows and never from the balances, or a client that owes in two
+// currencies would count twice.
 export function summarizeClients(
-  rows: readonly ClientSummaryRow[],
+  { clients, balances }: ClientsSummaryInput,
   now: Date,
   windowDays = NEW_CLIENT_WINDOW_DAYS
 ): ClientsSummary {
   const newThreshold = now.getTime() - windowDays * MILLISECONDS_PER_DAY
 
+  const owingClientIds = new Set<string>()
   const outstandingTotals = new Map<string, number>()
   const healthDistribution: ClientHealthDistribution = { owing: 0, settled: 0, dormant: 0 }
 
-  let owingClients = 0
   let newClients = 0
 
-  for (const row of rows) {
-    if (row.createdAt.getTime() >= newThreshold) newClients += 1
+  for (const { clientId, currency, outstandingCents } of balances) {
+    if (outstandingCents <= 0) continue
 
-    if (row.outstandingBalanceCents > 0) {
-      owingClients += 1
-      outstandingTotals.set(
-        row.currency,
-        (outstandingTotals.get(row.currency) ?? 0) + row.outstandingBalanceCents
-      )
-    }
+    owingClientIds.add(clientId)
+    outstandingTotals.set(currency, (outstandingTotals.get(currency) ?? 0) + outstandingCents)
+  }
+
+  for (const client of clients) {
+    if (client.createdAt.getTime() >= newThreshold) newClients += 1
 
     const health = getClientHealth({
-      outstandingBalanceCents: row.outstandingBalanceCents,
-      invoiceCount: row.invoiceCount
+      isOwing: owingClientIds.has(client.id),
+      invoiceCount: client.invoiceCount
     })
 
     healthDistribution[health] += 1
   }
 
-  const outstandingByCurrency = Array.from(outstandingTotals.entries())
-    .map(([currency, totalCents]) => ({ currency, totalCents }))
-    .sort((first, second) => second.totalCents - first.totalCents)
+  const outstandingByCurrency = rankCurrencyTotals(outstandingTotals)
 
   return {
-    totalClients: rows.length,
-    owingClients,
+    totalClients: clients.length,
+    owingClients: healthDistribution.owing,
     newClients,
     outstandingByCurrency,
     hasSingleCurrency: outstandingByCurrency.length <= 1,
     healthDistribution,
-    acquisitionTrend: buildAcquisitionTrend(rows, now)
+    acquisitionTrend: buildAcquisitionTrend(clients, now)
   }
 }
 

@@ -1,5 +1,7 @@
 import { describe, expect, test } from "vitest"
 
+import { toStoredAmount } from "@/tests/support/storedAmount"
+
 import { summarizeCreditNotes, type CreditNoteSummaryInput } from "../summarizeCreditNotes"
 
 function makeCreditNote(overrides?: Partial<CreditNoteSummaryInput>): CreditNoteSummaryInput {
@@ -100,5 +102,15 @@ describe("summarizeCreditNotes", () => {
     ])
 
     expect(summary.averageCents).toBe(9_007_199_254_740_991)
+  })
+
+  test("leads with 500 JPY before 400.00 EUR, and averages the JPY", () => {
+    const summary = summarizeCreditNotes([
+      makeCreditNote({ currency: "EUR", totalCents: toStoredAmount("400.00", "EUR") }),
+      makeCreditNote({ currency: "JPY", totalCents: toStoredAmount("500", "JPY") })
+    ])
+
+    expect(summary.creditedByCurrency.map(({ currency }) => currency)).toEqual(["JPY", "EUR"])
+    expect(summary.averageCents).toBe(toStoredAmount("500", "JPY"))
   })
 })

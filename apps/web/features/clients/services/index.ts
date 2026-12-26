@@ -18,7 +18,9 @@ export {
 
 export {
   summarizeClients,
+  type ClientBalanceRow,
   type ClientsSummary,
+  type ClientsSummaryInput,
   type ClientSummaryRow,
   type OutstandingByCurrency
 } from "./summarizeClients"
@@ -30,6 +32,8 @@ export {
   type ClientInvoiceTrendRow,
   type ClientTrendCountRow
 } from "./buildClientBillingTrend"
+
+export { getOutstandingShares } from "./outstandingShares"
 
 export { summarizePortalOutstanding, type PortalOutstandingRow } from "./portalStatement"
 

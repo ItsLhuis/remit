@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest"
 
 import { makeClient, makeProject, makeProposal, makeSettings } from "@/tests/factories"
+import { toStoredAmount } from "@/tests/support/storedAmount"
 
 async function makeOverviewFixture() {
   await makeSettings()
@@ -183,4 +184,41 @@ describe("getProposalOverviewPageData", () => {
     expect(byNumber.rowCount).toBe(1)
     expect(byNothing.rowCount).toBe(0)
   })
+})
+
+test("filters and sorts totals in several currencies by the number a person reads", async () => {
+  await makeSettings()
+
+  const project = await makeProject()
+
+  for (const [typed, currency] of [
+    ["500", "JPY"],
+    ["400.00", "EUR"],
+    ["5.00", "EUR"],
+    ["1.250", "KWD"]
+  ] as const) {
+    await makeProposal({
+      projectId: project.id,
+      number: `${typed} ${currency}`,
+      currency,
+      totalCents: toStoredAmount(typed, currency)
+    })
+  }
+
+  const { getProposalOverviewPageData } = await import("../overviewQueries")
+
+  const filtered = await getProposalOverviewPageData({ total: "100,600" })
+  const sorted = await getProposalOverviewPageData({ sort: '[{"id":"total","desc":true}]' })
+
+  expect(filtered.rowCount).toBe(2)
+  expect(filtered.proposals.map((proposal) => proposal.number).toSorted()).toEqual([
+    "400.00 EUR",
+    "500 JPY"
+  ])
+  expect(sorted.proposals.map((proposal) => proposal.number)).toEqual([
+    "500 JPY",
+    "400.00 EUR",
+    "5.00 EUR",
+    "1.250 KWD"
+  ])
 })

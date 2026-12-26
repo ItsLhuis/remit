@@ -1,10 +1,10 @@
 import { describe, expect, test } from "vitest"
 
 import {
+  readAmountRangeParam,
   readArrayParam,
   readDateAt,
   readIntParam,
-  readNumberAt,
   readSortParam,
   readStringParam
 } from "../searchParams"
@@ -63,17 +63,26 @@ describe("readIntParam", () => {
   })
 })
 
-describe("readNumberAt", () => {
-  test("returns the parsed number at the index", () => {
-    const result = readNumberAt(["100", "500"], 1)
-
-    expect(result).toBe(500)
+describe("readAmountRangeParam", () => {
+  test("returns both bounds as they were typed", () => {
+    expect(readAmountRangeParam({ total: "99.50, 90071992547409.93" }, "total")).toEqual([
+      "99.50",
+      "90071992547409.93"
+    ])
   })
 
-  test("returns null when the entry is absent, empty, or not a number", () => {
-    expect(readNumberAt([], 0)).toBeNull()
-    expect(readNumberAt([""], 0)).toBeNull()
-    expect(readNumberAt(["none"], 0)).toBeNull()
+  test("keeps the place of a bound when the other is empty", () => {
+    expect(readAmountRangeParam({ total: ",600" }, "total")).toEqual([null, "600"])
+    expect(readAmountRangeParam({ total: "100," }, "total")).toEqual(["100", null])
+  })
+
+  test("writes out a number that the input accepts in another notation", () => {
+    expect(readAmountRangeParam({ total: ".5,1e3" }, "total")).toEqual(["0.5", "1000"])
+  })
+
+  test("drops a bound that is negative or not a number, and both when there are none", () => {
+    expect(readAmountRangeParam({ total: "-5,none" }, "total")).toEqual([null, null])
+    expect(readAmountRangeParam({}, "total")).toEqual([null, null])
   })
 })
 

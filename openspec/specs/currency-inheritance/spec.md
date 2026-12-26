@@ -2,9 +2,9 @@
 
 What Remit does with an amount that has no currency of its own but takes the one of another record,
 when it meets a record in a different currency. It covers the amounts of a project and the work on
-it, the hourly rate that work inherits, clients that have no currency, and the amounts of the
-late-fee settings. What a change of one of these currencies does to the amounts is in
-`currency-changes`.
+it, the hourly rate that work inherits, clients that have no currency, the balance of a client that
+is billed in several, and the amounts of the late-fee settings. What a change of one of these
+currencies does to the amounts is in `currency-changes`.
 
 ## Status
 
@@ -123,6 +123,33 @@ client list, with its currency filter and its sort, on its page, in its form and
 <!-- prettier-ignore -->
 Enforced by: `apps/web/features/clients/__tests__/queries.integration.test.ts` `apps/web/features/clients/__tests__/mutations.integration.test.ts` `apps/web/features/clients/components/__tests__/ClientForm.currency.test.tsx`
 
+### Requirement: The balance of a client is in the currency of the client
+
+The balance of a client SHALL be what it owes on its invoices in its own currency, or in the default
+currency when it has none. The client list, with its filter and its sort, the page of the client and
+the public API, whose description SHALL say so, SHALL show that balance.
+
+- An invoice in another currency SHALL NOT be in the balance, nor in the amounts billed each month
+  on the page of the client.
+- A client that owes anything, in any currency, SHALL read as owing, and the filter for clients that
+  owe SHALL find it.
+- The summary above the list SHALL total what clients owe in each currency, and SHALL count a client
+  that owes in several once.
+
+#### Scenario: A client that owes in two currencies
+
+- WHEN a client in JPY owes 300 JPY on one invoice and 500.00 EUR on another
+- THEN its balance is 300 JPY and it reads as owing, and the summary counts one client that owes and
+  lists 500.00 EUR and 300 JPY
+
+#### Scenario: A client that owes only in another currency
+
+- WHEN a client in JPY owes 500.00 EUR and nothing else
+- THEN its balance is 0 JPY and it reads as owing
+
+<!-- prettier-ignore -->
+Enforced by: `apps/web/features/clients/__tests__/queries.integration.test.ts` `apps/web/features/clients/services/__tests__/summarizeClients.test.ts` `apps/web/features/clients/services/__tests__/buildClientBillingTrend.test.ts` `apps/web/features/api/__tests__/routes.integration.test.ts` `apps/web/features/api/__tests__/openapi.integration.test.ts`
+
 ### Requirement: A late fee is never charged from an amount in another currency
 
 The fixed late fee and the cap of a percentage late fee are in the default currency of the instance,
@@ -179,6 +206,10 @@ order, until the write commits, and a change to any of them waits.
 The form of a client gets two currencies (`ClientFormData`): the one it shows, and the one the row
 holds, which is null for a client that follows the default.
 
+`getClientOutstandingSubquery` (`apps/web/features/clients/queryFragments.ts`) gives what each
+client owes in each currency it is billed in. The list, the page of the client and the public API
+take the row in the client's currency, and the summary takes them all.
+
 `apps/web/features/invoices/lateFees.ts` charges late fees as part of the nightly
 `invoice.overdue.sweep` job. Each run reads the policy and the default currency from the settings,
 and `assessLateFee` (`services/lateFee.ts`) decides on each invoice. It checks the currency last, so
@@ -211,6 +242,13 @@ and leaving the client with no currency, when saving the form stores what it sho
 Unlike a late fee (D1), a rate is a number the owner chose to charge, and the time list shows it in
 the currency of the project. Rejected: skipping the rate, which logs time at zero whenever a client
 and a project differ in currency; converting it by worth, for which Remit has no exchange rates.
+
+### D4: The balance of a client has one currency
+
+A client has one row in the list, with room for one amount. What it owes in another currency is in
+the summary and on the invoices, and the client still reads as owing. Rejected: adding up every
+invoice, which shows 500.00 EUR as part of an amount in yen; converting them, for which Remit has no
+exchange rates; one balance per currency on the row, which needs a design of its own.
 
 ## Known limits
 

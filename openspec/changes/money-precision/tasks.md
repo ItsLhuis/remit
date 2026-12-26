@@ -309,7 +309,7 @@ Each is `draft`.
   - Verify:
     `IT features/settings/business features/settings/invoicing features/setup features/projects`
 
-- [ ] 19. Compare and add amounts of different currencies correctly
+- [x] 19. Compare and add amounts of different currencies correctly
   - Do: design "Comparing and adding currencies":
     - `database/majorUnits.ts`, the four range filters, the sorts on totals and on expense amounts,
       `DataTableRangeFilter`, the dashboard's leading currency, the four summaries and the bar

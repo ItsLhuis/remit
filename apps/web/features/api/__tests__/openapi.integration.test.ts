@@ -77,6 +77,18 @@ test("documents the quantity and the unit price of an invoice line as decimal te
   })
 })
 
+test("documents that the balance of a client is in its currency only", () => {
+  const balance = {
+    type: "integer",
+    description: expect.stringContaining("An invoice in another currency is not counted")
+  }
+
+  expect(getOpenApiDocument().components?.schemas).toMatchObject({
+    Client: { properties: { outstandingBalanceCents: balance } },
+    ClientDetail: { properties: { outstandingBalanceCents: balance } }
+  })
+})
+
 test("restates the database's token scope enum exactly", () => {
   expect([...API_TOKEN_SCOPES]).toEqual(apiTokenScope.enumValues)
 })

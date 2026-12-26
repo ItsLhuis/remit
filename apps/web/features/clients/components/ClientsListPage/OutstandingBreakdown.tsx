@@ -6,7 +6,7 @@ import { useTranslation } from "@/lib/i18n"
 
 import { Typography } from "@/components/ui"
 
-import { type ClientsSummary } from "../../services"
+import { getOutstandingShares, type ClientsSummary } from "../../services"
 
 const OUTSTANDING_RAMP = ["var(--chart-5)", "var(--chart-4)", "var(--chart-3)", "var(--chart-2)"]
 
@@ -30,11 +30,7 @@ const OutstandingBreakdown = ({ items, owingClients, locale }: OutstandingBreakd
     )
   }
 
-  // Minor units summed across different currencies, which is meaningless as money and is only ever
-  // a denominator for the ribbon widths below — the bar is `aria-hidden` and each segment prints
-  // its own amount with its own currency code. Nothing derived from this is shown to the user, so
-  // it never surfaces as a mixed-currency total.
-  const total = items.reduce((sum, item) => sum + item.totalCents, 0)
+  const shares = getOutstandingShares(items)
 
   return (
     <div className="mt-auto flex flex-col gap-2">
@@ -44,7 +40,7 @@ const OutstandingBreakdown = ({ items, owingClients, locale }: OutstandingBreakd
             key={item.currency}
             className="h-full"
             style={{
-              width: total > 0 ? `${(item.totalCents / total) * 100}%` : "0%",
+              width: `${shares[index]}%`,
               backgroundColor: OUTSTANDING_RAMP[index % OUTSTANDING_RAMP.length]
             }}
           />

@@ -23,8 +23,9 @@ export function isOutstandingInvoiceStatus(status: OutstandingInvoiceStatus): bo
 //
 // Each invoice contributes `getInvoiceOutstandingCents` — the one definition, credit notes netted and
 // clamped per invoice — so an invoice paid or credited beyond its total adds nothing rather than
-// hiding what another invoice of the same client still owes. `queryFragments.ts`'s
-// `getClientOutstandingSubquery` is the SQL form of this sum and must stay equal to it.
+// hiding what another invoice of the same client still owes. The invoices are all in one currency.
+// `queryFragments.ts`'s `getClientOutstandingSubquery` is the SQL form of this sum, for each currency
+// of a client, and must stay equal to it.
 export function calculateOutstandingBalanceCents(
   invoices: readonly OutstandingInvoiceInput[]
 ): number {

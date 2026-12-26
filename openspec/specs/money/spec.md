@@ -1,8 +1,8 @@
 # Money
 
 The rules for currencies and amounts: which currencies a record can take, how many decimals each one
-has, how an amount is computed without losing a minor unit, and how it is written for a reader or a
-file. What a form accepts is in `amount-input`.
+has, how an amount is computed without losing a minor unit, how amounts of several currencies are
+compared, and how one is written for a reader or a file. What a form accepts is in `amount-input`.
 
 ## Status
 
@@ -71,8 +71,9 @@ Enforced by: `packages/core/__tests__/currencies.test.ts` `packages/core/__tests
 
 The money operations of `packages/core` SHALL compute from integers and decimal text, never from a
 float, SHALL round once, half away from zero, and SHALL refuse a malformed value, a value with more
-decimals than its kind allows and an amount outside the safe integer range. The exception to the
-rounding is an amount split over lines, whose shares SHALL be rounded so that they add up to it.
+decimals than its kind allows and, except to compare it with another, an amount outside the safe
+integer range. The exception to the rounding is an amount split over lines, whose shares SHALL be
+rounded so that they add up to it.
 
 #### Scenario: A price that floats round down
 
@@ -94,12 +95,45 @@ rounding is an amount split over lines, whose shares SHALL be rounded so that th
 - WHEN the amount an operation would return is above 9,007,199,254,740,991 minor units
 - THEN the operation fails instead of returning the nearest number
 
-#### Scenario: Amounts in two currencies
-
-- WHEN 500 JPY is compared with 5.00 EUR
-- THEN 500 JPY is the larger, because the numbers are compared in major units and not converted
-
 Enforced by: `packages/core/__tests__/decimal.test.ts` `packages/core/__tests__/money.test.ts`
+
+### Requirement: Amounts in different currencies are compared in major units and never added
+
+Where amounts of several currencies are sorted, filtered or ranked together, they SHALL be compared
+by the number a person reads, not by the integer that is stored and not by what they are worth. No
+total SHALL add amounts of different currencies.
+
+- The filters on the totals of invoices, proposals and credit notes and on the balances of clients
+  SHALL take their bounds in major units, decimals included, and apply them to every currency.
+- A bound in the address of a page that is not an amount SHALL be left out, and the other one SHALL
+  still apply.
+- The dashboard, a report and the summaries of invoices, proposals, credit notes and clients SHALL
+  lead with the currency whose total is the largest number, even when a total is too large to be an
+  amount.
+
+#### Scenario: A filter on the total
+
+- WHEN the invoices are 500 JPY, 500.00 EUR and 5.00 EUR, and the list is filtered from 100 to 600
+- THEN it shows 500 JPY and 500.00 EUR
+
+#### Scenario: A filter with no minimum
+
+- WHEN only a maximum of 5 is typed for the same invoices
+- THEN the list shows 5.00 EUR
+
+#### Scenario: A sort by amount
+
+- WHEN invoices or expenses of 5.00 EUR, 500 JPY and 400.00 EUR are sorted by amount, the largest
+  first
+- THEN they read 500 JPY, 400.00 EUR and 5.00 EUR
+
+#### Scenario: A summary of two currencies
+
+- WHEN 400.00 EUR and 500 JPY are unpaid
+- THEN the summary of the invoices leads with 500 JPY and says that there is another currency
+
+<!-- prettier-ignore -->
+Enforced by: `packages/core/__tests__/money.test.ts` `apps/web/database/__tests__/majorUnits.integration.test.ts` `apps/web/database/__tests__/amountScale.integration.test.ts` `apps/web/lib/utils/__tests__/searchParams.test.ts` `apps/web/components/ui/DataTable/__tests__/DataTableRangeFilter.test.tsx` `apps/web/features/invoices/__tests__/invoiceOverview.integration.test.ts` `apps/web/features/invoices/components/ClientInvoicesPanel/__tests__/ClientInvoicesPanel.test.tsx` `apps/web/features/proposals/__tests__/proposalOverview.integration.test.ts` `apps/web/features/creditNotes/__tests__/queries.integration.test.ts` `apps/web/features/clients/__tests__/queries.integration.test.ts` `apps/web/features/expenses/__tests__/queries.integration.test.ts` `apps/web/features/dashboard/services/__tests__/currencyTotals.test.ts` `apps/web/features/reports/services/__tests__/reportTable.test.ts`
 
 ### Requirement: Displayed digits follow the table
 
@@ -189,10 +223,14 @@ reads or writes a stored amount in a currency asks it; today it is two decimals 
 `getCurrencyDigits` says how many decimals the currency has. `toMajorUnits` turns an amount into the
 decimal string that `Intl` formats.
 
+`compareAmounts` compares two amounts, and `rankCurrencyTotals` orders a summary with it.
+`toMajorUnitsSql` (`apps/web/database/majorUnits.ts`) does the same for the lists that PostgreSQL
+sorts and filters. It takes the scale of each currency from `getAmountDigits` too.
+
 `formatCurrency`, `formatCompactCurrency` and `formatCentsForFile` also show a number that is not an
 amount, such as the sum of many credit notes or of much unbilled work beyond the safe range, instead
-of failing the page or the export that shows it. The operations and `toMajorUnits` refuse such a
-number.
+of failing the page or the export that shows it, and `compareAmounts` takes one. The other
+operations and `toMajorUnits` refuse such a number.
 
 Every page, document, report and CSV file shows quantities and percentages without trailing zeros.
 The public API returns a percentage as a number, which holds every one. A data export holds the text

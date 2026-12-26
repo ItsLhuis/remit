@@ -10,6 +10,7 @@ const NOW = new Date("2026-06-08T12:00:00.000Z")
 
 function makeInput(overrides: Partial<ClientBillingTrendInput> = {}): ClientBillingTrendInput {
   return {
+    currency: "EUR",
     invoices: [],
     projects: [],
     recurringInvoices: [],
@@ -20,6 +21,7 @@ function makeInput(overrides: Partial<ClientBillingTrendInput> = {}): ClientBill
 function makeRow(overrides: Partial<ClientInvoiceTrendRow> = {}): ClientInvoiceTrendRow {
   return {
     createdAt: new Date("2026-06-01T00:00:00.000Z"),
+    currency: "EUR",
     totalCents: 0,
     ...overrides
   }
@@ -63,6 +65,20 @@ test("sums billed cents and counts invoices within each month", () => {
     projectCount: 0,
     recurringCount: 0
   })
+})
+
+test("counts an invoice in another currency without adding its amount", () => {
+  const input = makeInput({
+    currency: "JPY",
+    invoices: [
+      makeRow({ currency: "JPY", totalCents: 300 }),
+      makeRow({ currency: "EUR", totalCents: 50000 })
+    ]
+  })
+
+  const trend = buildClientBillingTrend(input, NOW)
+
+  expect(trend.at(-1)).toMatchObject({ billedCents: 300, invoiceCount: 2 })
 })
 
 test("counts projects and recurring invoices created within each month", () => {

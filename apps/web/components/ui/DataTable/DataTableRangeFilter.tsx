@@ -18,12 +18,6 @@ type DataTableRangeFilterProps<TData extends DataTableRowData, TValue> = {
   title: string
 }
 
-const centsToMajor = (cents?: string): string =>
-  cents && cents !== "" ? String(Number(cents) / 100) : ""
-
-const majorToCents = (major: string): string =>
-  major.trim() === "" ? "" : String(Math.round(Number(major) * 100))
-
 const DataTableRangeFilter = <TData extends DataTableRowData, TValue>({
   column,
   title
@@ -33,8 +27,8 @@ const DataTableRangeFilter = <TData extends DataTableRowData, TValue>({
   const [min = "", max = ""] = (column.getFilterValue() as string[] | undefined) ?? []
   const hasValue = min !== "" || max !== ""
 
-  const [localMin, setLocalMin] = useState(() => centsToMajor(min))
-  const [localMax, setLocalMax] = useState(() => centsToMajor(max))
+  const [localMin, setLocalMin] = useState(min)
+  const [localMax, setLocalMax] = useState(max)
 
   const [externalFilter, setExternalFilter] = useState({ min, max })
 
@@ -49,10 +43,7 @@ const DataTableRangeFilter = <TData extends DataTableRowData, TValue>({
 
   useEffect(() => {
     const timer = setTimeout(() => {
-      const minCents = majorToCents(localMin)
-      const maxCents = majorToCents(localMax)
-
-      if (minCents === "" && maxCents === "") {
+      if (localMin === "" && localMax === "") {
         if (column.getFilterValue() !== undefined) {
           column.setFilterValue(undefined)
         }
@@ -60,7 +51,7 @@ const DataTableRangeFilter = <TData extends DataTableRowData, TValue>({
         return
       }
 
-      column.setFilterValue([minCents, maxCents])
+      column.setFilterValue([localMin, localMax])
     }, 400)
 
     return () => clearTimeout(timer)
@@ -79,7 +70,7 @@ const DataTableRangeFilter = <TData extends DataTableRowData, TValue>({
                 className="mx-0.5 data-[orientation=vertical]:h-4"
               />
               <Badge variant="secondary" className="rounded-sm px-1 font-normal">
-                {`${centsToMajor(min) || "..."} – ${centsToMajor(max) || "..."}`}
+                {`${min || "..."} – ${max || "..."}`}
               </Badge>
             </Fragment>
           ) : null}

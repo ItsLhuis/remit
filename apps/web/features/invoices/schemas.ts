@@ -17,10 +17,10 @@ import {
 import i18n from "@/lib/i18n/i18n"
 
 import {
+  readAmountRangeParam,
   readArrayParam,
   readDateAt,
   readIntParam,
-  readNumberAt,
   readSortParam,
   readStringParam,
   refineAmounts,
@@ -385,8 +385,8 @@ const invoiceOverviewQuerySchema = z.object({
   search: z.string().trim().default(""),
   statuses: z.array(z.enum(INVOICE_VIEW_STATUS_VALUES)).default([]),
   clientIds: z.array(z.uuid()).default([]),
-  totalMin: z.number().int().nonnegative().nullable().default(null),
-  totalMax: z.number().int().nonnegative().nullable().default(null),
+  totalMin: z.string().refine(isAmountText).nullable().default(null),
+  totalMax: z.string().refine(isAmountText).nullable().default(null),
   issueFrom: z.coerce.date().nullable().catch(null),
   issueTo: z.coerce.date().nullable().catch(null),
   dueFrom: z.coerce.date().nullable().catch(null),
@@ -402,7 +402,7 @@ export type InvoiceOverviewQuery = z.infer<typeof invoiceOverviewQuerySchema>
 // filterable column and names it after the column. Renaming a column id here without renaming it in
 // components/InvoicesOverviewPage/columns.tsx silently drops that filter on the server.
 export function parseInvoiceOverviewQuery(input: unknown): InvoiceOverviewQuery {
-  const total = readArrayParam(input, "total")
+  const [totalMin, totalMax] = readAmountRangeParam(input, "total")
   const issueDate = readArrayParam(input, "issueDate")
   const dueDate = readArrayParam(input, "dueDate")
 
@@ -412,8 +412,8 @@ export function parseInvoiceOverviewQuery(input: unknown): InvoiceOverviewQuery 
       (INVOICE_VIEW_STATUS_VALUES as readonly string[]).includes(value)
     ),
     clientIds: readArrayParam(input, "client").filter((value) => z.uuid().safeParse(value).success),
-    totalMin: readNumberAt(total, 0),
-    totalMax: readNumberAt(total, 1),
+    totalMin,
+    totalMax,
     issueFrom: readDateAt(issueDate, 0),
     issueTo: readDateAt(issueDate, 1),
     dueFrom: readDateAt(dueDate, 0),

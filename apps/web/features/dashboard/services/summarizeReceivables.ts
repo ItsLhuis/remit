@@ -1,6 +1,6 @@
-import { getInvoiceOutstandingCents } from "@/features/invoices/services"
+import { rankCurrencyTotals, type CurrencyTotal } from "@remit/core"
 
-import { toCurrencyTotals, type CurrencyTotal } from "./currencyTotals"
+import { getInvoiceOutstandingCents } from "@/features/invoices/services"
 
 export type ReceivableInvoiceRow = {
   currency: string
@@ -47,9 +47,9 @@ export function summarizeReceivables(rows: readonly ReceivableInvoiceRow[]): Rec
   }
 
   return {
-    outstanding: toCurrencyTotals(outstanding),
+    outstanding: rankCurrencyTotals(outstanding),
     outstandingCount,
-    overdue: toCurrencyTotals(overdue),
+    overdue: rankCurrencyTotals(overdue),
     overdueCount
   }
 }

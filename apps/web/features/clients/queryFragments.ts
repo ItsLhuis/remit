@@ -1,4 +1,4 @@
-import { and, count, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm"
+import { and, count, eq, gt, inArray, isNotNull, isNull, sql } from "drizzle-orm"
 
 import { database } from "@/database"
 import { clients, creditNotes, invoices } from "@/database/schema"
@@ -15,8 +15,9 @@ export function getClientCurrencySql(defaultCurrency: string) {
 // listClients, getClientsSummary and the detail read build the same ones and the file was at its
 // line ceiling. They are `.as()` subqueries rather than lateral joins so one client with a thousand
 // invoices does not turn the list read into a per-row aggregate.
-// What each client still owes: the sum over its sent and paid invoices of the one per-invoice
-// outstanding definition, credit notes netted and clamped per invoice. It is the SQL form of
+// What each client still owes, one row per currency it is billed in: the sum over its sent and paid
+// invoices of the one per-invoice outstanding definition, credit notes netted and clamped per
+// invoice. A read that wants one row per client joins on the currency too. It is the SQL form of
 // `services/calculateOutstandingBalance.ts`'s `calculateOutstandingBalanceCents`, and summing the
 // per-invoice figure rather than subtracting a client's payments from its invoice totals is what keeps
 // one over-credited invoice from hiding what another still owes. Payments are read through
@@ -41,6 +42,7 @@ export function getClientOutstandingSubquery() {
   return database
     .select({
       clientId: invoices.clientId,
+      currency: invoices.currency,
       outstandingCents:
         sql<number>`cast(coalesce(sum(greatest(${invoices.totalCents} - coalesce(${credited.creditedCents}, 0) - ${invoices.amountPaidCents}, 0)), 0) as bigint)`.as(
           "outstanding_cents"
@@ -55,8 +57,20 @@ export function getClientOutstandingSubquery() {
         inArray(invoices.status, OUTSTANDING_INVOICE_STATUSES)
       )
     )
-    .groupBy(invoices.clientId)
+    .groupBy(invoices.clientId, invoices.currency)
     .as("client_outstanding")
+}
+
+// The clients that owe anything in any currency, one row each. A balance alone cannot say it: a
+// client that owes only in another currency than its own has a balance of zero.
+export function getOwingClientsSubquery() {
+  const outstanding = getClientOutstandingSubquery()
+
+  return database
+    .selectDistinct({ clientId: outstanding.clientId })
+    .from(outstanding)
+    .where(gt(outstanding.outstandingCents, 0))
+    .as("owing_clients")
 }
 
 export function getClientInvoiceCountSubquery() {

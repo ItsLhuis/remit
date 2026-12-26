@@ -1,3 +1,5 @@
+import { isAmountText } from "@remit/core"
+
 // Readers for Next.js `searchParams`, which arrives as an untyped record whose values may be a
 // string, a repeated string array, or absent. Every list query parses through these before its Zod
 // schema, so a malformed URL degrades to the default instead of throwing.
@@ -36,14 +38,16 @@ export function readIntParam(input: unknown, key: string, fallback: number): num
   return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback
 }
 
-export function readNumberAt(values: string[], index: number): number | null {
-  const raw = values[index]
+// The bounds of a filter on an amount, in major units. They stay text, so that a query compares the
+// decimals that were typed and not the nearest floats. A bound is known by its place, so an empty
+// one still counts: ",600" is at most 600, not at least.
+export function readAmountRangeParam(
+  input: unknown,
+  key: string
+): [min: string | null, max: string | null] {
+  const [min, max] = readStringParam(input, key).split(",")
 
-  if (raw === undefined || raw === "") return null
-
-  const parsed = Number.parseInt(raw, 10)
-
-  return Number.isFinite(parsed) ? parsed : null
+  return [readAmount(min), readAmount(max)]
 }
 
 export function readDateAt(values: string[], index: number): Date | null {
@@ -68,4 +72,15 @@ export function readSortParam(input: unknown, fallback: unknown): unknown {
   } catch {
     return fallback
   }
+}
+
+// A number input also accepts ".5" and "1e3", which are not plain decimals.
+function readAmount(raw = ""): string | null {
+  const typed = raw.trim()
+
+  if (typed === "") return null
+
+  const amount = isAmountText(typed) ? typed : String(Number(typed))
+
+  return isAmountText(amount) ? amount : null
 }

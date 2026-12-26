@@ -1,3 +1,5 @@
+import { compareAmounts } from "@remit/core"
+
 // The shape every report in this feature produces, so one table component and one CSV builder serve
 // all seven of them. A cell carries its kind rather than a pre-formatted string because the same
 // number has to reach a locale-aware renderer and a machine-readable CSV column, and only the
@@ -115,6 +117,19 @@ export function toReportTableRows(result: ReportResult): ReportTableRow[] {
   )
 }
 
+// For a table that sorts rows of every currency together. Money is compared as the number a person
+// reads, so 500 JPY comes after 5.00 EUR, which says nothing about what either is worth.
+export function compareReportRows(
+  first: ReportTableRow,
+  second: ReportTableRow,
+  columnIndex: number
+): number {
+  return compareCells(
+    { cell: first.cells[columnIndex], currency: first.currency },
+    { cell: second.cells[columnIndex], currency: second.currency }
+  )
+}
+
 export function getCellValue(cell: ReportCell): number {
   if (cell.kind === "money") return cell.cents
   if (cell.kind === "duration") return cell.seconds
@@ -178,13 +193,26 @@ function getCellAt(row: ReportRow, index: number): number {
 }
 
 function compareGroups(first: ReportCurrencyGroup, second: ReportCurrencyGroup): number {
-  const difference = getGroupWeight(second) - getGroupWeight(first)
+  const difference = compareCells(toGroupWeight(second), toGroupWeight(first))
 
   return difference !== 0 ? difference : first.currency.localeCompare(second.currency)
 }
 
-function getGroupWeight(group: ReportCurrencyGroup): number {
-  const total = group.totals.find((cell) => cell.kind === "money")
+type CurrencyCell = { cell: ReportCell | undefined; currency: string }
 
-  return total ? getCellValue(total) : group.rows.length
+function toGroupWeight({ currency, rows, totals }: ReportCurrencyGroup): CurrencyCell {
+  const total = totals.find((cell) => cell.kind === "money")
+
+  return { cell: total ?? { kind: "count", value: rows.length }, currency }
+}
+
+function compareCells(first: CurrencyCell, second: CurrencyCell): number {
+  if (first.cell?.kind === "money" && second.cell?.kind === "money") {
+    return compareAmounts(
+      { amount: first.cell.cents, currency: first.currency },
+      { amount: second.cell.cents, currency: second.currency }
+    )
+  }
+
+  return (first.cell ? getCellValue(first.cell) : 0) - (second.cell ? getCellValue(second.cell) : 0)
 }

@@ -1,11 +1,18 @@
+import { eq, sql } from "drizzle-orm"
+
 import { describe, expect, test } from "vitest"
 
 import { formatCentsForInput, formatCurrency } from "@remit/core"
 
+import { invoices } from "@/database/schema"
+
 import { fromStripeAmount, toStripeAmount } from "@/features/payments/services"
 
 import { makeInvoice } from "@/tests/factories"
+import { database } from "@/tests/integration/database"
 import { toStoredAmount } from "@/tests/support/storedAmount"
+
+import { toMajorUnitsSql } from "../majorUnits"
 
 // An amount is stored without its scale, so every reader has to assume the same one. Each amount
 // here is typed, stored on an invoice and read back through one reader at a time. No stored integer
@@ -32,6 +39,27 @@ describe("the scale of a stored amount", () => {
 
     expect(formatCurrency(amount, currency, "en-US")).toBe(shown)
     expect(formatCentsForInput(amount, currency)).toBe(typed)
+  })
+
+  test.each([
+    { typed: "12.34", currency: "EUR" },
+    { typed: "500", currency: "JPY" },
+    { typed: "1.250", currency: "KWD" },
+    { typed: "5", currency: "UGX" },
+    { typed: "7.50", currency: "MGA" }
+  ])("compares $typed $currency in a query as it was typed", async ({ typed, currency }) => {
+    const invoice = await makeInvoice({
+      currency,
+      totalCents: toStoredAmount(typed, currency)
+    })
+    const majorUnits = toMajorUnitsSql(invoices.totalCents, invoices.currency)
+
+    const [row] = await database
+      .select({ isTyped: sql<boolean>`${majorUnits} = ${typed}::numeric` })
+      .from(invoices)
+      .where(eq(invoices.id, invoice.id))
+
+    expect(row?.isTyped).toBe(true)
   })
 
   test.each([

@@ -1,4 +1,4 @@
-import { roundQuotient } from "@remit/core"
+import { rankCurrencyTotals, roundQuotient } from "@remit/core"
 
 export type CreditNoteSummaryInput = {
   invoiceId: string
@@ -39,9 +39,7 @@ export function summarizeCreditNotes(
     )
   }
 
-  const creditedByCurrency = Array.from(creditedTotals.entries())
-    .map(([currency, totalCents]) => ({ currency, totalCents }))
-    .sort((first, second) => second.totalCents - first.totalCents)
+  const creditedByCurrency = rankCurrencyTotals(creditedTotals)
 
   const top = creditedByCurrency[0]
   const topCount = top

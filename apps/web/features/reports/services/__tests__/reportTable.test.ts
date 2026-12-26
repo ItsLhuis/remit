@@ -1,6 +1,9 @@
 import { describe, expect, test } from "vitest"
 
+import { toStoredAmount } from "@/tests/support/storedAmount"
+
 import {
+  compareReportRows,
   countReportRows,
   toReportResult,
   toReportTableRows,
@@ -239,4 +242,51 @@ describe("toReportResult", () => {
 
     expect(result.groups[0]?.totals[1]).toEqual({ kind: "duration", seconds: 5400 })
   })
+})
+
+describe("amounts of several currencies in one report", () => {
+  function makeInvoiced(typed: string, currency: string): ReportBucket {
+    return makeBucket({
+      currency,
+      cells: [
+        { kind: "count", value: 1 },
+        { kind: "money", cents: toStoredAmount(typed, currency) }
+      ]
+    })
+  }
+
+  test("lead with the currency whose total is the largest number", () => {
+    const result = toReportResult(COLUMNS, [
+      makeInvoiced("1.250", "KWD"),
+      makeInvoiced("400.00", "EUR"),
+      makeInvoiced("500", "JPY")
+    ])
+
+    expect(result.groups.map((group) => group.currency)).toEqual(["JPY", "EUR", "KWD"])
+  })
+
+  test("sort a column by the number a person reads", () => {
+    const rows = toReportTableRows(
+      toReportResult(COLUMNS, [
+        makeInvoiced("500", "JPY"),
+        makeInvoiced("1.250", "KWD"),
+        makeInvoiced("400.00", "EUR")
+      ])
+    )
+
+    const sorted = rows.toSorted((first, second) => compareReportRows(first, second, 1))
+
+    expect(sorted.map((row) => row.currency)).toEqual(["KWD", "EUR", "JPY"])
+  })
+})
+
+test("compares counts as they are, and a missing cell as zero", () => {
+  const [row] = toReportTableRows(toReportResult(COLUMNS, [makeBucket()]))
+
+  if (!row) throw new Error("the report has no row")
+
+  const twice = { ...row, cells: [{ kind: "count" as const, value: 2 }] }
+
+  expect(compareReportRows(row, twice, 0)).toBe(-1)
+  expect(compareReportRows(row, twice, 1)).toBe(10_000)
 })

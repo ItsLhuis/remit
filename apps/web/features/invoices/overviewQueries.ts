@@ -21,6 +21,7 @@ import {
 import { alias } from "drizzle-orm/pg-core"
 
 import { database } from "@/database"
+import { toMajorUnitsSql } from "@/database/majorUnits"
 import { clients, invoices, projects } from "@/database/schema"
 
 import { getInvoiceDefaults } from "./queries"
@@ -53,6 +54,8 @@ import {
 // `clients` table is also joined directly for an invoice raised straight against a client, and a row
 // may have either link, or both.
 const projectClients = alias(clients, "project_clients")
+
+const totalMajorUnits = toMajorUnitsSql(invoices.totalCents, invoices.currency)
 
 const invoiceOverviewColumns = {
   id: invoices.id,
@@ -135,8 +138,11 @@ export async function listInvoiceOverview(
     parent: sql`coalesce(${projects.name}, ${clients.name})`,
     issueDate: invoices.issueDate,
     dueDate: invoices.dueDate,
-    total: invoices.totalCents,
-    outstanding: getInvoiceOutstandingSql(credited.creditedCents)
+    total: totalMajorUnits,
+    outstanding: toMajorUnitsSql(
+      getInvoiceOutstandingSql(credited.creditedCents),
+      invoices.currency
+    )
   }
 
   const sort = query.sort.length > 0 ? query.sort : [...INVOICE_OVERVIEW_DEFAULT_SORT]
@@ -266,8 +272,8 @@ function getInvoiceOverviewWhereClause(query: InvoiceOverviewQuery, now: Date): 
     if (clientCondition) conditions.push(clientCondition)
   }
 
-  if (query.totalMin !== null) conditions.push(gte(invoices.totalCents, query.totalMin))
-  if (query.totalMax !== null) conditions.push(lte(invoices.totalCents, query.totalMax))
+  if (query.totalMin !== null) conditions.push(gte(totalMajorUnits, query.totalMin))
+  if (query.totalMax !== null) conditions.push(lte(totalMajorUnits, query.totalMax))
 
   if (query.issueFrom) conditions.push(gte(invoices.issueDate, query.issueFrom))
   if (query.issueTo) conditions.push(lte(invoices.issueDate, query.issueTo))

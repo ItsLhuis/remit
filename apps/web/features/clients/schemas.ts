@@ -5,10 +5,10 @@ import { hasCurrencyDigits, isAmountText, isFormattingLocale, isSafeHttpUrl } fr
 import i18n from "@/lib/i18n/i18n"
 
 import {
+  readAmountRangeParam,
   readArrayParam,
   readDateAt,
   readIntParam,
-  readNumberAt,
   readSortParam,
   readStringParam,
   refineAmounts,
@@ -241,8 +241,8 @@ export const clientListQuerySchema = z.object({
   status: clientStatusFilterSchema.default("active"),
   currencies: z.array(z.string().trim()).default([]),
   healths: z.array(z.enum(CLIENT_HEALTH_VALUES)).default([]),
-  outstandingMin: z.number().int().nonnegative().nullable().default(null),
-  outstandingMax: z.number().int().nonnegative().nullable().default(null),
+  outstandingMin: z.string().refine(isAmountText).nullable().default(null),
+  outstandingMax: z.string().refine(isAmountText).nullable().default(null),
   joinedFrom: z.coerce.date().nullable().catch(null),
   joinedTo: z.coerce.date().nullable().catch(null),
   page: z.number().int().positive().catch(1),
@@ -282,7 +282,7 @@ export const confirmClientImageUploadSchema = z.object({
 export type ConfirmClientImageUploadValues = z.infer<typeof confirmClientImageUploadSchema>
 
 export function parseClientListQuery(input: unknown): ClientListQuery {
-  const outstanding = readArrayParam(input, "outstanding")
+  const [outstandingMin, outstandingMax] = readAmountRangeParam(input, "outstanding")
   const joined = readArrayParam(input, "joined")
 
   return clientListQuerySchema.parse({
@@ -292,8 +292,8 @@ export function parseClientListQuery(input: unknown): ClientListQuery {
     healths: readArrayParam(input, "health").filter((value): value is ClientHealthValue =>
       (CLIENT_HEALTH_VALUES as readonly string[]).includes(value)
     ),
-    outstandingMin: readNumberAt(outstanding, 0),
-    outstandingMax: readNumberAt(outstanding, 1),
+    outstandingMin,
+    outstandingMax,
     joinedFrom: readDateAt(joined, 0),
     joinedTo: readDateAt(joined, 1),
     page: readIntParam(input, "page", 1),

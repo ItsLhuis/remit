@@ -2,7 +2,7 @@
 
 import Link from "next/link"
 
-import { formatCurrency } from "@remit/core"
+import { compareAmounts, formatCurrency } from "@remit/core"
 
 import { type TFunction } from "@/lib/i18n"
 
@@ -15,6 +15,17 @@ import { deriveInvoiceStatusView, getInvoiceOutstandingCents } from "../../servi
 import { type InvoiceListItem } from "../../types"
 import { getInvoiceDueDateColumn, getInvoiceIssueDateColumn } from "../invoiceColumns"
 import { InvoiceStatusBadge } from "../InvoiceStatusBadge"
+
+type InvoiceRow = { original: InvoiceListItem }
+
+// A client can be billed in several currencies, whose stored amounts do not compare as integers.
+function compareInvoicesBy(getAmount: (invoice: InvoiceListItem) => number) {
+  return ({ original: first }: InvoiceRow, { original: second }: InvoiceRow): number =>
+    compareAmounts(
+      { amount: getAmount(first), currency: first.currency },
+      { amount: getAmount(second), currency: second.currency }
+    )
+}
 
 type ClientInvoiceColumnsOptions = {
   t: TFunction
@@ -80,6 +91,7 @@ export function getClientInvoiceColumns({
     {
       id: "total",
       accessorFn: (invoice) => invoice.totalCents,
+      sortFn: compareInvoicesBy((invoice) => invoice.totalCents),
       meta: {
         align: "end",
         label: t("invoices.table.totalColumn"),
@@ -97,6 +109,7 @@ export function getClientInvoiceColumns({
     {
       id: "outstanding",
       accessorFn: (invoice) => getInvoiceOutstandingCents(invoice),
+      sortFn: compareInvoicesBy(getInvoiceOutstandingCents),
       meta: {
         align: "end",
         label: t("invoices.clientPanel.outstandingColumn"),

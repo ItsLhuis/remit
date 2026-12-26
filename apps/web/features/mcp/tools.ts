@@ -93,7 +93,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
     name: "list_clients",
     title: "List clients",
     description:
-      "List clients, alphabetically by name, with each client's email, billing currency and outstanding balance. Returns one page of rows and the total count; raise `page` to read further.",
+      "List clients, alphabetically by name, with each client's email, billing currency and the balance outstanding in that currency, which leaves out invoices in any other. Returns one page of rows and the total count; raise `page` to read further.",
     operation: apiOperations.listClients,
     inputSchema: listClientsInputSchema,
     read: (input) => readPage(input, (paging) => listApiClients(paging, { search: input.search }))
@@ -102,7 +102,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
     name: "get_client",
     title: "Get a client",
     description:
-      "One client's billing details — email, phone, website, tax id and postal address — with the balance still outstanding on their invoices.",
+      "One client's billing details — email, phone, website, tax id and postal address — with the balance still outstanding on their invoices in their billing currency. What they owe in another currency is only on those invoices.",
     operation: apiOperations.getClient,
     inputSchema: getClientInputSchema,
     target: (input) => ({ entityType: "client", entityId: input.clientId }),

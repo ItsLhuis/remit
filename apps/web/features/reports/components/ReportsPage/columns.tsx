@@ -9,6 +9,7 @@ import { type ColumnDef } from "@/hooks"
 import { reportColumnLabelKeys, reportDimensionLabelKeys } from "../../labels"
 import { type ReportKind } from "../../schemas"
 import {
+  compareReportRows,
   formatReportCell,
   getCellValue,
   type ReportColumnId,
@@ -35,6 +36,7 @@ function toMetricColumn({
 
       return cell ? getCellValue(cell) : 0
     },
+    sortFn: (first, second) => compareReportRows(first.original, second.original, index),
     meta: {
       label: t(reportColumnLabelKeys[columnId]),
       align: "end",
@@ -62,8 +64,8 @@ type ReportColumnsOptions = {
 //
 // A money cell is formatted in its own row's currency rather than in one page-wide currency, which
 // is what lets a mixed-currency report share a single table without ever implying the figures are
-// comparable. Sorting a money column across currencies orders unlike units, so `currency` is the
-// leading sort in ReportsPage and stays visible as its own column.
+// comparable. Sorting a money column across currencies compares numbers and not worth, so `currency`
+// is the leading sort in ReportsPage and stays visible as its own column.
 export function getReportColumns({
   t,
   report,

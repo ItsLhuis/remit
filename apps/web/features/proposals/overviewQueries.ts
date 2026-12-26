@@ -17,6 +17,7 @@ import {
 import { alias } from "drizzle-orm/pg-core"
 
 import { database } from "@/database"
+import { toMajorUnitsSql } from "@/database/majorUnits"
 import { clients, projects, proposals } from "@/database/schema"
 
 import { getProposalDefaults } from "./queries"
@@ -60,6 +61,8 @@ type ProposalOverviewRow = {
 // same `clients` table is also joined directly for a client-level proposal, and a row has one shape
 // or the other, never both.
 const projectClients = alias(clients, "project_clients")
+
+const totalMajorUnits = toMajorUnitsSql(proposals.totalCents, proposals.currency)
 
 const proposalOverviewColumns = {
   id: proposals.id,
@@ -111,7 +114,7 @@ export async function listProposalOverview(
     // through the project, so sorting on the direct join alone would sort every such row as null.
     client: sql`coalesce(${clients.name}, ${projectClients.name})`,
     validUntil: proposals.validUntil,
-    total: proposals.totalCents,
+    total: totalMajorUnits,
     created: proposals.createdAt
   }
 
@@ -225,8 +228,8 @@ function getProposalOverviewWhereClause(query: ProposalListQuery): SQL | undefin
     if (clientCondition) conditions.push(clientCondition)
   }
 
-  if (query.totalMin !== null) conditions.push(gte(proposals.totalCents, query.totalMin))
-  if (query.totalMax !== null) conditions.push(lte(proposals.totalCents, query.totalMax))
+  if (query.totalMin !== null) conditions.push(gte(totalMajorUnits, query.totalMin))
+  if (query.totalMax !== null) conditions.push(lte(totalMajorUnits, query.totalMax))
 
   if (query.validUntilFrom) conditions.push(gte(proposals.validUntil, query.validUntilFrom))
   if (query.validUntilTo) conditions.push(lte(proposals.validUntil, query.validUntilTo))

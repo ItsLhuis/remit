@@ -13,3 +13,9 @@ export function withIsoRescale(core: typeof import("@remit/core")): typeof impor
     }
   }
 }
+
+// For a test of code that reads the scale from `getAmountDigits`, so that it meets a currency
+// stored at another scale than the rest.
+export function withIsoDigits(core: typeof import("@remit/core")): typeof import("@remit/core") {
+  return { ...core, getAmountDigits: core.getCurrencyDigits }
+}

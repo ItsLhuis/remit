@@ -1,3 +1,5 @@
+import { rankCurrencyTotals } from "@remit/core"
+
 import { type InvoiceStatus } from "../schemas"
 
 import { deriveInvoiceStatusView, getInvoiceOutstandingCents } from "./invoiceStatusView"
@@ -61,9 +63,7 @@ export function summarizeInvoices(
     }
   }
 
-  const outstandingByCurrency = Array.from(outstandingTotals.entries())
-    .map(([currency, totalCents]) => ({ currency, totalCents }))
-    .sort((first, second) => second.totalCents - first.totalCents)
+  const outstandingByCurrency = rankCurrencyTotals(outstandingTotals)
 
   return {
     total: invoices.length,

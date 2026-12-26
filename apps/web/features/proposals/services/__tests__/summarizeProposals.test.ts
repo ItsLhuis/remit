@@ -1,5 +1,7 @@
 import { describe, expect, test } from "vitest"
 
+import { toStoredAmount } from "@/tests/support/storedAmount"
+
 import { summarizeProposals } from "../summarizeProposals"
 
 describe("summarizeProposals", () => {
@@ -55,5 +57,14 @@ describe("summarizeProposals", () => {
 
     expect(summary.acceptedValueByCurrency).toEqual([{ currency: "EUR", totalCents: 15000 }])
     expect(summary.hasSingleCurrency).toBe(true)
+  })
+
+  test("leads with 500 JPY before 400.00 EUR", () => {
+    const summary = summarizeProposals([
+      { status: "accepted", currency: "EUR", totalCents: toStoredAmount("400.00", "EUR") },
+      { status: "accepted", currency: "JPY", totalCents: toStoredAmount("500", "JPY") }
+    ])
+
+    expect(summary.acceptedValueByCurrency.map(({ currency }) => currency)).toEqual(["JPY", "EUR"])
   })
 })

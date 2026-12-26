@@ -2,6 +2,7 @@ const BILLING_TREND_MONTHS = 6
 
 export type ClientInvoiceTrendRow = {
   createdAt: Date
+  currency: string
   totalCents: number
 }
 
@@ -10,6 +11,7 @@ export type ClientTrendCountRow = {
 }
 
 export type ClientBillingTrendInput = {
+  currency: string
   invoices: readonly ClientInvoiceTrendRow[]
   projects: readonly ClientTrendCountRow[]
   recurringInvoices: readonly ClientTrendCountRow[]
@@ -23,6 +25,8 @@ export type ClientBillingPoint = {
   recurringCount: number
 }
 
+// `billedCents` adds the invoices in the client's currency and no others, because Remit holds no
+// exchange rates. A count needs none, so `invoiceCount` has every invoice, as the total beside it.
 export function buildClientBillingTrend(
   input: ClientBillingTrendInput,
   now: Date,
@@ -46,10 +50,11 @@ export function buildClientBillingTrend(
     for (const row of input.invoices) {
       const createdAt = row.createdAt.getTime()
 
-      if (createdAt >= start && createdAt < end) {
-        billedCents += row.totalCents
-        invoiceCount += 1
-      }
+      if (createdAt < start || createdAt >= end) continue
+
+      invoiceCount += 1
+
+      if (row.currency === input.currency) billedCents += row.totalCents
     }
 
     buckets.unshift({
