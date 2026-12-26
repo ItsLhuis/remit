@@ -8,6 +8,7 @@ import {
   makeTask,
   makeTimeEntry
 } from "@/tests/factories"
+import { toStoredAmount } from "@/tests/support/storedAmount"
 
 import { parseTimeEntryListQuery } from "../schemas"
 
@@ -167,6 +168,20 @@ describe("time entry filters", () => {
     const result = await listWith({})
 
     expect(result.rows[0]?.amountCents).toBe(7743)
+  })
+
+  test("values an entry in the minor unit of its project's currency", async () => {
+    const project = await makeProject({ currency: "JPY" })
+
+    await makeTimeEntry({
+      projectId: project.id,
+      durationSeconds: 2934,
+      hourlyRateSnapshotCents: toStoredAmount("95", "JPY")
+    })
+
+    const result = await listWith({})
+
+    expect(result.rows[0]?.amountCents).toBe(77)
   })
 
   test("shows entries worth the largest amount there is, and a total beyond it", async () => {

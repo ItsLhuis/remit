@@ -51,8 +51,8 @@ beforeEach(async () => {
   mocks.getCurrentRole.mockResolvedValue("owner")
 })
 
-// The one place that says which integer each amount is stored as. Every other test of a scale types
-// an amount and reads it back, which also passes when both ends share a wrong one.
+// The proof, from the action to the row, of which integer each amount is stored as. Typing an amount
+// and reading it back proves less, because it also passes when both ends share a wrong scale.
 const typedAmounts = [
   { typed: "12.34", currency: "EUR", stored: 1234 },
   { typed: "500", currency: "JPY", stored: 500 },
