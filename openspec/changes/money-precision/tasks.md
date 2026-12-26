@@ -387,3 +387,26 @@ Each is `draft`.
     `git grep -nE "Math\.round|Number\(" -- .agents/rules/money-and-dates.md .agents/rules/queries.md`
     prints nothing, `pnpm exec prettier --check .agents CHANGELOG.md docs openspec` and
     `pnpm exec vitest run tests/docs`
+
+## Closing
+
+- [ ] 23. Fix what the review of the whole change found
+  - Do:
+    - `money`: anchor the summaries of invoices, proposals and credit notes to the scenario of a
+      summary in two currencies. Record the decisions no spec states: amounts compare by the number
+      read and not by worth, a stored amount that cannot be read fails while a total that is only
+      shown is the nearest number, and which withdrawn codes have decimals. The spec is at its size
+      limit, so trim it first and leave room for its known limits.
+    - `currency-inheritance`: record that saving a client stores the currency the form shows.
+    - `currency-changes`: a project named by an invoice, an expense, a contract, a schedule or a
+      proposal cannot move to another client at all, whatever the currencies.
+    - `audit-actors`: anchor the refusals of a client edit and of a project edit, and test that a
+      project is not created when its audit entry cannot be written. Its decision D2 cites a removed
+      document.
+    - Comments and `docs/architecture/ARCHITECTURE.md` where they say how a schedule marks billed
+      time, that what a client owes is one figure, that a project overrides a currency, and that an
+      expense is rebilled in cents.
+  - Done when: every requirement of the seven specs and the edited scenario of `audit-actors` names
+    a test that fails without it; each sentence holds; no spec passes its size limit.
+  - Verify: `pnpm exec vitest run tests/docs apps/web/features` and
+    `IT features/projects features/clients`
