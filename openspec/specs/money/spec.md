@@ -7,7 +7,7 @@ record can take, is in `amount-input`.
 
 ## Status
 
-draft
+verified
 
 ## Requirements
 
@@ -265,4 +265,7 @@ nothing downstream could tell.
 
 ## Known limits
 
-None.
+- GAP-150: the audit entries of invoices, late fees, recurring invoices and card payments hold an
+  amount and no currency.
+- GAP-177: a client's default rate that cannot be read fails every document and email of that
+  client.

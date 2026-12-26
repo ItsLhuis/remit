@@ -6,7 +6,7 @@ does.
 
 ## Status
 
-draft
+verified
 
 ## Requirements
 
@@ -207,4 +207,8 @@ real rate in a currency of low value.
 
 ## Known limits
 
-None.
+- GAP-152: an expense edited or deleted while it is billed can differ from its invoice line.
+- GAP-153: work whose line is edited out of a draft invoice stays marked as invoiced.
+- GAP-154: billing can add a line to an invoice that is sent at that moment.
+- GAP-155: the form accepts a retainer of 1.5 hours, and saving it fails.
+- GAP-179: a timer that ran for more than a year can be refused when it is stopped.

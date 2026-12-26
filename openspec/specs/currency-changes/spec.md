@@ -7,7 +7,7 @@ its own is in.
 
 ## Status
 
-draft
+verified
 
 ## Requirements
 
@@ -176,4 +176,4 @@ stops it from following; leaving the stored number, which turns 50.00 EUR an hou
 
 ## Known limits
 
-None.
+- GAP-170: `project.updated` is also sent for a moved project in the trash.

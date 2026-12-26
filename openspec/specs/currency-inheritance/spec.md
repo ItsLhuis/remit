@@ -8,7 +8,7 @@ currencies does to the amounts is in `currency-changes`.
 
 ## Status
 
-draft
+verified
 
 ## Requirements
 
@@ -279,4 +279,8 @@ typed in it, would still change with the default.
 
 ## Known limits
 
-None.
+- GAP-151: the export of one client gives its default rate with an empty currency.
+- GAP-157: the page of a client billed only in other currencies says that it has no activity.
+- GAP-162: `client.currency` prints nothing on a document for a client with no currency.
+- GAP-166: editing any field of a time entry works out its rate again.
+- GAP-176: one balance beyond the safe integer range fails the client endpoints of the public API.

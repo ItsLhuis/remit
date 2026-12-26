@@ -6,7 +6,7 @@ charged.
 
 ## Status
 
-draft
+verified
 
 ## Requirements
 
@@ -105,4 +105,5 @@ or records a sum that is not on the invoice.
 
 ## Known limits
 
-None.
+- GAP-178: card payment is offered in a two-decimal currency Stripe does not support, and below its
+  minimum charge.

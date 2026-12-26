@@ -5,7 +5,7 @@ shows of the numbers it was priced from, on a page, on a document and through th
 
 ## Status
 
-draft
+verified
 
 ## Requirements
 
@@ -225,4 +225,6 @@ beyond the retainer.
 
 ## Known limits
 
-None.
+- GAP-159: a discount of zero reads `-€0.00` in the totals.
+- GAP-179: an overage of more than a year of hours can still be too large, and the job of the
+  schedule then fails.

@@ -5,7 +5,7 @@ typed amount is read in, and how a stored value is shown in the form that edits 
 
 ## Status
 
-draft
+verified
 
 ## Requirements
 
@@ -246,4 +246,7 @@ accepting it on a new record, which would start new business in a currency that 
 
 ## Known limits
 
-None.
+- GAP-156: eight amount fields show the hint `0.00` in every currency.
+- GAP-160: choosing a kind of discount and leaving its value empty disables Save with no message.
+- GAP-161: a new invoice, proposal or expense starts in the default currency, also on a project in
+  another one.
