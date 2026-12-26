@@ -18,6 +18,7 @@ import {
   taxRates,
   templates
 } from "@/database/schema"
+import { readStoredAmount } from "@/database/storedAmount"
 
 import { documentLayoutPlaces } from "@/features/templates/server"
 
@@ -183,15 +184,14 @@ export async function getInvoiceDetail(input: unknown): Promise<InvoiceDetail | 
     number: invoice.number,
     status: invoice.status,
     currency: invoice.currency,
-    subtotalCents: Number(invoice.subtotalCents),
-    discountAmountTotalCents: Number(invoice.discountAmountTotalCents),
-    taxAmountCents: Number(invoice.taxAmountCents),
-    totalCents: Number(invoice.totalCents),
-    amountPaidCents: Number(invoice.amountPaidCents),
+    subtotalCents: invoice.subtotalCents,
+    discountAmountTotalCents: invoice.discountAmountTotalCents,
+    taxAmountCents: invoice.taxAmountCents,
+    totalCents: invoice.totalCents,
+    amountPaidCents: invoice.amountPaidCents,
     creditedCents,
     discountPercentage: normalizeDecimal(invoice.discountPercentage),
-    discountAmountCents:
-      invoice.discountAmountCents === null ? null : Number(invoice.discountAmountCents),
+    discountAmountCents: invoice.discountAmountCents,
     issueDate: invoice.issueDate,
     dueDate: invoice.dueDate,
     paidAt: invoice.paidAt,
@@ -236,7 +236,7 @@ async function getInvoiceLateFee(invoice: {
   const origin = toLateFeeOrigin(applied?.metadata)
 
   return {
-    feeCents: Number(lateFeeCents),
+    feeCents: lateFeeCents,
     appliedAt: applied?.createdAt ?? null,
     daysLate: origin?.daysLate ?? null,
     policy: origin?.policy ?? null,
@@ -369,7 +369,7 @@ export async function listConvertibleProposals(
       id: row.id,
       number: row.number,
       currency: row.currency,
-      totalCents: Number(row.totalCents)
+      totalCents: row.totalCents
     }))
 }
 
@@ -403,8 +403,7 @@ export async function getProposalInvoiceSnapshot(
     notes: proposal.notes,
     discountType: proposal.discountType,
     discountPercentage: proposal.discountPercentage,
-    discountAmountCents:
-      proposal.discountAmountCents === null ? null : Number(proposal.discountAmountCents),
+    discountAmountCents: proposal.discountAmountCents,
     lineItems: rows.map((row) => ({
       description: row.description,
       unit: row.unit,
@@ -412,8 +411,7 @@ export async function getProposalInvoiceSnapshot(
       unitPrice: row.unitPrice,
       discountType: row.discountType,
       discountPercentage: row.discountPercentage,
-      discountAmountCents:
-        row.discountAmountCents === null ? null : Number(row.discountAmountCents),
+      discountAmountCents: row.discountAmountCents,
       taxRateId: row.taxRateId,
       taxPercentage: row.taxPercentageSnapshot
     }))
@@ -427,7 +425,7 @@ export async function getProposalInvoiceSnapshot(
 // decides it is assembled in the browser; features/invoices/billing.ts re-checks the chosen target
 // against the confirmed selection anyway, so this list is a convenience and never a permission.
 export async function listBillableTargetInvoices(): Promise<BillableTargetInvoice[]> {
-  const rows = await database
+  return database
     .select({
       id: invoices.id,
       number: invoices.number,
@@ -438,14 +436,6 @@ export async function listBillableTargetInvoices(): Promise<BillableTargetInvoic
     .from(invoices)
     .where(and(eq(invoices.status, "draft"), isNull(invoices.deletedAt)))
     .orderBy(desc(invoices.createdAt))
-
-  return rows.map((row) => ({
-    id: row.id,
-    number: row.number,
-    clientId: row.clientId,
-    currency: row.currency,
-    totalCents: Number(row.totalCents)
-  }))
 }
 
 export async function listInvoiceLineItems(invoiceId: string): Promise<LineItemRow[]> {
@@ -489,22 +479,15 @@ async function listInvoiceTemplates(): Promise<InvoiceTemplateOption[]> {
 async function selectInvoiceListRows(where: SQL | undefined): Promise<InvoiceListItem[]> {
   const credited = getInvoiceCreditedTotalsSubquery()
 
-  const rows = await database
+  return database
     .select({
       ...invoiceListColumns,
-      creditedCents: sql<number>`coalesce(${credited.creditedCents}, 0)`
+      creditedCents: sql`coalesce(${credited.creditedCents}, 0)`.mapWith(readStoredAmount)
     })
     .from(invoices)
     .leftJoin(credited, eq(credited.invoiceId, invoices.id))
     .where(where)
     .orderBy(desc(invoices.createdAt))
-
-  return rows.map((row) => ({
-    ...row,
-    totalCents: Number(row.totalCents),
-    amountPaidCents: Number(row.amountPaidCents),
-    creditedCents: Number(row.creditedCents)
-  }))
 }
 
 function toInvoiceListItem(row: InvoiceListItem, defaultCurrency: string): InvoiceListItem {
@@ -533,11 +516,11 @@ export function toInvoiceDetailLineItem(row: LineItemRow): InvoiceDetailLineItem
     quantity: toPlainDecimal(row.quantity),
     unitPrice: toPlainDecimal(row.unitPrice),
     discountPercentage: normalizeDecimal(row.discountPercentage),
-    discountAmountCents: row.discountAmountCents === null ? null : Number(row.discountAmountCents),
+    discountAmountCents: row.discountAmountCents,
     taxPercentage: toPlainDecimal(row.taxPercentageSnapshot),
-    subtotalCents: Number(row.subtotalCents),
-    taxAmountCents: Number(row.taxAmountCents),
-    totalCents: Number(row.totalCents)
+    subtotalCents: row.subtotalCents,
+    taxAmountCents: row.taxAmountCents,
+    totalCents: row.totalCents
   }
 }
 

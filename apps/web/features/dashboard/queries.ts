@@ -11,6 +11,7 @@ import {
   projects,
   timeEntries
 } from "@/database/schema"
+import { readStoredAmount } from "@/database/storedAmount"
 
 import { listActivity } from "@/features/activityLog/server"
 
@@ -245,7 +246,7 @@ async function listRevenuePayments(from: Date | null): Promise<RevenuePaymentRea
 
   if (from) conditions.push(gte(payments.paidAt, from))
 
-  const rows = await database
+  return database
     .select({
       amountCents: payments.amountCents,
       currency: payments.currency,
@@ -259,14 +260,6 @@ async function listRevenuePayments(from: Date | null): Promise<RevenuePaymentRea
     .leftJoin(clients, eq(clients.id, invoices.clientId))
     .leftJoin(projectClients, eq(projectClients.id, projects.clientId))
     .where(and(...conditions))
-
-  return rows.map((row) => ({
-    amountCents: Number(row.amountCents),
-    currency: row.currency,
-    paidAt: row.paidAt,
-    clientId: row.clientId,
-    clientName: row.clientName
-  }))
 }
 
 type InvoiceReadRow = AttentionInvoiceRow & {
@@ -297,7 +290,7 @@ async function listInvoices(now: Date): Promise<InvoiceReadRow[]> {
       dueDate: invoices.dueDate,
       paidAt: invoices.paidAt,
       viewCount: invoices.viewCount,
-      creditedCents: sql<number>`cast(coalesce(${creditNoteTotals.creditedCents}, 0) as bigint)`,
+      creditedCents: sql`coalesce(${creditNoteTotals.creditedCents}, 0)`.mapWith(readStoredAmount),
       parentName: sql<
         string | null
       >`coalesce(${clients.name}, ${projectClients.name}, ${projects.name})`
@@ -310,9 +303,7 @@ async function listInvoices(now: Date): Promise<InvoiceReadRow[]> {
     .where(isNull(invoices.deletedAt))
 
   return rows.map((row) => {
-    const totalCents = Number(row.totalCents)
-    const amountPaidCents = Number(row.amountPaidCents)
-    const creditedCents = Number(row.creditedCents)
+    const { totalCents, amountPaidCents, creditedCents } = row
 
     return {
       id: row.id,
@@ -349,7 +340,7 @@ async function listExpenseSpend(from: Date | null): Promise<ExpenseSpendReadRow[
 
   if (from) conditions.push(gte(expenses.spentAt, from))
 
-  const rows = await database
+  return database
     .select({
       amountCents: expenses.amountCents,
       currency: expenses.currency,
@@ -357,12 +348,6 @@ async function listExpenseSpend(from: Date | null): Promise<ExpenseSpendReadRow[
     })
     .from(expenses)
     .where(and(...conditions))
-
-  return rows.map((row) => ({
-    amountCents: Number(row.amountCents),
-    currency: row.currency,
-    spentAt: row.spentAt
-  }))
 }
 
 type UnbilledTimeReadRow = {
@@ -395,7 +380,7 @@ async function listUnbilledTime(): Promise<UnbilledTimeReadRow[]> {
           {
             currency: row.currency,
             durationSeconds: row.durationSeconds,
-            hourlyRateSnapshotCents: Number(row.hourlyRateSnapshotCents)
+            hourlyRateSnapshotCents: row.hourlyRateSnapshotCents
           }
         ]
       : []
@@ -409,7 +394,7 @@ type UnbilledExpenseReadRow = {
 }
 
 async function listUnbilledExpenses(): Promise<UnbilledExpenseReadRow[]> {
-  const rows = await database
+  return database
     .select({
       amountCents: expenses.amountCents,
       currency: expenses.currency,
@@ -419,12 +404,6 @@ async function listUnbilledExpenses(): Promise<UnbilledExpenseReadRow[]> {
     .where(
       and(isNull(expenses.deletedAt), isNull(expenses.invoicedInId), eq(expenses.rebillable, true))
     )
-
-  return rows.map((row) => ({
-    amountCents: Number(row.amountCents),
-    currency: row.currency,
-    markupPercentage: row.markupPercentage
-  }))
 }
 
 function getCreditNoteTotalsSubquery() {

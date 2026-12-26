@@ -362,10 +362,10 @@ async function getReminderTarget(invoiceId: string): Promise<ReminderTarget | nu
   return {
     id: row.id,
     number: row.number,
-    totalCents: Number(row.totalCents),
-    amountPaidCents: Number(row.amountPaidCents),
+    totalCents: row.totalCents,
+    amountPaidCents: row.amountPaidCents,
     creditedCents: await readInvoiceCreditedCents(row.id),
-    lateFeeCents: row.lateFeeCents === null ? null : Number(row.lateFeeCents),
+    lateFeeCents: row.lateFeeCents,
     currency: row.currency,
     dueDate: row.dueDate,
     publicToken: row.publicToken,

@@ -28,6 +28,10 @@ export function getClientCurrencySql(defaultCurrency: string) {
 // `getInvoiceOutstandingSql` rather than importing it: the invoices server barrel reaches this
 // feature's own server graph, so the import would close a cycle. `__tests__/clientOutstanding
 // .integration.test.ts` holds this sum equal to the pure definition.
+//
+// The open invoices of one client can each hold a valid amount and pass the safe integer range
+// together. Their sum is only shown, and whether it is above zero survives the rounding, so it is
+// read as the nearest number, where `readStoredAmount` would fail the whole client list.
 export function getClientOutstandingSubquery() {
   const credited = database
     .select({
@@ -44,9 +48,9 @@ export function getClientOutstandingSubquery() {
       clientId: invoices.clientId,
       currency: invoices.currency,
       outstandingCents:
-        sql<number>`cast(coalesce(sum(greatest(${invoices.totalCents} - coalesce(${credited.creditedCents}, 0) - ${invoices.amountPaidCents}, 0)), 0) as bigint)`.as(
-          "outstanding_cents"
-        )
+        sql`coalesce(sum(greatest(${invoices.totalCents} - coalesce(${credited.creditedCents}, 0) - ${invoices.amountPaidCents}, 0)), 0)`
+          .mapWith(Number)
+          .as("outstanding_cents")
     })
     .from(invoices)
     .leftJoin(credited, eq(credited.invoiceId, invoices.id))

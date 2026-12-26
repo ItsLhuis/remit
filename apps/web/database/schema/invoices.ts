@@ -1,6 +1,5 @@
 import { sql } from "drizzle-orm"
 import {
-  bigint,
   check,
   date,
   index,
@@ -16,7 +15,7 @@ import {
 
 import { clients } from "./clients"
 import { discountType, invoiceStatus } from "./enums"
-import { softDelete, timestamps } from "./helpers"
+import { amountColumn, softDelete, timestamps } from "./helpers"
 import { proposals } from "./proposals"
 import { recurringInvoices } from "./recurringInvoices"
 import { templates } from "./templates"
@@ -51,22 +50,20 @@ export const invoices = pgTable(
     exchangeRate: numeric("exchange_rate", { precision: 28, scale: 12 }),
     discountType: discountType("discount_type"),
     discountPercentage: numeric("discount_percentage", { precision: 9, scale: 6 }),
-    discountAmountCents: bigint("discount_amount_cents", { mode: "number" }),
-    subtotalCents: bigint("subtotal_cents", { mode: "number" }).notNull().default(0),
-    discountAmountTotalCents: bigint("discount_amount_total_cents", { mode: "number" })
-      .notNull()
-      .default(0),
-    taxAmountCents: bigint("tax_amount_cents", { mode: "number" }).notNull().default(0),
-    totalCents: bigint("total_cents", { mode: "number" }).notNull().default(0),
+    discountAmountCents: amountColumn("discount_amount_cents"),
+    subtotalCents: amountColumn("subtotal_cents").notNull().default(0),
+    discountAmountTotalCents: amountColumn("discount_amount_total_cents").notNull().default(0),
+    taxAmountCents: amountColumn("tax_amount_cents").notNull().default(0),
+    totalCents: amountColumn("total_cents").notNull().default(0),
     // The sum of the live payments (`features/payments/paymentWrites.ts`). With the live credit
     // notes it decides `paid` (`evaluateInvoiceSettlement` in
     // `features/payments/services/paymentSettlement.ts`); credit notes net there, never in
     // `total_cents`.
-    amountPaidCents: bigint("amount_paid_cents", { mode: "number" }).notNull().default(0),
+    amountPaidCents: amountColumn("amount_paid_cents").notNull().default(0),
     issueDate: date("issue_date", { mode: "date" }),
     dueDate: date("due_date", { mode: "date" }),
     paidAt: timestamp("paid_at", { withTimezone: true, mode: "date" }),
-    lateFeeCents: bigint("late_fee_cents", { mode: "number" }),
+    lateFeeCents: amountColumn("late_fee_cents"),
     notes: text("notes"),
     // Nullable is the revoked state: clearing the column is what withdraws the public link, so a
     // revoked invoice cannot be found by `findIssuedInvoiceByPublicToken` at all rather than being

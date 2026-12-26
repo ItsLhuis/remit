@@ -153,6 +153,21 @@ describe("public API reads", () => {
     expect(await detail.json()).toMatchObject({ data: balance })
   })
 
+  // Each invoice can be saved. A JSON number cannot hold what they add up to.
+  test("answers with an error when a client owes more than a number can hold", async () => {
+    const { token } = await makeCaller("owner", ["clients:read"])
+    const client = await makeClient({ currency: "EUR" })
+    const largest = { clientId: client.id, currency: "EUR", totalCents: 9_007_199_254_740_991 }
+
+    await makeInvoice({ ...largest, status: "sent" })
+    await makeInvoice({ ...largest, status: "sent" })
+
+    const response = await getClients("/api/v1/clients", token.token)
+
+    expect(response.status).toBe(500)
+    expect(await response.json()).toMatchObject({ error: { code: "internal_error" } })
+  })
+
   test("lists a project with the largest budget and rate that can be saved", async () => {
     const { token } = await makeCaller("owner", ["projects:read"])
     const { GET } = await import("@/app/api/v1/projects/route")

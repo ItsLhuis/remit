@@ -383,8 +383,8 @@ function toPortalInvoice(
     status: row.status,
     dueDate: row.dueDate,
     paidAt: row.paidAt,
-    amountPaidCents: Number(row.amountPaidCents),
-    totalCents: Number(row.totalCents)
+    amountPaidCents: row.amountPaidCents,
+    totalCents: row.totalCents
   }
 
   return {
@@ -414,7 +414,7 @@ function toPortalCreditNote(row: PortalCreditNoteRow): ClientPortalCreditNote {
   return {
     number: row.number,
     issuedAt: row.issuedAt,
-    totalCents: Number(row.totalCents)
+    totalCents: row.totalCents
   }
 }
 
@@ -437,7 +437,7 @@ function toPortalProposal(
     number: row.number,
     status: row.status,
     currency: row.currency,
-    totalCents: Number(row.totalCents),
+    totalCents: row.totalCents,
     issuedAt: row.issuedAt,
     validUntil: row.validUntil,
     documentPath: isReachable && row.publicToken ? `/p/${row.publicToken}` : null

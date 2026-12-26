@@ -1,8 +1,12 @@
 import { getTableName, type Table } from "drizzle-orm"
 import { customType, timestamp } from "drizzle-orm/pg-core"
 
+import { toSafeAmount } from "@remit/core"
+
 import { env } from "@/lib/config/env"
 import { decryptString, encryptString } from "@/lib/encryption/aes"
+
+import { readStoredAmount } from "../storedAmount"
 
 const encryptionKey = Buffer.from(env.REMIT_ENCRYPTION_KEY, "base64")
 
@@ -17,6 +21,16 @@ export const timestamps = {
 export const softDelete = {
   deletedAt: timestamp("deleted_at", { withTimezone: true, mode: "date" })
 }
+
+// Every `*_cents` column. The `bigint` of Drizzle turns an amount past 2^53 into the nearest number,
+// and this one refuses to read or to write it. The driver returns text, but a row read through a
+// nested relation comes as JSON, whose number is rounded before it gets here. It is still refused,
+// because an amount past the range is never rounded back into it.
+export const amountColumn = customType<{ data: number; driverData: number | string }>({
+  dataType: () => "bigint",
+  toDriver: toSafeAmount,
+  fromDriver: readStoredAmount
+})
 
 export type EncryptedColumn = {
   table: string

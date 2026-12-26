@@ -1,16 +1,7 @@
 import { sql } from "drizzle-orm"
-import {
-  bigint,
-  check,
-  index,
-  pgTable,
-  text,
-  uniqueIndex,
-  uuid,
-  varchar
-} from "drizzle-orm/pg-core"
+import { check, index, pgTable, text, uniqueIndex, uuid, varchar } from "drizzle-orm/pg-core"
 
-import { encryptedColumn, softDelete, timestamps } from "./helpers"
+import { amountColumn, encryptedColumn, softDelete, timestamps } from "./helpers"
 import { uploads } from "./uploads"
 
 export const clients = pgTable(
@@ -30,7 +21,7 @@ export const clients = pgTable(
     country: text("country"),
     currency: varchar("currency", { length: 3 }),
     locale: text("locale"),
-    defaultHourlyRateCents: bigint("default_hourly_rate_cents", { mode: "number" }),
+    defaultHourlyRateCents: amountColumn("default_hourly_rate_cents"),
     notes: encryptedColumn("notes"),
     // `image`, not `logo`: a Remit client is a company or a person, and half of them have a face
     // rather than a mark. Shaped like `settings.business_logo_upload_id` — an `uploads` reference

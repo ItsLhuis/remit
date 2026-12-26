@@ -1,6 +1,5 @@
 import { sql } from "drizzle-orm"
 import {
-  bigint,
   check,
   index,
   pgTable,
@@ -12,7 +11,7 @@ import {
 } from "drizzle-orm/pg-core"
 
 import { paymentMethod } from "./enums"
-import { softDelete, timestamps } from "./helpers"
+import { amountColumn, softDelete, timestamps } from "./helpers"
 import { invoices } from "./invoices"
 
 export const payments = pgTable(
@@ -23,7 +22,7 @@ export const payments = pgTable(
       .notNull()
       .references(() => invoices.id, { onDelete: "cascade" }),
     method: paymentMethod("method").notNull(),
-    amountCents: bigint("amount_cents", { mode: "number" }).notNull(),
+    amountCents: amountColumn("amount_cents").notNull(),
     currency: varchar("currency", { length: 3 }).notNull(),
     paidAt: timestamp("paid_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
     reference: text("reference"),

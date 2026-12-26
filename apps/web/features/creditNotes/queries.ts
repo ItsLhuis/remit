@@ -89,7 +89,7 @@ export async function listInvoiceCreditNotes(input: unknown): Promise<CreditNote
     number: row.number,
     reason: row.reason ?? "",
     currency: row.currency,
-    totalCents: Number(row.totalCents),
+    totalCents: row.totalCents,
     issuedAt: row.issuedAt
   }))
 }
@@ -136,9 +136,9 @@ export async function getCreditNoteDetail(input: unknown): Promise<CreditNoteDet
     number: found.creditNote.number,
     reason: found.creditNote.reason ?? "",
     currency: found.creditNote.currency,
-    subtotalCents: Number(found.creditNote.subtotalCents),
-    taxAmountCents: Number(found.creditNote.taxAmountCents),
-    totalCents: Number(found.creditNote.totalCents),
+    subtotalCents: found.creditNote.subtotalCents,
+    taxAmountCents: found.creditNote.taxAmountCents,
+    totalCents: found.creditNote.totalCents,
     issuedAt: found.creditNote.issuedAt,
     lineItems: rows.map(toCreditNoteDetailLineItem),
     defaults
@@ -190,7 +190,6 @@ export async function getCreditNoteEditorData(
   ])
 
   const creditedCents = sumCreditNoteTotalCents(existing.map((creditNote) => creditNote.totalCents))
-  const totalCents = Number(invoice.totalCents)
 
   return {
     invoiceId: invoice.id,
@@ -198,11 +197,11 @@ export async function getCreditNoteEditorData(
     projectId: invoice.projectId,
     clientName: invoice.directClientName ?? invoice.projectClientName ?? "",
     currency: invoice.currency,
-    invoiceTotalCents: totalCents,
+    invoiceTotalCents: invoice.totalCents,
     creditedCents,
     outstandingCents: getInvoiceOutstandingCents({
-      totalCents,
-      amountPaidCents: Number(invoice.amountPaidCents),
+      totalCents: invoice.totalCents,
+      amountPaidCents: invoice.amountPaidCents,
       creditedCents
     }),
     taxRates: taxRateOptions,
@@ -302,7 +301,7 @@ async function listCreditNoteOverview(
       clientId: row.directClientId ?? row.projectClientId,
       clientName: row.directClientName ?? row.projectClientName ?? "",
       currency: row.currency,
-      totalCents: Number(row.totalCents),
+      totalCents: row.totalCents,
       issuedAt: row.issuedAt
     })),
     rowCount: totalRows[0]?.value ?? 0
@@ -321,13 +320,7 @@ async function getCreditNoteOverviewSummary(): Promise<CreditNotesSummaryResult>
     .from(creditNotes)
     .where(isNull(creditNotes.deletedAt))
 
-  return summarizeCreditNotes(
-    rows.map((row) => ({
-      invoiceId: row.invoiceId,
-      currency: row.currency,
-      totalCents: Number(row.totalCents)
-    }))
-  )
+  return summarizeCreditNotes(rows)
 }
 
 async function getCreditNoteOverviewFilterOptions(): Promise<CreditNoteOverviewFilterOptions> {
@@ -427,10 +420,10 @@ function toCreditNoteDetailLineItem(row: LineItemRow): CreditNoteDetailLineItem 
     quantity: toPlainDecimal(row.quantity),
     unitPrice: toPlainDecimal(row.unitPrice),
     discountPercentage: normalizeDecimal(row.discountPercentage),
-    discountAmountCents: row.discountAmountCents === null ? null : Number(row.discountAmountCents),
+    discountAmountCents: row.discountAmountCents,
     taxPercentage: toPlainDecimal(row.taxPercentageSnapshot),
-    subtotalCents: Number(row.subtotalCents),
-    taxAmountCents: Number(row.taxAmountCents),
-    totalCents: Number(row.totalCents)
+    subtotalCents: row.subtotalCents,
+    taxAmountCents: row.taxAmountCents,
+    totalCents: row.totalCents
   }
 }

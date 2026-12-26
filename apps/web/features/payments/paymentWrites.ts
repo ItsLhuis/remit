@@ -6,6 +6,7 @@ import { convertTypedAmount } from "@/lib/utils"
 
 import { database } from "@/database"
 import { creditNotes, invoices, payments } from "@/database/schema"
+import { readStoredAmount } from "@/database/storedAmount"
 
 import { type ManualPaymentMethod } from "./schemas"
 import {
@@ -274,7 +275,7 @@ export async function restorePaymentWrite(
 
     if (!invoice) return { status: "rejected", reason: "invoice_not_found" }
 
-    const amountCents = Number(owner.amountCents)
+    const { amountCents } = owner
     const { amountPaidCents, settlement } = await decideSettlement(transaction, invoice, {
       addedCents: amountCents
     })
@@ -343,7 +344,7 @@ export async function softDeletePaymentWrite(
       status: "applied",
       payment: toAppliedPayment(invoice, {
         paymentId: deleted.id,
-        amountCents: Number(deleted.amountCents),
+        amountCents: deleted.amountCents,
         amountPaidCents,
         settlement
       })
@@ -446,9 +447,7 @@ async function lockInvoice(
     .where(and(eq(invoices.id, invoiceId), isNull(invoices.deletedAt)))
     .for("update")
 
-  if (!invoice) return null
-
-  return { ...invoice, totalCents: Number(invoice.totalCents) }
+  return invoice ?? null
 }
 
 // A draft has never been issued, so there is nothing for a client to have paid, and money landing on
@@ -540,7 +539,7 @@ async function sumRecordedPayments(
   excludePaymentId?: string
 ): Promise<number> {
   const [row] = await transaction
-    .select({ total: sql<string>`coalesce(sum(${payments.amountCents}), 0)` })
+    .select({ total: sql`coalesce(sum(${payments.amountCents}), 0)`.mapWith(readStoredAmount) })
     .from(payments)
     .where(
       and(
@@ -550,7 +549,7 @@ async function sumRecordedPayments(
       )
     )
 
-  return Number(row?.total ?? 0)
+  return row?.total ?? 0
 }
 
 // Read directly from `credit_notes`, and a deliberate twin of `features/invoices/queryFragments.ts`'s
@@ -563,11 +562,11 @@ async function sumCreditedCents(
   invoiceId: string
 ): Promise<number> {
   const [row] = await transaction
-    .select({ total: sql<string>`coalesce(sum(${creditNotes.totalCents}), 0)` })
+    .select({ total: sql`coalesce(sum(${creditNotes.totalCents}), 0)`.mapWith(readStoredAmount) })
     .from(creditNotes)
     .where(and(eq(creditNotes.invoiceId, invoiceId), isNull(creditNotes.deletedAt)))
 
-  return Number(row?.total ?? 0)
+  return row?.total ?? 0
 }
 
 type AggregateApplication = {

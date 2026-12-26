@@ -1,6 +1,5 @@
 import { sql } from "drizzle-orm"
 import {
-  bigint,
   check,
   index,
   integer,
@@ -14,7 +13,7 @@ import {
 import { creditNotes } from "./creditNotes"
 import { discountType } from "./enums"
 import { expenses } from "./expenses"
-import { softDelete, timestamps } from "./helpers"
+import { amountColumn, softDelete, timestamps } from "./helpers"
 import { invoices } from "./invoices"
 import { proposals } from "./proposals"
 import { taxRates } from "./taxRates"
@@ -39,13 +38,13 @@ export const lineItems = pgTable(
     unitPrice: numeric("unit_price", { precision: 28, scale: 10 }).notNull(),
     discountType: discountType("discount_type"),
     discountPercentage: numeric("discount_percentage", { precision: 9, scale: 6 }),
-    discountAmountCents: bigint("discount_amount_cents", { mode: "number" }),
+    discountAmountCents: amountColumn("discount_amount_cents"),
     taxPercentageSnapshot: numeric("tax_percentage_snapshot", { precision: 9, scale: 6 })
       .notNull()
       .default("0"),
-    subtotalCents: bigint("subtotal_cents", { mode: "number" }).notNull().default(0),
-    taxAmountCents: bigint("tax_amount_cents", { mode: "number" }).notNull().default(0),
-    totalCents: bigint("total_cents", { mode: "number" }).notNull().default(0),
+    subtotalCents: amountColumn("subtotal_cents").notNull().default(0),
+    taxAmountCents: amountColumn("tax_amount_cents").notNull().default(0),
+    totalCents: amountColumn("total_cents").notNull().default(0),
     sourceTimeEntryId: uuid("source_time_entry_id").references(() => timeEntries.id, {
       onDelete: "set null"
     }),

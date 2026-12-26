@@ -58,7 +58,7 @@ export async function listOpenProposals(): Promise<AttentionProposalRow[]> {
     number: row.number,
     parentName: row.parentName ?? "",
     currency: row.currency,
-    totalCents: Number(row.totalCents),
+    totalCents: row.totalCents,
     validUntil: row.validUntil,
     issuedAt: row.issuedAt,
     viewCount: row.viewCount

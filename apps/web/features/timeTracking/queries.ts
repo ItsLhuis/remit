@@ -197,7 +197,7 @@ export async function getRunningTimer(userId: string | null): Promise<RunningTim
     description: row.description ?? "",
     startedAt: row.startedAt,
     billable: row.billable,
-    hourlyRateSnapshotCents: Number(row.hourlyRateSnapshotCents),
+    hourlyRateSnapshotCents: row.hourlyRateSnapshotCents,
     currency: row.projectCurrency
   }
 }
@@ -263,7 +263,7 @@ export async function listUnbilledTimeEntries(input: unknown): Promise<UnbilledT
     taskTitle: row.taskTitle,
     description: row.description ?? "",
     durationSeconds: row.durationSeconds ?? 0,
-    hourlyRateSnapshotCents: Number(row.hourlyRateSnapshotCents),
+    hourlyRateSnapshotCents: row.hourlyRateSnapshotCents,
     currency: row.currency
   }))
 }
@@ -302,7 +302,7 @@ async function getTimeTrackingSummary(defaultCurrency: string): Promise<TimeTrac
       durationSeconds: row.durationSeconds,
       billable: row.billable,
       invoicedInId: row.invoicedInId,
-      hourlyRateSnapshotCents: Number(row.hourlyRateSnapshotCents),
+      hourlyRateSnapshotCents: row.hourlyRateSnapshotCents,
       currency: row.currency
     }))
   )
@@ -394,7 +394,7 @@ function getInvoicedCondition(values: TimeEntryListQuery["invoiced"]): SQL | und
 }
 
 function toTimeEntryListItem(row: TimeEntryRow): TimeEntryListItem {
-  const hourlyRateSnapshotCents = Number(row.hourlyRateSnapshotCents)
+  const { hourlyRateSnapshotCents } = row
 
   return {
     id: row.id,
@@ -409,8 +409,7 @@ function toTimeEntryListItem(row: TimeEntryRow): TimeEntryListItem {
     endedAt: row.endedAt,
     durationSeconds: row.durationSeconds,
     billable: row.billable,
-    hourlyRateOverrideCents:
-      row.hourlyRateOverrideCents === null ? null : Number(row.hourlyRateOverrideCents),
+    hourlyRateOverrideCents: row.hourlyRateOverrideCents,
     hourlyRateSnapshotCents,
     amountCents: calculateEntryAmountCents(row.durationSeconds, hourlyRateSnapshotCents),
     currency: row.projectCurrency,

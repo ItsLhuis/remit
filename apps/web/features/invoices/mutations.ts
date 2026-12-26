@@ -455,17 +455,14 @@ export async function adjustInvoiceLateFee(input: unknown): Promise<AdjustInvoic
         existing.currency,
         t("invoices.errors.lateFeeTooLarge")
       )
-      const previousCents = Number(existing.lateFeeCents)
-      const totalCents = calculateTotalWithLateFee(
-        { totalCents: Number(existing.totalCents), lateFeeCents: previousCents },
-        feeCents
-      )
+      const previousCents = existing.lateFeeCents
+      const totalCents = calculateTotalWithLateFee(existing, feeCents)
 
       if (totalCents === null) {
         throw new ExpectedInvoiceError(t("invoices.errors.lateFeeTooLarge"))
       }
 
-      const amountPaidCents = Number(existing.amountPaidCents)
+      const { amountPaidCents } = existing
       const creditedCents = await readInvoiceCreditedCents(existing.id, transaction)
       const settlement = evaluateInvoiceSettlement({ amountPaidCents, totalCents, creditedCents })
 

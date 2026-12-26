@@ -1,6 +1,5 @@
 import { sql } from "drizzle-orm"
 import {
-  bigint,
   boolean,
   check,
   index,
@@ -14,7 +13,7 @@ import {
 
 import { users } from "./auth"
 import { timeEntrySource } from "./enums"
-import { softDelete, timestamps } from "./helpers"
+import { amountColumn, softDelete, timestamps } from "./helpers"
 import { invoices } from "./invoices"
 import { projects } from "./projects"
 import { tasks } from "./tasks"
@@ -36,8 +35,8 @@ export const timeEntries = pgTable(
     // rung of the precedence ladder; the snapshot is what that ladder resolved to when the entry
     // was logged or last edited, and nothing else moves it. Collapsing them would make a later
     // project-rate change indistinguishable from a deliberate per-entry rate on re-resolution.
-    hourlyRateOverrideCents: bigint("hourly_rate_override_cents", { mode: "number" }),
-    hourlyRateSnapshotCents: bigint("hourly_rate_snapshot_cents", { mode: "number" }).notNull(),
+    hourlyRateOverrideCents: amountColumn("hourly_rate_override_cents"),
+    hourlyRateSnapshotCents: amountColumn("hourly_rate_snapshot_cents").notNull(),
     description: text("description"),
     source: timeEntrySource("source").notNull().default("timer"),
     // The canonical "billed on that invoice" record, stamped under `invoiced_in_id IS NULL` by

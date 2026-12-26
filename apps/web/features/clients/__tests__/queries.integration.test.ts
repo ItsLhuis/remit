@@ -228,6 +228,26 @@ test("reads as settled, and not as owing, a client whose one invoice is paid in 
   expect(owing.rowCount).toBe(0)
 })
 
+// The two invoices are each an amount that can be saved. What they add up to is only shown.
+test("shows a balance too large to be an amount as the nearest number", async () => {
+  await makeSettings()
+  const client = await makeOwingClient(
+    { name: "Acme", currency: "EUR" },
+    ["90071992547409.91", "EUR"],
+    ["90071992547409.91", "EUR"]
+  )
+
+  const page = await getClientsPageData({ health: "owing" })
+  const detail = await getClientDetail({ id: client.id })
+  const balance = { outstandingBalanceCents: 18_014_398_509_481_982, health: "owing" }
+
+  expect(page.clients).toEqual([expect.objectContaining(balance)])
+  expect(page.summary.outstandingByCurrency).toEqual([
+    { currency: "EUR", totalCents: 18_014_398_509_481_982 }
+  ])
+  expect(detail).toMatchObject(balance)
+})
+
 test("filters and sorts balances in several currencies by the number a person reads", async () => {
   await makeSettings({ defaultCurrency: "JPY" })
 

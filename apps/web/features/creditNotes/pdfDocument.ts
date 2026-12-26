@@ -50,9 +50,9 @@ export async function buildCreditNotePdfDocument(
       number: creditNote.number,
       reason: creditNote.reason,
       currency: creditNote.currency,
-      subtotalCents: Number(creditNote.subtotalCents),
-      taxAmountCents: Number(creditNote.taxAmountCents),
-      totalCents: Number(creditNote.totalCents),
+      subtotalCents: creditNote.subtotalCents,
+      taxAmountCents: creditNote.taxAmountCents,
+      totalCents: creditNote.totalCents,
       issuedAt: creditNote.issuedAt,
       invoiceNumber: credited.number
     },
@@ -179,10 +179,10 @@ async function getCreditNoteLineItems(creditNoteId: string): Promise<CreditNoteR
     unitPrice: row.unitPrice,
     discountType: row.discountType,
     discountPercentage: row.discountPercentage,
-    discountAmountCents: row.discountAmountCents === null ? null : Number(row.discountAmountCents),
+    discountAmountCents: row.discountAmountCents,
     taxPercentageSnapshot: row.taxPercentageSnapshot,
-    subtotalCents: Number(row.subtotalCents),
-    taxAmountCents: Number(row.taxAmountCents),
-    totalCents: Number(row.totalCents)
+    subtotalCents: row.subtotalCents,
+    taxAmountCents: row.taxAmountCents,
+    totalCents: row.totalCents
   }))
 }

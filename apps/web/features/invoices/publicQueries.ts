@@ -64,8 +64,8 @@ export async function getPublicInvoice(input: unknown): Promise<PublicInvoice | 
     status: invoice.status,
     dueDate: invoice.dueDate,
     paidAt: invoice.paidAt,
-    amountPaidCents: Number(invoice.amountPaidCents),
-    totalCents: Number(invoice.totalCents),
+    amountPaidCents: invoice.amountPaidCents,
+    totalCents: invoice.totalCents,
     creditedCents: credits.reduce((total, creditNote) => total + creditNote.totalCents, 0)
   }
 
@@ -74,9 +74,9 @@ export async function getPublicInvoice(input: unknown): Promise<PublicInvoice | 
     status: invoice.status,
     viewStatus: deriveInvoiceStatusView(amounts, new Date()),
     currency: invoice.currency,
-    subtotalCents: Number(invoice.subtotalCents),
-    discountAmountTotalCents: Number(invoice.discountAmountTotalCents),
-    taxAmountCents: Number(invoice.taxAmountCents),
+    subtotalCents: invoice.subtotalCents,
+    discountAmountTotalCents: invoice.discountAmountTotalCents,
+    taxAmountCents: invoice.taxAmountCents,
     lateFeeCents: invoice.lateFeeCents,
     totalCents: amounts.totalCents,
     amountPaidCents: amounts.amountPaidCents,
@@ -130,8 +130,8 @@ export async function getPublicInvoiceCheckoutTarget(
     number: invoice.number,
     status: invoice.status,
     currency: invoice.currency,
-    totalCents: Number(invoice.totalCents),
-    amountPaidCents: Number(invoice.amountPaidCents),
+    totalCents: invoice.totalCents,
+    amountPaidCents: invoice.amountPaidCents,
     creditedCents: await readInvoiceCreditedCents(invoice.id)
   }
 }
@@ -193,7 +193,7 @@ async function listPublicInvoiceCreditNotes(invoiceId: string): Promise<PublicIn
   return rows.map((row) => ({
     number: row.number,
     issuedAt: row.issuedAt,
-    totalCents: Number(row.totalCents)
+    totalCents: row.totalCents
   }))
 }
 

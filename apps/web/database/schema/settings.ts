@@ -1,6 +1,5 @@
 import { sql } from "drizzle-orm"
 import {
-  bigint,
   boolean,
   check,
   integer,
@@ -13,7 +12,7 @@ import {
 } from "drizzle-orm/pg-core"
 
 import { backupCadence, backupDestination, emailProvider, lateFeeType } from "./enums"
-import { encryptedColumn, timestamps } from "./helpers"
+import { amountColumn, encryptedColumn, timestamps } from "./helpers"
 import { uploads } from "./uploads"
 
 export const settings = pgTable(
@@ -68,9 +67,9 @@ export const settings = pgTable(
     lateFeeEnabled: boolean("late_fee_enabled").notNull().default(false),
     lateFeeType: lateFeeType("late_fee_type"),
     lateFeePercentage: numeric("late_fee_percentage", { precision: 9, scale: 6 }),
-    lateFeeAmountCents: bigint("late_fee_amount_cents", { mode: "number" }),
+    lateFeeAmountCents: amountColumn("late_fee_amount_cents"),
     lateFeeGraceDays: integer("late_fee_grace_days").notNull().default(0),
-    lateFeeMaxCents: bigint("late_fee_max_cents", { mode: "number" }),
+    lateFeeMaxCents: amountColumn("late_fee_max_cents"),
 
     // Retention
     //
@@ -89,7 +88,7 @@ export const settings = pgTable(
     retentionFinancialDays: integer("retention_financial_days"),
 
     // Time tracking
-    defaultHourlyRateCents: bigint("default_hourly_rate_cents", { mode: "number" }),
+    defaultHourlyRateCents: amountColumn("default_hourly_rate_cents"),
 
     // Payments
     paymentIban: encryptedColumn("payment_iban"),

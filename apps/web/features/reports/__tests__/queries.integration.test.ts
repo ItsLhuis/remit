@@ -1,5 +1,7 @@
 import { describe, expect, test } from "vitest"
 
+import { StoredAmountError } from "@/database/storedAmount"
+
 import {
   makeClient,
   makeCreditNote,
@@ -49,6 +51,17 @@ describe("getReportsPageData: revenue", () => {
     expect(getTotal(group, 1)).toBe(100_000)
     expect(getTotal(group, 2)).toBe(25_000)
     expect(getTotal(group, 3)).toBe(75_000)
+  })
+
+  test("fails when what is credited on one invoice is too large to be an amount", async () => {
+    const invoice = await makeIssuedInvoice({ totalCents: 100_000 })
+
+    await makeCreditNote({ invoiceId: invoice.id, totalCents: 9_007_199_254_740_991 })
+    await makeCreditNote({ invoiceId: invoice.id, totalCents: 1 })
+
+    await expect(getReportsPageData({ report: "revenueByClient" })).rejects.toThrow(
+      StoredAmountError
+    )
   })
 
   test("leaves a draft invoice out of the report entirely", async () => {

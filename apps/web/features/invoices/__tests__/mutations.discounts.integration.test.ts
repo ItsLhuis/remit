@@ -1,9 +1,11 @@
 import { beforeEach, describe, expect, test, vi } from "vitest"
 
 import { invoices, lineItems, settings } from "@/database/schema"
+import { StoredAmountError } from "@/database/storedAmount"
 
 import { makeInvoice, makeLineItem, makeProject, makeSettings, makeUser } from "@/tests/factories"
 import { database } from "@/tests/integration/database"
+import { storeUnreadableAmount } from "@/tests/integration/unreadableAmounts"
 import { toStoredAmount } from "@/tests/support/storedAmount"
 
 const mocks = vi.hoisted(() => ({
@@ -128,6 +130,33 @@ describe("a fixed discount on an invoice", () => {
       expect(mocks.loggerError).not.toHaveBeenCalled()
     }
   )
+
+  test("logs a fault, and blames nothing that was typed, when the stored one cannot be read", async () => {
+    const { updateInvoice } = await import("../mutations")
+
+    const { id } = await makeInvoice({
+      status: "draft",
+      discountType: "fixed",
+      discountAmountCents: 100
+    })
+
+    await storeUnreadableAmount(invoices.discountAmountCents, id)
+
+    const result = await updateInvoice({ id, ...makeInvoiceInput({ notes: "Changed" }) })
+    const stored = await database.select({ notes: invoices.notes }).from(invoices)
+
+    expect(result).toEqual({ error: "Failed to update invoice" })
+    expect(stored).toEqual([{ notes: null }])
+    expect(mocks.loggerError).toHaveBeenCalledWith(
+      {
+        action: "updateInvoice",
+        userId: ownerId,
+        invoiceId: id,
+        err: expect.any(StoredAmountError)
+      },
+      "Invoice action failed"
+    )
+  })
 
   test.each(refusedDiscounts)(
     "keeps a draft as it was when it is saved with a discount of $typed on $part",

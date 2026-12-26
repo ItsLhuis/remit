@@ -1,9 +1,11 @@
 import { beforeEach, describe, expect, test, vi } from "vitest"
 
-import { auditLogs, timeEntries } from "@/database/schema"
+import { auditLogs, projects, timeEntries } from "@/database/schema"
+import { StoredAmountError } from "@/database/storedAmount"
 
 import { makeClient, makeProject, makeSettings, makeTimeEntry, makeUser } from "@/tests/factories"
 import { database } from "@/tests/integration/database"
+import { storeUnreadableAmount } from "@/tests/integration/unreadableAmounts"
 import { toStoredAmount } from "@/tests/support/storedAmount"
 
 const mocks = vi.hoisted(() => ({
@@ -152,6 +154,26 @@ describe("the rate typed on a time entry", () => {
       expect(mocks.loggerError).not.toHaveBeenCalled()
     }
   )
+
+  test("logs a fault, and does not ask for a lower rate, when the project's cannot be read", async () => {
+    const { createManualTimeEntry } = await import("../mutations")
+
+    const project = await makeProject()
+
+    await storeUnreadableAmount(projects.hourlyRateCents, project.id)
+
+    const result = await createManualTimeEntry(manualInput(project.id))
+
+    expect(result).toEqual({ error: "Failed to save the time entry" })
+    expect(await database.select().from(timeEntries)).toEqual([])
+    expect(mocks.loggerError).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "createManualTimeEntry",
+        err: expect.any(StoredAmountError)
+      }),
+      "Time entry action failed"
+    )
+  })
 
   // Each of these rates is 50.00 in EUR, and the project has none of its own. The default rate is
   // another one where the client's should win, so a rate that was skipped shows.

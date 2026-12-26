@@ -135,6 +135,8 @@ the public API, whose description SHALL say so, SHALL show that balance.
   owe SHALL find it.
 - The summary above the list SHALL total what clients owe in each currency, and SHALL count a client
   that owes in several once.
+- A balance too large to be an amount SHALL be shown as the nearest number, and the public API SHALL
+  answer with an error in its place.
 
 #### Scenario: A client that owes in two currencies
 
@@ -146,6 +148,12 @@ the public API, whose description SHALL say so, SHALL show that balance.
 
 - WHEN a client in JPY owes 500.00 EUR and nothing else
 - THEN its balance is 0 JPY and it reads as owing
+
+#### Scenario: A client that owes more than an amount can be
+
+- WHEN a client owes two invoices of 90,071,992,547,409.91 EUR
+- THEN the list and its page show 180,143,985,094,819.82 EUR, and `GET /api/v1/clients` answers with
+  an error
 
 <!-- prettier-ignore -->
 Enforced by: `apps/web/features/clients/__tests__/queries.integration.test.ts` `apps/web/features/clients/services/__tests__/summarizeClients.test.ts` `apps/web/features/clients/services/__tests__/buildClientBillingTrend.test.ts` `apps/web/features/api/__tests__/routes.integration.test.ts` `apps/web/features/api/__tests__/openapi.integration.test.ts`
@@ -211,17 +219,18 @@ client owes in each currency it is billed in. The list, the page of the client a
 take the row in the client's currency, and the summary takes them all.
 
 `apps/web/features/invoices/lateFees.ts` charges late fees as part of the nightly
-`invoice.overdue.sweep` job. Each run reads the policy and the default currency from the settings,
-and `assessLateFee` (`services/lateFee.ts`) decides on each invoice. It checks the currency last, so
-an invoice that has another reason for owing no fee is not reported.
+`invoice.overdue.sweep` job. Each run reads the policy and the default currency from the settings.
+It then locks one invoice at a time, and `assessLateFee` (`services/lateFee.ts`) decides on what the
+invoice holds at that moment. It checks the currency last, so an invoice that has another reason for
+owing no fee is not reported.
 
 A skipped invoice stays unassessed, so every run looks at it again. If it is still unpaid, it is
 charged by the first run after the cap is removed or the default currency becomes its own.
 
 The owner can adjust only a fee that was charged.
 
-A fee that would make the total of its invoice too large to hold is refused by the
-`document-pricing` capability.
+A fee that would make the total of its invoice too large to hold, and an invoice with an amount that
+cannot be read, are in the `document-pricing` capability.
 
 ## Decisions
 

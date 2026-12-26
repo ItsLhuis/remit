@@ -166,7 +166,7 @@ async function getProposalOverviewSummary(
     rows.map((row) => ({
       status: row.status,
       currency: row.currency ?? defaultCurrency,
-      totalCents: Number(row.totalCents)
+      totalCents: row.totalCents
     }))
   )
 }
@@ -246,7 +246,7 @@ function toProposalOverviewItem(
     number: row.number,
     status: row.status,
     currency: row.currency ?? defaultCurrency,
-    totalCents: Number(row.totalCents),
+    totalCents: row.totalCents,
     validUntil: row.validUntil,
     issuedAt: row.issuedAt,
     createdAt: row.createdAt,

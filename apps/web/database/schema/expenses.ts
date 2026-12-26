@@ -1,6 +1,5 @@
 import { sql } from "drizzle-orm"
 import {
-  bigint,
   boolean,
   check,
   date,
@@ -13,7 +12,7 @@ import {
 } from "drizzle-orm/pg-core"
 
 import { clients } from "./clients"
-import { softDelete, timestamps } from "./helpers"
+import { amountColumn, softDelete, timestamps } from "./helpers"
 import { invoices } from "./invoices"
 import { uploads } from "./uploads"
 
@@ -27,7 +26,7 @@ export const expenses = pgTable(
     // its `ON DELETE SET NULL (project_id) ON UPDATE RESTRICT` is not expressible through Drizzle.
     projectId: uuid("project_id"),
     clientId: uuid("client_id").references(() => clients.id, { onDelete: "set null" }),
-    amountCents: bigint("amount_cents", { mode: "number" }).notNull(),
+    amountCents: amountColumn("amount_cents").notNull(),
     currency: varchar("currency", { length: 3 }).notNull(),
     category: text("category").notNull(),
     description: text("description").notNull(),

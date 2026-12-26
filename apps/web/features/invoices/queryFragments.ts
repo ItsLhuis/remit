@@ -2,6 +2,7 @@ import { and, eq, isNull, sql, type SQL } from "drizzle-orm"
 
 import { database } from "@/database"
 import { creditNotes, invoices } from "@/database/schema"
+import { readStoredAmount } from "@/database/storedAmount"
 
 // The SQL face of `services/invoiceStatusView.ts`'s `getInvoiceOutstandingCents`, for the reads that
 // sort, filter or aggregate on what an invoice still owes and so cannot compute it row by row in
@@ -41,9 +42,9 @@ export async function readInvoiceCreditedCents(
   reader: CreditedReader = database
 ): Promise<number> {
   const [row] = await reader
-    .select({ total: sql<string>`coalesce(sum(${creditNotes.totalCents}), 0)` })
+    .select({ total: sql`coalesce(sum(${creditNotes.totalCents}), 0)`.mapWith(readStoredAmount) })
     .from(creditNotes)
     .where(and(eq(creditNotes.invoiceId, invoiceId), isNull(creditNotes.deletedAt)))
 
-  return Number(row?.total ?? 0)
+  return row?.total ?? 0
 }

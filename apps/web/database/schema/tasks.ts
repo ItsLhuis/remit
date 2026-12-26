@@ -1,8 +1,8 @@
 import { sql } from "drizzle-orm"
-import { bigint, check, index, integer, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core"
+import { check, index, integer, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core"
 
 import { taskPriority, taskStatus } from "./enums"
-import { softDelete, timestamps } from "./helpers"
+import { amountColumn, softDelete, timestamps } from "./helpers"
 import { projects } from "./projects"
 
 export const tasks = pgTable(
@@ -19,7 +19,7 @@ export const tasks = pgTable(
     dueAt: timestamp("due_at", { withTimezone: true, mode: "date" }),
     completedAt: timestamp("completed_at", { withTimezone: true, mode: "date" }),
     position: integer("position").notNull().default(0),
-    hourlyRateCents: bigint("hourly_rate_cents", { mode: "number" }),
+    hourlyRateCents: amountColumn("hourly_rate_cents"),
     ...softDelete,
     ...timestamps
   },

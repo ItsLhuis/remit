@@ -221,7 +221,7 @@ export async function listUnbilledExpenses(input: unknown): Promise<UnbilledExpe
     )
 
   return rows.map((row) => {
-    const amountCents = Number(row.amountCents)
+    const { amountCents } = row
     const markupPercentage = normalizeDecimal(row.markupPercentage)
 
     return {
@@ -281,7 +281,7 @@ async function getExpensesSummary(defaultCurrency: string): Promise<ExpensesSumm
 
   const aggregate = summarizeExpenses(
     rows.map((row) => ({
-      amountCents: Number(row.amountCents),
+      amountCents: row.amountCents,
       currency: row.currency,
       rebillable: row.rebillable,
       markupPercentage: row.markupPercentage,
@@ -410,7 +410,7 @@ function getInvoicedCondition(values: ExpenseListQuery["invoiced"]): SQL | undef
 }
 
 function toExpenseListItem(row: ExpenseRow, defaultCurrency: string): ExpenseListItem {
-  const amountCents = Number(row.amountCents)
+  const { amountCents } = row
   const markupPercentage = normalizeDecimal(row.markupPercentage)
   const currency = row.currency || defaultCurrency
 

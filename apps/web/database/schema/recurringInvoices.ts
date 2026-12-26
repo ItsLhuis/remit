@@ -1,6 +1,5 @@
 import { sql } from "drizzle-orm"
 import {
-  bigint,
   boolean,
   check,
   date,
@@ -15,7 +14,7 @@ import {
 
 import { clients } from "./clients"
 import { recurringCadence, recurringInvoiceStatus } from "./enums"
-import { softDelete, timestamps } from "./helpers"
+import { amountColumn, softDelete, timestamps } from "./helpers"
 import { templates } from "./templates"
 
 export const recurringInvoices = pgTable(
@@ -46,7 +45,7 @@ export const recurringInvoices = pgTable(
       .notNull()
       .default(sql`'[]'::jsonb`),
     includedHours: integer("included_hours"),
-    overageRateCents: bigint("overage_rate_cents", { mode: "number" }),
+    overageRateCents: amountColumn("overage_rate_cents"),
     notes: text("notes"),
     ...softDelete,
     ...timestamps

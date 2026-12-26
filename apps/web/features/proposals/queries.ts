@@ -160,13 +160,12 @@ export async function getProposalDetail(input: unknown): Promise<ProposalDetail 
     number: proposal.number,
     status: proposal.status,
     currency: proposal.currency,
-    subtotalCents: Number(proposal.subtotalCents),
-    discountAmountTotalCents: Number(proposal.discountAmountTotalCents),
-    taxAmountCents: Number(proposal.taxAmountCents),
-    totalCents: Number(proposal.totalCents),
+    subtotalCents: proposal.subtotalCents,
+    discountAmountTotalCents: proposal.discountAmountTotalCents,
+    taxAmountCents: proposal.taxAmountCents,
+    totalCents: proposal.totalCents,
     discountPercentage: normalizeDecimal(proposal.discountPercentage),
-    discountAmountCents:
-      proposal.discountAmountCents === null ? null : Number(proposal.discountAmountCents),
+    discountAmountCents: proposal.discountAmountCents,
     validUntil: proposal.validUntil,
     notes: proposal.notes ?? "",
     issuedAt: proposal.issuedAt,
@@ -417,7 +416,7 @@ function toProposalListItem(row: ProposalListRow, defaultCurrency: string): Prop
     number: row.number,
     status: row.status,
     currency: row.currency ?? defaultCurrency,
-    totalCents: Number(row.totalCents),
+    totalCents: row.totalCents,
     validUntil: row.validUntil,
     issuedAt: row.issuedAt,
     createdAt: row.createdAt
@@ -433,11 +432,11 @@ export function toProposalDetailLineItem(row: LineItemRow): ProposalDetailLineIt
     quantity: toPlainDecimal(row.quantity),
     unitPrice: toPlainDecimal(row.unitPrice),
     discountPercentage: normalizeDecimal(row.discountPercentage),
-    discountAmountCents: row.discountAmountCents === null ? null : Number(row.discountAmountCents),
+    discountAmountCents: row.discountAmountCents,
     taxPercentage: toPlainDecimal(row.taxPercentageSnapshot),
-    subtotalCents: Number(row.subtotalCents),
-    taxAmountCents: Number(row.taxAmountCents),
-    totalCents: Number(row.totalCents)
+    subtotalCents: row.subtotalCents,
+    taxAmountCents: row.taxAmountCents,
+    totalCents: row.totalCents
   }
 }
 

@@ -23,6 +23,7 @@ import { alias } from "drizzle-orm/pg-core"
 import { database } from "@/database"
 import { toMajorUnitsSql } from "@/database/majorUnits"
 import { clients, invoices, projects } from "@/database/schema"
+import { readStoredAmount } from "@/database/storedAmount"
 
 import { getInvoiceDefaults } from "./queries"
 import { getInvoiceCreditedTotalsSubquery, getInvoiceOutstandingSql } from "./queryFragments"
@@ -155,7 +156,7 @@ export async function listInvoiceOverview(
     database
       .select({
         ...invoiceOverviewColumns,
-        creditedCents: sql<number>`coalesce(${credited.creditedCents}, 0)`
+        creditedCents: sql`coalesce(${credited.creditedCents}, 0)`.mapWith(readStoredAmount)
       })
       .from(invoices)
       .leftJoin(projects, eq(projects.id, invoices.projectId))
@@ -193,7 +194,7 @@ async function getInvoiceOverviewSummary(
       currency: invoices.currency,
       totalCents: invoices.totalCents,
       amountPaidCents: invoices.amountPaidCents,
-      creditedCents: sql<number>`coalesce(${credited.creditedCents}, 0)`,
+      creditedCents: sql`coalesce(${credited.creditedCents}, 0)`.mapWith(readStoredAmount),
       dueDate: invoices.dueDate,
       paidAt: invoices.paidAt
     })
@@ -205,9 +206,9 @@ async function getInvoiceOverviewSummary(
     rows.map((row) => ({
       status: row.status,
       currency: row.currency ?? defaultCurrency,
-      totalCents: Number(row.totalCents),
-      amountPaidCents: Number(row.amountPaidCents),
-      creditedCents: Number(row.creditedCents),
+      totalCents: row.totalCents,
+      amountPaidCents: row.amountPaidCents,
+      creditedCents: row.creditedCents,
       dueDate: row.dueDate,
       paidAt: row.paidAt
     })),
@@ -317,9 +318,7 @@ function toInvoiceOverviewItem(
   defaultCurrency: string,
   now: Date
 ): InvoiceOverviewItem {
-  const totalCents = Number(row.totalCents)
-  const amountPaidCents = Number(row.amountPaidCents)
-  const creditedCents = Number(row.creditedCents)
+  const { totalCents, amountPaidCents, creditedCents } = row
 
   return {
     id: row.id,

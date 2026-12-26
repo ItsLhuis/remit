@@ -104,8 +104,8 @@ export function toLateFeePolicy(row: LateFeePolicyRow | null): LateFeePolicy {
 // and the invoice's own amounts, and gets either a fee in integer cents or the reason there is none.
 //
 // A fee is charged at most once per invoice, and `lateFeeCents IS NOT NULL` is what says it already
-// was — which is also the predicate the applying UPDATE uses, so a waived fee (0) is a charged fee
-// and is never reassessed.
+// was — which is also the predicate the sweep selects invoices by, so a waived fee (0) is a charged
+// fee and is never reassessed.
 //
 // The percentage is taken on what is still outstanding rather than on the face value: a client who
 // has paid four fifths of an invoice is late on the remaining fifth, and charging them a percentage

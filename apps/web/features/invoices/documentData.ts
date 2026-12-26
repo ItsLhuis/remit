@@ -63,17 +63,15 @@ export async function buildInvoiceDocumentData(
   ])
 
   const locale = instance?.defaultLocale ?? "en"
-  const totalCents = Number(invoice.totalCents)
-  const amountPaidCents = Number(invoice.amountPaidCents)
-  const lateFeeCents = invoice.lateFeeCents === null ? null : Number(invoice.lateFeeCents)
+  const { totalCents, amountPaidCents, lateFeeCents } = invoice
 
   const renderData = buildInvoiceRenderData({
     invoice: {
       number: invoice.number,
       currency: invoice.currency,
-      subtotalCents: Number(invoice.subtotalCents),
-      discountAmountTotalCents: Number(invoice.discountAmountTotalCents),
-      taxAmountCents: Number(invoice.taxAmountCents),
+      subtotalCents: invoice.subtotalCents,
+      discountAmountTotalCents: invoice.discountAmountTotalCents,
+      taxAmountCents: invoice.taxAmountCents,
       totalCents,
       amountPaidCents,
       creditedCents,
@@ -124,7 +122,7 @@ export async function buildInvoiceDocumentData(
     businessName: instance?.businessName ?? "Remit",
     templateId: invoice.templateId,
     zeroFigures: [
-      ...(Number(invoice.discountAmountTotalCents) === 0 ? (["invoice.discount"] as const) : []),
+      ...(invoice.discountAmountTotalCents === 0 ? (["invoice.discount"] as const) : []),
       ...(amountPaidCents === 0 ? (["invoice.amountPaid"] as const) : []),
       // A waived fee is `0` and a never-charged one null; neither is a line to print.
       ...(!lateFeeCents ? (["invoice.lateFee"] as const) : [])
@@ -189,11 +187,11 @@ async function getInvoiceLineItems(invoiceId: string): Promise<InvoiceRenderLine
     unitPrice: row.unitPrice,
     discountType: row.discountType,
     discountPercentage: row.discountPercentage,
-    discountAmountCents: row.discountAmountCents === null ? null : Number(row.discountAmountCents),
+    discountAmountCents: row.discountAmountCents,
     taxPercentageSnapshot: row.taxPercentageSnapshot,
-    subtotalCents: Number(row.subtotalCents),
-    taxAmountCents: Number(row.taxAmountCents),
-    totalCents: Number(row.totalCents)
+    subtotalCents: row.subtotalCents,
+    taxAmountCents: row.taxAmountCents,
+    totalCents: row.totalCents
   }))
 }
 

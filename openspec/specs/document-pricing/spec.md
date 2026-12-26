@@ -20,6 +20,9 @@ percentages.
 - An invoice raised from a proposal SHALL start with the lines and totals of the proposal.
 - A write that prices the lines of a document, or charges or adjusts a late fee on an invoice, SHALL
   be refused when an amount on the document would be outside the safe integer range.
+- A credit note SHALL be refused when what is credited on its invoice would be outside that range.
+- A late fee SHALL be priced on what is owed when it is charged, and an invoice that cannot be
+  charged SHALL NOT keep the nightly sweep from the others.
 - Saving a recurring schedule SHALL be refused when an amount on its invoice would be outside that
   range. An invoice with a retainer SHALL count as one with a year of hours beyond it.
 
@@ -55,6 +58,11 @@ percentages.
   9,007,199,254,740,991 minor units
 - THEN it is refused with a message, nothing is stored and no document number is used
 
+#### Scenario: A credit note that takes its invoice past the limit
+
+- WHEN 90,071,992,547,409.91 is credited on an invoice, and then another 0.01
+- THEN the first credit note is issued, and the second is refused and not stored
+
 #### Scenario: A recurring schedule whose invoice is too large to hold
 
 - WHEN a recurring schedule is created or edited and an amount on its invoice would be above
@@ -72,6 +80,19 @@ percentages.
 - WHEN a late fee that is charged or adjusted would take the total of its invoice above
   9,007,199,254,740,991 minor units
 - THEN the invoice keeps its fee and its total, and the other overdue invoices are still charged
+
+#### Scenario: A late fee on an invoice with an amount that cannot be read
+
+- WHEN the nightly sweep meets an overdue invoice whose stored total or credit note is outside the
+  safe integer range
+- THEN the invoice is logged as a fault and left unchanged, and the other overdue invoices are still
+  charged
+
+#### Scenario: A payment that is saved while late fees are charged
+
+- WHEN the late fee is 5 %, 1,000.00 is overdue on an invoice, and 600.00 of it is paid or credited
+  while the nightly sweep runs
+- THEN the fee is 20.00 if the payment or the credit note was saved first, and otherwise 50.00
 
 #### Scenario: Live totals while a value is being typed
 

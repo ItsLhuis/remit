@@ -1,11 +1,14 @@
-import { and, eq, ne } from "drizzle-orm"
+import { and, eq, isNull, ne } from "drizzle-orm"
 
 import { beforeEach, describe, expect, test, vi } from "vitest"
 
-import { auditLogs, invoices, settings } from "@/database/schema"
+import { auditLogs, creditNotes, invoices, settings } from "@/database/schema"
+import { StoredAmountError } from "@/database/storedAmount"
 
-import { makeInvoice, makeSettings } from "@/tests/factories"
+import { makeCreditNote, makeInvoice, makeSettings } from "@/tests/factories"
 import { database } from "@/tests/integration/database"
+import { holdTransaction, waitForBlockedConnections } from "@/tests/integration/heldTransactions"
+import { storeUnreadableAmount } from "@/tests/integration/unreadableAmounts"
 
 import { lateFeeAuditMetadataSchema } from "../schemas"
 
@@ -40,6 +43,8 @@ vi.mock("@/lib/logger", () => ({
 }))
 
 type SweepHandler = () => Promise<void>
+
+type Writer = Pick<typeof database, "insert" | "update">
 
 let sweepHandler: SweepHandler | null = null
 
@@ -491,7 +496,7 @@ describe("late fee application", () => {
     })
   })
 
-  test("charges nothing when the total changed after the fee was checked against it", async () => {
+  test("skips an invoice whose total became too large while the sweep was running", async () => {
     await enableFixedPolicy()
 
     const pair = [await makeOverdueInvoice(), await makeOverdueInvoice()]
@@ -519,5 +524,83 @@ describe("late fee application", () => {
         expect.objectContaining({ lateFeeCents: null, totalCents: 9_007_199_254_740_991 })
       ])
     )
+  })
+
+  // 600.00 of 1,000.00 is settled, so 5 % of the 400.00 that is left is 20.00 and not 50.00.
+  test.each([
+    {
+      event: "a payment",
+      settle: async (transaction: Writer, invoiceId: string) => {
+        await transaction
+          .update(invoices)
+          .set({ amountPaidCents: 60_000 })
+          .where(eq(invoices.id, invoiceId))
+      }
+    },
+    {
+      event: "a credit note",
+      settle: async (transaction: Writer, invoiceId: string) => {
+        await transaction
+          .insert(creditNotes)
+          .values({ invoiceId, number: "CN-1", currency: "EUR", totalCents: 60_000 })
+      }
+    }
+  ])(
+    "charges only what is left when $event is being saved as the sweep runs",
+    async ({ settle }) => {
+      await enablePercentagePolicy()
+
+      const invoice = await makeOverdueInvoice()
+      const sweep = await getOverdueSweep()
+      const held = await holdTransaction(async (transaction) => {
+        await settle(transaction, invoice.id)
+      })
+      const running = sweep()
+
+      try {
+        await waitForBlockedConnections(1)
+      } finally {
+        await held.commit()
+      }
+
+      await running
+
+      expect(await readInvoice(invoice.id)).toMatchObject({
+        lateFeeCents: 2_000,
+        totalCents: 102_000
+      })
+    }
+  )
+
+  test("reports an invoice with an amount it cannot read and still charges the others", async () => {
+    await enablePercentagePolicy()
+
+    const badTotal = await makeOverdueInvoice()
+    const badCredit = await makeOverdueInvoice()
+    const creditNote = await makeCreditNote({ invoiceId: badCredit.id })
+    const invoice = await makeOverdueInvoice()
+
+    await storeUnreadableAmount(invoices.totalCents, badTotal.id)
+    await storeUnreadableAmount(creditNotes.totalCents, creditNote.id)
+
+    const sweep = await getOverdueSweep()
+
+    await sweep()
+
+    const uncharged = await database
+      .select({ id: invoices.id })
+      .from(invoices)
+      .where(isNull(invoices.lateFeeCents))
+
+    expect(await readInvoice(invoice.id)).toMatchObject({ lateFeeCents: 5_000 })
+    expect(uncharged.map(({ id }) => id).sort()).toEqual([badTotal.id, badCredit.id].sort())
+    expect(mocks.loggerError).toHaveBeenCalledTimes(2)
+
+    for (const invoiceId of [badTotal.id, badCredit.id]) {
+      expect(mocks.loggerError).toHaveBeenCalledWith(
+        { action: "applyLateFees", invoiceId, err: expect.any(StoredAmountError) },
+        "Late fee not charged"
+      )
+    }
   })
 })

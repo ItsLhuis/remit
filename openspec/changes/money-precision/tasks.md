@@ -326,7 +326,7 @@ Each is `draft`.
     and
     `IT database/__tests__/amountScale.integration.test.ts features/invoices features/proposals features/creditNotes features/clients features/expenses features/api`
 
-- [ ] 20. Refuse amounts beyond the safe integer range where they are read
+- [x] 20. Refuse amounts beyond the safe integer range where they are read
   - Do: `amountColumn` in `database/schema/helpers.ts` for every `*_cents` column, and
     `toSafeAmount` around every SQL sum of amounts, as design "Safe integers" states. A total that
     JavaScript adds only to show it stays as the specs say, because valid values can pass the range

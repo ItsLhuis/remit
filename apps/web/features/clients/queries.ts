@@ -122,7 +122,7 @@ export async function listClients(
   const invoiceCounts = getClientInvoiceCountSubquery()
 
   const currencyExpr = getClientCurrencySql(defaultCurrency)
-  const outstandingExpr = sql<number>`cast(coalesce(${outstanding.outstandingCents}, 0) as bigint)`
+  const outstandingExpr = sql`coalesce(${outstanding.outstandingCents}, 0)`.mapWith(Number)
   const outstandingMajorUnits = toMajorUnitsSql(outstandingExpr, currencyExpr)
   const isOwingExpr = sql<boolean>`(${isNotNull(owingClients.clientId)})`
   const invoiceCountExpr = sql<number>`cast(coalesce(${invoiceCounts.invoiceCount}, 0) as int)`
@@ -214,10 +214,7 @@ async function getClientsSummary(): Promise<ClientsSummary> {
   return summarizeClients(
     {
       clients: clientRows.map((row) => ({ ...row, invoiceCount: Number(row.invoiceCount) })),
-      balances: balanceRows.map((row) => ({
-        ...row,
-        outstandingCents: Number(row.outstandingCents)
-      }))
+      balances: balanceRows
     },
     new Date()
   )
@@ -428,12 +425,10 @@ function getClientHealthCondition(
 async function listClientBalances(clientId: string): Promise<ClientBalance[]> {
   const outstanding = getClientOutstandingSubquery()
 
-  const rows = await database
+  return database
     .select({ currency: outstanding.currency, outstandingCents: outstanding.outstandingCents })
     .from(outstanding)
     .where(eq(outstanding.clientId, clientId))
-
-  return rows.map((row) => ({ ...row, outstandingCents: Number(row.outstandingCents) }))
 }
 
 async function getClientBillingTrend(
@@ -482,7 +477,7 @@ async function getClientBillingTrend(
   return buildClientBillingTrend(
     {
       currency,
-      invoices: invoiceRows.map((row) => ({ ...row, totalCents: Number(row.totalCents) })),
+      invoices: invoiceRows,
       projects: projectRows,
       recurringInvoices: recurringRows
     },
@@ -524,7 +519,7 @@ function toClientListItem(row: ClientListRow, defaultCurrency: string): ClientLi
     email: row.email,
     imageStorageKey: row.imageStorageKey,
     currency: row.currency ?? defaultCurrency,
-    outstandingBalanceCents: Number(row.outstandingBalanceCents),
+    outstandingBalanceCents: row.outstandingBalanceCents,
     invoiceCount,
     health: getClientHealth({ isOwing: row.isOwing, invoiceCount }),
     createdAt: row.createdAt,

@@ -1,19 +1,9 @@
 import { sql } from "drizzle-orm"
-import {
-  bigint,
-  check,
-  date,
-  index,
-  pgTable,
-  text,
-  uniqueIndex,
-  uuid,
-  varchar
-} from "drizzle-orm/pg-core"
+import { check, date, index, pgTable, text, uniqueIndex, uuid, varchar } from "drizzle-orm/pg-core"
 
 import { clients } from "./clients"
 import { projectStatus } from "./enums"
-import { softDelete, timestamps } from "./helpers"
+import { amountColumn, softDelete, timestamps } from "./helpers"
 
 export const projects = pgTable(
   "projects",
@@ -33,8 +23,8 @@ export const projects = pgTable(
     // logged on the project are all read in this currency, so an insert that leaves it out has to
     // fail rather than turn them into euros.
     currency: varchar("currency", { length: 3 }).notNull(),
-    budgetCents: bigint("budget_cents", { mode: "number" }),
-    hourlyRateCents: bigint("hourly_rate_cents", { mode: "number" }),
+    budgetCents: amountColumn("budget_cents"),
+    hourlyRateCents: amountColumn("hourly_rate_cents"),
     startDate: date("start_date", { mode: "date" }),
     endDate: date("end_date", { mode: "date" }),
     ...softDelete,

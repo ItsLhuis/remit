@@ -76,7 +76,8 @@ entry, a payment, a credit note, a late-fee adjustment or the invoicing settings
 `bigint` and whose reader passes through `toSafeAmount`. Every `*_cents` column uses it, so a value
 outside the safe range fails where it is read instead of losing digits. The SQL type does not
 change, so `pnpm database:generate` must report no change. SQL sums do not pass through a column, so
-each wraps its result in `toSafeAmount`.
+each wraps its result in `readStoredAmount`, the reader of the column. The balance of a client is
+the one exception: its invoices can each be valid and pass the range together, and it is only shown.
 
 ### Arithmetic
 

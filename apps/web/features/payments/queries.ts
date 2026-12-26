@@ -29,7 +29,7 @@ function toPaymentListItem(row: PaymentRow): PaymentListItem {
     id: row.id,
     invoiceId: row.invoiceId,
     method: row.method,
-    amountCents: Number(row.amountCents),
+    amountCents: row.amountCents,
     currency: row.currency,
     paidAt: row.paidAt,
     reference: row.reference ?? "",

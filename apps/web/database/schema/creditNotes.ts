@@ -1,6 +1,5 @@
 import { sql } from "drizzle-orm"
 import {
-  bigint,
   check,
   index,
   pgTable,
@@ -11,7 +10,7 @@ import {
   varchar
 } from "drizzle-orm/pg-core"
 
-import { softDelete, timestamps } from "./helpers"
+import { amountColumn, softDelete, timestamps } from "./helpers"
 import { invoices } from "./invoices"
 import { uploads } from "./uploads"
 
@@ -30,9 +29,9 @@ export const creditNotes = pgTable(
     number: text("number").notNull(),
     reason: text("reason"),
     currency: varchar("currency", { length: 3 }).notNull(),
-    subtotalCents: bigint("subtotal_cents", { mode: "number" }).notNull().default(0),
-    taxAmountCents: bigint("tax_amount_cents", { mode: "number" }).notNull().default(0),
-    totalCents: bigint("total_cents", { mode: "number" }).notNull().default(0),
+    subtotalCents: amountColumn("subtotal_cents").notNull().default(0),
+    taxAmountCents: amountColumn("tax_amount_cents").notNull().default(0),
+    totalCents: amountColumn("total_cents").notNull().default(0),
     issuedAt: timestamp("issued_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
     ...softDelete,
     ...timestamps

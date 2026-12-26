@@ -135,6 +135,27 @@ total SHALL add amounts of different currencies.
 <!-- prettier-ignore -->
 Enforced by: `packages/core/__tests__/money.test.ts` `apps/web/database/__tests__/majorUnits.integration.test.ts` `apps/web/database/__tests__/amountScale.integration.test.ts` `apps/web/lib/utils/__tests__/searchParams.test.ts` `apps/web/components/ui/DataTable/__tests__/DataTableRangeFilter.test.tsx` `apps/web/features/invoices/__tests__/invoiceOverview.integration.test.ts` `apps/web/features/invoices/components/ClientInvoicesPanel/__tests__/ClientInvoicesPanel.test.tsx` `apps/web/features/proposals/__tests__/proposalOverview.integration.test.ts` `apps/web/features/creditNotes/__tests__/queries.integration.test.ts` `apps/web/features/clients/__tests__/queries.integration.test.ts` `apps/web/features/expenses/__tests__/queries.integration.test.ts` `apps/web/features/dashboard/services/__tests__/currencyTotals.test.ts` `apps/web/features/reports/services/__tests__/reportTable.test.ts`
 
+### Requirement: Amounts outside the safe integer range are refused
+
+An amount SHALL NOT be stored or read when it is more than 9,007,199,254,740,991 minor units, of
+either sign. Reading one SHALL fail, and SHALL NOT give the nearest number.
+
+- A sum taken in SQL that decides or stores something SHALL fail in the same way. That is what was
+  paid and what was credited on one invoice, from which its balance and its status follow.
+- A total that is only shown SHALL be the nearest number instead, because amounts that are each
+  valid can pass the range together: what a client owes, and the totals of a page or a report.
+- A user action that meets an amount it cannot read SHALL save nothing, log a fault and answer with
+  its general message, not with one about what was typed.
+
+#### Scenario: A stored amount outside the range
+
+- WHEN an amount of an invoice is stored as 9,007,199,254,740,992 and the invoice is edited, or a
+  payment is recorded on it
+- THEN nothing is saved, the fault is logged, and the message says only that saving failed
+
+<!-- prettier-ignore -->
+Enforced by: `apps/web/database/__tests__/amountColumns.test.ts` `apps/web/database/__tests__/amountColumns.integration.test.ts` `apps/web/database/__tests__/storedAmount.test.ts` `apps/web/features/invoices/__tests__/mutations.discounts.integration.test.ts` `apps/web/features/invoices/__tests__/queries.integration.test.ts` `apps/web/features/payments/__tests__/mutations.integration.test.ts` `apps/web/features/timeTracking/__tests__/mutations.amounts.integration.test.ts` `apps/web/features/clients/__tests__/queries.integration.test.ts` `apps/web/features/dashboard/__tests__/queries.integration.test.ts` `apps/web/features/reports/__tests__/queries.integration.test.ts`
+
 ### Requirement: Displayed digits follow the table
 
 The formatters of `packages/core` SHALL show an amount with exactly the decimals the table gives its
@@ -226,6 +247,11 @@ decimal string that `Intl` formats.
 `compareAmounts` compares two amounts, and `rankCurrencyTotals` orders a summary with it.
 `toMajorUnitsSql` (`apps/web/database/majorUnits.ts`) does the same for the lists that PostgreSQL
 sorts and filters. It takes the scale of each currency from `getAmountDigits` too.
+
+Every amount column is an `amountColumn` (`apps/web/database/schema/helpers.ts`), which checks what
+it reads and writes. It reads through `readStoredAmount` (`storedAmount.ts`), as every SQL sum but
+the balance of a client does. That throws a `StoredAmountError`, which an action logs, unlike the
+`UnsafeAmountError` of what was typed.
 
 `formatCurrency`, `formatCompactCurrency` and `formatCentsForFile` also show a number that is not an
 amount, such as the sum of many credit notes or of much unbilled work beyond the safe range, instead

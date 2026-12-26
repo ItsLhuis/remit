@@ -1,6 +1,5 @@
 import { sql } from "drizzle-orm"
 import {
-  bigint,
   check,
   date,
   index,
@@ -16,7 +15,7 @@ import {
 
 import { clients } from "./clients"
 import { discountType, proposalStatus } from "./enums"
-import { softDelete, timestamps } from "./helpers"
+import { amountColumn, softDelete, timestamps } from "./helpers"
 import { templates } from "./templates"
 import { uploads } from "./uploads"
 
@@ -45,13 +44,11 @@ export const proposals = pgTable(
     currency: varchar("currency", { length: 3 }).notNull().default("EUR"),
     discountType: discountType("discount_type"),
     discountPercentage: numeric("discount_percentage", { precision: 9, scale: 6 }),
-    discountAmountCents: bigint("discount_amount_cents", { mode: "number" }),
-    subtotalCents: bigint("subtotal_cents", { mode: "number" }).notNull().default(0),
-    discountAmountTotalCents: bigint("discount_amount_total_cents", { mode: "number" })
-      .notNull()
-      .default(0),
-    taxAmountCents: bigint("tax_amount_cents", { mode: "number" }).notNull().default(0),
-    totalCents: bigint("total_cents", { mode: "number" }).notNull().default(0),
+    discountAmountCents: amountColumn("discount_amount_cents"),
+    subtotalCents: amountColumn("subtotal_cents").notNull().default(0),
+    discountAmountTotalCents: amountColumn("discount_amount_total_cents").notNull().default(0),
+    taxAmountCents: amountColumn("tax_amount_cents").notNull().default(0),
+    totalCents: amountColumn("total_cents").notNull().default(0),
     validUntil: date("valid_until", { mode: "date" }),
     notes: text("notes"),
     // Minted at draft creation and never surfaced before `issued_at`; null is the revoked state.

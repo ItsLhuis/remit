@@ -58,10 +58,10 @@ export async function buildProposalDocumentData(
     proposal: {
       number: proposal.number,
       currency: proposal.currency,
-      subtotalCents: Number(proposal.subtotalCents),
-      discountAmountTotalCents: Number(proposal.discountAmountTotalCents),
-      taxAmountCents: Number(proposal.taxAmountCents),
-      totalCents: Number(proposal.totalCents),
+      subtotalCents: proposal.subtotalCents,
+      discountAmountTotalCents: proposal.discountAmountTotalCents,
+      taxAmountCents: proposal.taxAmountCents,
+      totalCents: proposal.totalCents,
       validUntil: proposal.validUntil,
       issuedAt: proposal.issuedAt,
       notes: proposal.notes
@@ -90,7 +90,7 @@ export async function buildProposalDocumentData(
     number: proposal.number,
     currency: proposal.currency,
     locale,
-    totalCents: Number(proposal.totalCents),
+    totalCents: proposal.totalCents,
     publicToken: proposal.publicToken,
     businessName: instance?.businessName ?? "Remit",
     templateId: proposal.templateId,
@@ -156,11 +156,11 @@ async function getProposalLineItems(proposalId: string): Promise<ProposalRenderL
     unitPrice: row.unitPrice,
     discountType: row.discountType,
     discountPercentage: row.discountPercentage,
-    discountAmountCents: row.discountAmountCents === null ? null : Number(row.discountAmountCents),
+    discountAmountCents: row.discountAmountCents,
     taxPercentageSnapshot: row.taxPercentageSnapshot,
-    subtotalCents: Number(row.subtotalCents),
-    taxAmountCents: Number(row.taxAmountCents),
-    totalCents: Number(row.totalCents)
+    subtotalCents: row.subtotalCents,
+    taxAmountCents: row.taxAmountCents,
+    totalCents: row.totalCents
   }))
 }
 

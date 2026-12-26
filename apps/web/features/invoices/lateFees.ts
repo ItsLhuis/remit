@@ -1,6 +1,6 @@
-import { and, eq, isNull, lt, ne, sql } from "drizzle-orm"
+import { and, eq, isNull, lt, ne } from "drizzle-orm"
 
-import { jobAuditActor, type AuditEventMap, writeAuditEntryBestEffort } from "@/lib/audit"
+import { jobAuditActor, type AuditEventMap, writeAuditEntry } from "@/lib/audit"
 
 import { logger } from "@/lib/logger"
 
@@ -8,9 +8,10 @@ import { enqueueJob } from "@/lib/jobs"
 
 import { database } from "@/database"
 import { invoices } from "@/database/schema"
+import { StoredAmountError } from "@/database/storedAmount"
 
 import { emitInvoiceLateFeeApplied } from "./events"
-import { getInvoiceCreditedTotalsSubquery } from "./queryFragments"
+import { readInvoiceCreditedCents } from "./queryFragments"
 import {
   assessLateFee,
   calculateTotalWithLateFee,
@@ -46,69 +47,59 @@ type LateFeeSkip = {
   reason: LateFeeSkipReason
 }
 
-type LateFeeCandidateRow = {
-  id: string
-  clientId: string | null
-  status: (typeof invoices.$inferSelect)["status"]
-  currency: string
-  dueDate: Date | null
-  paidAt: Date | null
-  totalCents: number
-  amountPaidCents: number
-  creditedCents: number
-  lateFeeCents: number | null
-}
+type EnabledLateFeePolicy = Extract<LateFeePolicy, { enabled: true }>
+
+type LateFeeOutcome =
+  | { charged: true; clientId: string | null; feeCents: number; daysLate: number }
+  | { charged: false; reason: LateFeeSkipReason }
 
 export async function applyLateFees(now: Date): Promise<void> {
   const policy = await getLateFeePolicy()
 
   if (!policy.enabled) return
 
-  const candidates = await getLateFeeCandidates(now)
   const skips: LateFeeSkip[] = []
 
-  for (const candidate of candidates) {
-    const assessment = assessLateFee(candidate, policy, now)
+  for (const invoiceId of await listLateFeeCandidateIds(now)) {
+    const outcome = await chargeReadableInvoice(invoiceId, policy, now)
 
-    if (!assessment.charge) {
-      skips.push({ invoiceId: candidate.id, reason: assessment.reason })
+    if (!outcome) continue
 
-      continue
-    }
-
-    const totalCents = calculateTotalWithLateFee(candidate, assessment.feeCents)
-
-    if (totalCents === null) {
-      skips.push({ invoiceId: candidate.id, reason: "total_too_large" })
+    if (!outcome.charged) {
+      skips.push({ invoiceId, reason: outcome.reason })
 
       continue
     }
-
-    const charged = await chargeLateFee(candidate, { feeCents: assessment.feeCents, totalCents })
-
-    if (!charged) continue
-
-    await writeAuditEntryBestEffort("invoice.late_fee.applied", {
-      actor: jobAuditActor("invoice.overdue.sweep"),
-      target: { type: "invoice", id: candidate.id },
-      metadata: {
-        clientId: candidate.clientId,
-        feeCents: assessment.feeCents,
-        daysLate: assessment.daysLate,
-        policy: describePolicy(policy)
-      }
-    })
 
     await emitInvoiceLateFeeApplied({
-      invoiceId: candidate.id,
-      clientId: candidate.clientId,
-      feeCents: assessment.feeCents,
-      daysLate: assessment.daysLate
+      invoiceId,
+      clientId: outcome.clientId,
+      feeCents: outcome.feeCents,
+      daysLate: outcome.daysLate
     })
-    await enqueueJob("invoice.pdf.render", { invoiceId: candidate.id })
+    await enqueueJob("invoice.pdf.render", { invoiceId })
   }
 
   logSkips(skips)
+}
+
+// An amount that cannot be read is a fault of that one invoice, and it would still be there on the
+// next night, so the sweep reports it and goes on to the others. Any other error stops the sweep and
+// the job tries again.
+async function chargeReadableInvoice(
+  invoiceId: string,
+  policy: EnabledLateFeePolicy,
+  now: Date
+): Promise<LateFeeOutcome | null> {
+  try {
+    return await chargeLateFee(invoiceId, policy, now)
+  } catch (error) {
+    if (!(error instanceof StoredAmountError)) throw error
+
+    logger.error({ action: "applyLateFees", invoiceId, err: error }, "Late fee not charged")
+
+    return null
+  }
 }
 
 // Writing to an issued invoice is legitimate here and nowhere else in this module's neighbourhood.
@@ -117,49 +108,75 @@ export async function applyLateFees(now: Date): Promise<void> {
 // the date the same document named, and the audit entry beside it records when and under which
 // policy it was charged.
 //
-// The conditional UPDATE is the idempotency guard, and it is a claim rather than a read followed by
-// a write: `late_fee_cents IS NULL` means "never assessed", so two workers racing the same night
-// both pass the assessment and exactly one row comes back from this statement. It also re-checks
-// `paid_at` in the same statement, so a payment that committed after the candidate was read turns
-// the charge into a miss rather than billing a client who has just settled.
+// The invoice is locked before anything is read from it, with the lock that every write of its
+// payments, its credit notes or its total waits for (`lockInvoice` in
+// `features/payments/paymentWrites.ts`). The fee is therefore priced on what is owed when it is
+// charged, and a payment or a credit note that is saved during the sweep comes wholly before the fee
+// or wholly after it. The credit notes are read by a statement of their own, after the lock, because
+// the one that waits for it does not see what the other transaction committed in the meantime.
 //
-// The fee is added into `total_cents` in the same statement rather than sitting beside it, so every
-// surface that already asks what an invoice is worth or what is outstanding stays correct without
-// knowing late fees exist, and `chk_invoices_amount_paid` still admits a payment for the full
-// amount now due.
+// The lock is the idempotency guard too: of two workers racing the same night, the second one reads
+// the fee the first one charged, and `assessLateFee` refuses it.
 //
-// The new total is written as the number that was checked for being too large to hold, not added up
-// again in SQL, so the statement also requires the total that check started from. An invoice whose
-// total moved in between is left for the next night.
+// The fee is added into `total_cents` rather than sitting beside it, so every surface that already
+// asks what an invoice is worth or what is outstanding stays correct without knowing late fees
+// exist, and `chk_invoices_amount_paid` still admits a payment for the full amount now due.
 //
 // The same statement clears `pdf_upload_id`, and the sweep then enqueues a render. The stored PDF is
 // what every later reminder and receipt attaches, and one priced before the fee would state a total
 // the invoice no longer has beside a mail asking for the new one. The stale object
 // is left where it is; the client already holds it as the copy they were sent.
 async function chargeLateFee(
-  candidate: LateFeeCandidateRow,
-  { feeCents, totalCents }: { feeCents: number; totalCents: number }
-): Promise<boolean> {
-  const [charged] = await database
-    .update(invoices)
-    .set({
-      lateFeeCents: feeCents,
-      totalCents,
-      pdfUploadId: null
-    })
-    .where(
-      and(
-        eq(invoices.id, candidate.id),
-        eq(invoices.totalCents, candidate.totalCents),
-        isNull(invoices.lateFeeCents),
-        ne(invoices.status, "draft"),
-        isNull(invoices.paidAt),
-        isNull(invoices.deletedAt)
-      )
-    )
-    .returning({ id: invoices.id })
+  invoiceId: string,
+  policy: EnabledLateFeePolicy,
+  now: Date
+): Promise<LateFeeOutcome | null> {
+  return database.transaction(async (transaction) => {
+    const [invoice] = await transaction
+      .select({
+        clientId: invoices.clientId,
+        status: invoices.status,
+        currency: invoices.currency,
+        dueDate: invoices.dueDate,
+        paidAt: invoices.paidAt,
+        totalCents: invoices.totalCents,
+        amountPaidCents: invoices.amountPaidCents,
+        lateFeeCents: invoices.lateFeeCents
+      })
+      .from(invoices)
+      .where(and(eq(invoices.id, invoiceId), isNull(invoices.deletedAt)))
+      .for("update")
 
-  return Boolean(charged)
+    if (!invoice) return null
+
+    const creditedCents = await readInvoiceCreditedCents(invoiceId, transaction)
+    const assessment = assessLateFee({ ...invoice, creditedCents }, policy, now)
+
+    if (!assessment.charge) return { charged: false, reason: assessment.reason }
+
+    const { feeCents, daysLate } = assessment
+    const totalCents = calculateTotalWithLateFee(invoice, feeCents)
+
+    if (totalCents === null) return { charged: false, reason: "total_too_large" }
+
+    await transaction
+      .update(invoices)
+      .set({ lateFeeCents: feeCents, totalCents, pdfUploadId: null })
+      .where(eq(invoices.id, invoiceId))
+
+    await writeAuditEntry(transaction, "invoice.late_fee.applied", {
+      actor: jobAuditActor("invoice.overdue.sweep"),
+      target: { type: "invoice", id: invoiceId },
+      metadata: {
+        clientId: invoice.clientId,
+        feeCents,
+        daysLate,
+        policy: describePolicy(policy)
+      }
+    })
+
+    return { charged: true, clientId: invoice.clientId, feeCents, daysLate }
+  })
 }
 
 function logSkips(skips: readonly LateFeeSkip[]): void {
@@ -188,27 +205,14 @@ async function getLateFeePolicy(): Promise<LateFeePolicy> {
   return toLateFeePolicy(row ?? null)
 }
 
-// `late_fee_cents IS NULL` narrows the scan to invoices that have never been assessed, which is the
-// same predicate the claim above re-checks. The grace period is not expressed here: the service owns
-// every rule about when a fee is due, and duplicating the window in SQL would let the two disagree.
-async function getLateFeeCandidates(now: Date): Promise<LateFeeCandidateRow[]> {
-  const credited = getInvoiceCreditedTotalsSubquery()
-
+// Only the ids, because one amount that cannot be read would fail the read of every invoice beside
+// it. `late_fee_cents IS NULL` narrows the scan to invoices that have never been assessed. The grace
+// period is not expressed here: the service owns every rule about when a fee is due, and duplicating
+// the window in SQL would let the two disagree.
+async function listLateFeeCandidateIds(now: Date): Promise<string[]> {
   const rows = await database
-    .select({
-      id: invoices.id,
-      clientId: invoices.clientId,
-      status: invoices.status,
-      currency: invoices.currency,
-      dueDate: invoices.dueDate,
-      paidAt: invoices.paidAt,
-      totalCents: invoices.totalCents,
-      amountPaidCents: invoices.amountPaidCents,
-      creditedCents: sql<number>`coalesce(${credited.creditedCents}, 0)`,
-      lateFeeCents: invoices.lateFeeCents
-    })
+    .select({ id: invoices.id })
     .from(invoices)
-    .leftJoin(credited, eq(credited.invoiceId, invoices.id))
     .where(
       and(
         ne(invoices.status, "draft"),
@@ -219,20 +223,14 @@ async function getLateFeeCandidates(now: Date): Promise<LateFeeCandidateRow[]> {
       )
     )
 
-  return rows.map((row) => ({
-    ...row,
-    totalCents: Number(row.totalCents),
-    amountPaidCents: Number(row.amountPaidCents),
-    creditedCents: Number(row.creditedCents),
-    lateFeeCents: row.lateFeeCents === null ? null : Number(row.lateFeeCents)
-  }))
+  return rows.map((row) => row.id)
 }
 
 // Recorded in the audit entry so the invoice detail can say what was charged and under which terms
 // without re-reading settings that may have changed since. The percentage goes in as decimal text,
 // because audit metadata holds integers only and a percentage can be 1.5;
 // `lateFeeAuditMetadataSchema` in `schemas.ts` reads it back.
-function describePolicy(policy: Extract<LateFeePolicy, { enabled: true }>): LateFeeAuditPolicy {
+function describePolicy(policy: EnabledLateFeePolicy): LateFeeAuditPolicy {
   return policy.kind === "percentage"
     ? { kind: "percentage", percentage: policy.percentage, graceDays: policy.graceDays }
     : { kind: "fixed", amountCents: policy.amountCents, graceDays: policy.graceDays }

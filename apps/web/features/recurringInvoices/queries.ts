@@ -164,7 +164,7 @@ export async function getRecurringInvoiceDetail(
       number: invoice.number,
       status: invoice.status,
       issueDate: invoice.issueDate,
-      totalCents: Number(invoice.totalCents),
+      totalCents: invoice.totalCents,
       currency: invoice.currency
     }))
   }

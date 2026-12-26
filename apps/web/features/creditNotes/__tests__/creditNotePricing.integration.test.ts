@@ -3,6 +3,7 @@ import { asc, eq } from "drizzle-orm"
 import { beforeEach, describe, expect, test, vi } from "vitest"
 
 import { creditNotes, invoices, lineItems, settings } from "@/database/schema"
+import { StoredAmountError } from "@/database/storedAmount"
 
 import {
   makeCreditNote,
@@ -396,5 +397,31 @@ describe("the amounts of a credit note", () => {
     expect(settingsRow?.nextCreditNoteNumber).toBe(1)
     expect(untouched).toEqual(invoice)
     expect(mocks.loggerError).not.toHaveBeenCalled()
+  })
+
+  // Every page that shows an invoice reads what was credited on it, so a sum it cannot read would
+  // fail them all.
+  test("refuses a credit note that takes what is credited on its invoice past the limit", async () => {
+    const { createCreditNote } = await import("../mutations")
+
+    const invoice = await makeInvoice({ status: "sent", currency: "EUR", totalCents: 30_000 })
+    const credit = (unitPrice: string) =>
+      createCreditNote({
+        invoiceId: invoice.id,
+        reason: "",
+        lineItems: [makeLineItemInput({ unitPrice })]
+      })
+
+    const largest = await credit("90071992547409.91")
+    const onePastIt = await credit("0.01")
+    const stored = await database.select().from(creditNotes)
+
+    expect(largest).toEqual({ data: { id: expect.any(String) } })
+    expect(onePastIt).toEqual({ error: "Failed to issue credit note" })
+    expect(stored.map(({ totalCents }) => totalCents)).toEqual([9_007_199_254_740_991])
+    expect(mocks.loggerError).toHaveBeenCalledWith(
+      expect.objectContaining({ action: "createCreditNote", err: expect.any(StoredAmountError) }),
+      expect.any(String)
+    )
   })
 })

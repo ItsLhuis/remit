@@ -262,7 +262,7 @@ export async function softDeleteCreditNote(input: unknown): Promise<CreditNoteMu
         metadata: {
           invoiceId: row.invoiceId,
           number: row.number,
-          totalCents: Number(row.totalCents),
+          totalCents: row.totalCents,
           softDeleted: true
         }
       })

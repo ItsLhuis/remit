@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
 
+import { StoredAmountError } from "@/database/storedAmount"
+
 import {
   makeActivityLog,
   makeClient,
@@ -379,6 +381,15 @@ describe("getDashboardPageData", () => {
       expenseCents: 9_007_199_254_740_991,
       totalCents: 18_014_398_509_481_982
     })
+  })
+
+  test("fails when what is credited on one invoice is too large to be an amount", async () => {
+    const invoice = await makeInvoice({ status: "sent", totalCents: 100_000 })
+
+    await makeCreditNote({ invoiceId: invoice.id, totalCents: 9_007_199_254_740_991 })
+    await makeCreditNote({ invoiceId: invoice.id, totalCents: 1 })
+
+    await expect(getDashboardPageData({})).rejects.toThrow(StoredAmountError)
   })
 
   test("leaves already invoiced work out of what is ready to bill", async () => {

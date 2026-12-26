@@ -17,6 +17,7 @@ import {
   taxRates,
   timeEntries
 } from "@/database/schema"
+import { readStoredAmount } from "@/database/storedAmount"
 
 import { isExportArtifactExpired } from "@/features/dataExport/services"
 
@@ -213,7 +214,7 @@ async function listRevenueRows(
       totalCents: invoices.totalCents,
       amountPaidCents: invoices.amountPaidCents,
       issueDate: invoices.issueDate,
-      creditedCents: sql<number>`cast(coalesce(${creditNoteTotals.creditedCents}, 0) as bigint)`,
+      creditedCents: sql`coalesce(${creditNoteTotals.creditedCents}, 0)`.mapWith(readStoredAmount),
       clientId: sql<string | null>`coalesce(${invoices.clientId}, ${projects.clientId})`,
       clientName: sql<string | null>`coalesce(${clients.name}, ${projectClients.name})`,
       projectId: invoices.projectId,
@@ -229,9 +230,9 @@ async function listRevenueRows(
   return rows.map((row) => ({
     ...toRevenueDimension(row, dimension, defaults.defaultLocale),
     currency: row.currency,
-    totalCents: Number(row.totalCents),
-    creditedCents: Number(row.creditedCents),
-    amountPaidCents: Number(row.amountPaidCents)
+    totalCents: row.totalCents,
+    creditedCents: row.creditedCents,
+    amountPaidCents: row.amountPaidCents
   }))
 }
 
@@ -369,19 +370,17 @@ function buildTaxLineConditions(query: ReportQuery): SQL[] {
 }
 
 async function listInvoiceTaxLines(query: ReportQuery): Promise<TaxLineRow[]> {
-  const rows = await database
+  return database
     .select(getTaxLineColumns(invoices.currency))
     .from(lineItems)
     .innerJoin(invoices, eq(invoices.id, lineItems.invoiceId))
     .leftJoin(projects, eq(projects.id, invoices.projectId))
     .leftJoin(taxRates, eq(taxRates.id, lineItems.taxRateId))
     .where(and(...buildTaxLineConditions(query)))
-
-  return rows.map(toTaxLineRow)
 }
 
 async function listCreditNoteTaxLines(query: ReportQuery): Promise<TaxLineRow[]> {
-  const rows = await database
+  return database
     .select(getTaxLineColumns(creditNotes.currency))
     .from(lineItems)
     .innerJoin(creditNotes, eq(creditNotes.id, lineItems.creditNoteId))
@@ -389,26 +388,6 @@ async function listCreditNoteTaxLines(query: ReportQuery): Promise<TaxLineRow[]>
     .leftJoin(projects, eq(projects.id, invoices.projectId))
     .leftJoin(taxRates, eq(taxRates.id, lineItems.taxRateId))
     .where(and(...buildTaxLineConditions(query), isNull(creditNotes.deletedAt)))
-
-  return rows.map(toTaxLineRow)
-}
-
-function toTaxLineRow(row: {
-  taxRateId: string | null
-  taxRateName: string | null
-  percentage: string
-  currency: string
-  totalCents: number
-  taxAmountCents: number
-}): TaxLineRow {
-  return {
-    taxRateId: row.taxRateId,
-    taxRateName: row.taxRateName,
-    percentage: row.percentage,
-    currency: row.currency,
-    totalCents: Number(row.totalCents),
-    taxAmountCents: Number(row.taxAmountCents)
-  }
 }
 
 // A time entry carries no currency of its own: its rate, and so its value, is in its project's.
@@ -451,7 +430,7 @@ async function listTimeRows(query: ReportQuery) {
     billable: row.billable,
     currency: row.currency,
     durationSeconds: row.durationSeconds ?? 0,
-    amountCents: calculateEntryAmountCents(row.durationSeconds, Number(row.hourlyRateSnapshotCents))
+    amountCents: calculateEntryAmountCents(row.durationSeconds, row.hourlyRateSnapshotCents)
   }))
 }
 
@@ -480,7 +459,7 @@ async function listExpenseRows(query: ReportQuery) {
     .where(and(...conditions))
 
   return rows.map((row) => {
-    const amountCents = Number(row.amountCents)
+    const { amountCents } = row
 
     return {
       category: row.category,

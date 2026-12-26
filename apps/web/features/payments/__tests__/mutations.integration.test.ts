@@ -2,10 +2,12 @@ import { and, asc, eq, isNull } from "drizzle-orm"
 
 import { beforeEach, describe, expect, test, vi } from "vitest"
 
-import { auditLogs, invoices, payments } from "@/database/schema"
+import { auditLogs, creditNotes, invoices, payments } from "@/database/schema"
+import { StoredAmountError } from "@/database/storedAmount"
 
-import { makeInvoice, makePayment, makeSettings, makeUser } from "@/tests/factories"
+import { makeCreditNote, makeInvoice, makePayment, makeSettings, makeUser } from "@/tests/factories"
 import { database } from "@/tests/integration/database"
+import { storeUnreadableAmount } from "@/tests/integration/unreadableAmounts"
 import { toStoredAmount } from "@/tests/support/storedAmount"
 
 const mocks = vi.hoisted(() => ({
@@ -207,6 +209,36 @@ describe("payment mutations", () => {
 
     expect(Number(updated.amountPaidCents)).toBe(25000)
     expect(await listRecordedPayments(invoice.id)).toHaveLength(1)
+  })
+
+  test.each([
+    {
+      amount: "the total of the invoice",
+      damage: (invoiceId: string) => storeUnreadableAmount(invoices.totalCents, invoiceId)
+    },
+    {
+      amount: "a credit note",
+      damage: async (invoiceId: string) => {
+        const creditNote = await makeCreditNote({ invoiceId })
+
+        await storeUnreadableAmount(creditNotes.totalCents, creditNote.id)
+      }
+    }
+  ])("records no payment and logs a fault when $amount cannot be read", async ({ damage }) => {
+    const { recordPayment } = await import("../mutations")
+
+    const invoice = await makeSentInvoice(30000)
+
+    await damage(invoice.id)
+
+    const result = await recordPayment({ invoiceId: invoice.id, ...makePaymentInput() })
+
+    expect(result).toEqual({ error: "Failed to record payment" })
+    expect(await listRecordedPayments(invoice.id)).toEqual([])
+    expect(mocks.loggerError).toHaveBeenCalledWith(
+      expect.objectContaining({ action: "recordPayment", err: expect.any(StoredAmountError) }),
+      expect.any(String)
+    )
   })
 
   test("refuses a payment against an invoice that has not been sent", async () => {
