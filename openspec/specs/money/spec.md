@@ -146,6 +146,7 @@ either sign. Reading one SHALL fail, and SHALL NOT give the nearest number.
   valid can pass the range together: what a client owes, and the totals of a page or a report.
 - A user action that meets an amount it cannot read SHALL save nothing, log a fault and answer with
   its general message, not with one about what was typed.
+- An unreadable amount of the settings SHALL NOT stop a backup or the sending of a document.
 
 #### Scenario: A stored amount outside the range
 
@@ -154,7 +155,7 @@ either sign. Reading one SHALL fail, and SHALL NOT give the nearest number.
 - THEN nothing is saved, the fault is logged, and the message says only that saving failed
 
 <!-- prettier-ignore -->
-Enforced by: `apps/web/database/__tests__/amountColumns.test.ts` `apps/web/database/__tests__/amountColumns.integration.test.ts` `apps/web/database/__tests__/storedAmount.test.ts` `apps/web/features/invoices/__tests__/mutations.discounts.integration.test.ts` `apps/web/features/invoices/__tests__/queries.integration.test.ts` `apps/web/features/payments/__tests__/mutations.integration.test.ts` `apps/web/features/timeTracking/__tests__/mutations.amounts.integration.test.ts` `apps/web/features/clients/__tests__/queries.integration.test.ts` `apps/web/features/dashboard/__tests__/queries.integration.test.ts` `apps/web/features/reports/__tests__/queries.integration.test.ts`
+Enforced by: `apps/web/database/__tests__/amountColumns.test.ts` `apps/web/database/__tests__/amountColumns.integration.test.ts` `apps/web/database/__tests__/storedAmount.test.ts` `apps/web/features/invoices/__tests__/mutations.discounts.integration.test.ts` `apps/web/features/contracts/__tests__/mutations.integration.test.ts` `apps/web/features/invoices/__tests__/queries.integration.test.ts` `apps/web/features/payments/__tests__/mutations.integration.test.ts` `apps/web/scripts/core/backup/__tests__/backup.integration.test.ts` `apps/web/features/timeTracking/__tests__/mutations.amounts.integration.test.ts` `apps/web/features/clients/__tests__/queries.integration.test.ts` `apps/web/features/dashboard/__tests__/queries.integration.test.ts` `apps/web/features/reports/__tests__/queries.integration.test.ts`
 
 ### Requirement: Displayed digits follow the table
 

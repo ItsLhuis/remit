@@ -11,7 +11,8 @@ import { type BackupDestination } from "../destination"
 import { buildBackupFilename, buildRemoteBackupKey, DEFAULT_BACKUP_DIRNAME } from "./filename"
 
 type Database = typeof import("@/database").database
-type SettingsRow = Awaited<ReturnType<Database["query"]["settings"]["findFirst"]>>
+
+export type BackupSettings = Awaited<ReturnType<typeof readBackupSettings>>
 
 export type BackupPlan = {
   archiveFilename: string
@@ -25,10 +26,29 @@ export type BackupPlan = {
 
 export class BackupPlanError extends Error {}
 
+// Only the columns a backup uses. Reading an amount fails when a number cannot hold it, and that
+// must not stop the backup, which copies the row as it is.
+export async function readBackupSettings(database: Database) {
+  return await database.query.settings.findFirst({
+    columns: {
+      id: true,
+      backupDestination: true,
+      backupRetentionDaily: true,
+      backupRetentionWeekly: true,
+      backupRetentionMonthly: true,
+      backupS3Bucket: true,
+      backupS3Region: true,
+      backupS3Endpoint: true,
+      backupS3AccessKey: true,
+      backupS3SecretKey: true
+    }
+  })
+}
+
 export async function buildBackupPlan(
   database: Database,
   destination: BackupDestination,
-  settingsRow: SettingsRow,
+  settingsRow: BackupSettings,
   options: { output: string | null; remitDataDir: string }
 ): Promise<BackupPlan> {
   if (destination !== "local" && options.output) {

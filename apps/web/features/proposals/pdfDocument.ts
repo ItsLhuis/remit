@@ -39,7 +39,22 @@ export async function buildProposalPdfDocument(proposalId: string): Promise<Docu
   if (!proposal) return null
 
   const [instance, client, items] = await Promise.all([
-    database.query.settings.findFirst(),
+    database.query.settings.findFirst({
+      columns: {
+        businessName: true,
+        businessEmail: true,
+        businessPhone: true,
+        businessWebsite: true,
+        businessTaxId: true,
+        businessAddressLine1: true,
+        businessAddressLine2: true,
+        businessCity: true,
+        businessState: true,
+        businessPostalCode: true,
+        businessCountry: true,
+        defaultLocale: true
+      }
+    }),
     getProposalClient(proposal.projectId, proposal.clientId),
     getProposalLineItems(proposalId)
   ])

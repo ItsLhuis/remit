@@ -16,7 +16,15 @@ import { type settings } from "@/database/schema"
 import { evaluateRemoteStorageConfiguration } from "../services/evaluateHealth"
 import { type HealthCheckResult } from "../types"
 
-type SettingsRow = typeof settings.$inferSelect
+type SettingsRow = Pick<
+  typeof settings.$inferSelect,
+  | "backupDestination"
+  | "backupS3Bucket"
+  | "backupS3Region"
+  | "backupS3Endpoint"
+  | "backupS3AccessKey"
+  | "backupS3SecretKey"
+>
 
 const REMOTE_HEALTH_PROBE_TIMEOUT_MS = 5_000
 const DATA_DIR = path.resolve(env.REMIT_DATA_DIR)

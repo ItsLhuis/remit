@@ -134,10 +134,21 @@ export async function sendDocumentEmail(input: DocumentEmailInput): Promise<Docu
   return "sent"
 }
 
+// Only the columns the answer needs. A send action asks once its document is already sent, so an
+// amount of the settings that cannot be read must not make that action report a failure.
 export async function isDocumentEmailConfigured(): Promise<boolean> {
-  const settings = await database.query.settings.findFirst()
+  const settings = await database.query.settings.findFirst({
+    columns: {
+      emailProvider: true,
+      smtpHost: true,
+      smtpPort: true,
+      smtpUser: true,
+      smtpPass: true,
+      resendApiKey: true
+    }
+  })
 
-  return settings ? isEmailConfigured(settings) : false
+  return isEmailConfigured(settings)
 }
 
 // The audit trail is the dedupe key rather than a column on the document, the same choice

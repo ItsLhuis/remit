@@ -241,6 +241,24 @@ describe("payment mutations", () => {
     )
   })
 
+  test("records no payment and logs a fault when what was paid adds up to more than an amount", async () => {
+    const { recordPayment } = await import("../mutations")
+
+    const invoice = await makeSentInvoice(9_007_199_254_740_991)
+
+    await makePayment({ invoiceId: invoice.id, amountCents: 9_007_199_254_740_991 })
+    await makePayment({ invoiceId: invoice.id, amountCents: 1 })
+
+    const result = await recordPayment({ invoiceId: invoice.id, ...makePaymentInput() })
+
+    expect(result).toEqual({ error: "Failed to record payment" })
+    expect(await listRecordedPayments(invoice.id)).toHaveLength(2)
+    expect(mocks.loggerError).toHaveBeenCalledWith(
+      expect.objectContaining({ action: "recordPayment", err: expect.any(StoredAmountError) }),
+      expect.any(String)
+    )
+  })
+
   test("refuses a payment against an invoice that has not been sent", async () => {
     const { recordPayment } = await import("../mutations")
 

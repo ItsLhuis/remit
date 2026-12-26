@@ -181,11 +181,32 @@ async function getSettingsAction(
   database: SeedDatabase,
   plan: DemoSeedPlan
 ): Promise<SettingsAction> {
-  const existingSettings = await database.query.settings.findFirst()
+  const existingSettings = await readSeedSettings(database)
 
   if (!existingSettings) return "created"
 
   return buildSettingsUpdate(existingSettings, plan) ? "updated" : "unchanged"
+}
+
+async function readSeedSettings(database: SeedDatabase) {
+  return await database.query.settings.findFirst({
+    columns: {
+      id: true,
+      businessName: true,
+      businessEmail: true,
+      businessPhone: true,
+      businessWebsite: true,
+      businessTaxId: true,
+      businessAddressLine1: true,
+      businessCity: true,
+      businessPostalCode: true,
+      businessCountry: true,
+      nextInvoiceNumber: true,
+      nextProposalNumber: true,
+      nextContractNumber: true,
+      nextCreditNoteNumber: true
+    }
+  })
 }
 
 async function countExistingSeedableRows(
@@ -228,7 +249,7 @@ async function insertDemoRows(
   // a settings row created between planning and writing is still observed. The settings table
   // carries no unique constraint, so a concurrent insert cannot raise a unique violation here, and
   // the seed is single-operator, so the narrow read-then-write window is not a practical race.
-  const existingSettings = await database.query.settings.findFirst()
+  const existingSettings = await readSeedSettings(database)
 
   const countersBefore: NumberingCounters = existingSettings
     ? {
@@ -368,7 +389,7 @@ function chunkRows<Row>(rows: Row[]): Row[][] {
   return chunks
 }
 
-type SettingsRow = Awaited<ReturnType<Database["query"]["settings"]["findFirst"]>>
+type SettingsRow = Awaited<ReturnType<typeof readSeedSettings>>
 type SettingsUpdate = Partial<Schema["settings"]["$inferInsert"]>
 
 function buildSettingsUpdate(settingsRow: SettingsRow, plan: DemoSeedPlan): SettingsUpdate | null {

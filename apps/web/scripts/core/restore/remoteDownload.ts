@@ -14,7 +14,7 @@ import { readBackupCredentialsFromSettings } from "../destination/credentials"
 import { RestoreCliError } from "./errors"
 
 type Database = typeof import("@/database").database
-type SettingsRow = Awaited<ReturnType<Database["query"]["settings"]["findFirst"]>>
+type SettingsRow = Parameters<typeof readBackupCredentialsFromSettings>[0]
 
 export type RestoreSource =
   | { type: "local"; path: string }
@@ -79,7 +79,15 @@ export async function downloadRemoteRestoreArchive(
     )
   }
 
-  const settingsRow = await database.query.settings.findFirst()
+  const settingsRow = await database.query.settings.findFirst({
+    columns: {
+      backupS3Bucket: true,
+      backupS3Region: true,
+      backupS3Endpoint: true,
+      backupS3AccessKey: true,
+      backupS3SecretKey: true
+    }
+  })
   const adapter = buildRemoteRestoreAdapter(source.destination, settingsRow)
   const archivePath = path.join(workDir, "remote-source.remitbak")
   await mkdir(workDir, { recursive: true })

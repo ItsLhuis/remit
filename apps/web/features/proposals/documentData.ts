@@ -46,7 +46,22 @@ export async function buildProposalDocumentData(
   const clientId = proposal.clientId ?? (await getProjectClientId(proposal.projectId))
 
   const [instance, client, recipient, items] = await Promise.all([
-    database.query.settings.findFirst(),
+    database.query.settings.findFirst({
+      columns: {
+        businessName: true,
+        businessEmail: true,
+        businessPhone: true,
+        businessWebsite: true,
+        businessTaxId: true,
+        businessAddressLine1: true,
+        businessAddressLine2: true,
+        businessCity: true,
+        businessState: true,
+        businessPostalCode: true,
+        businessCountry: true,
+        defaultLocale: true
+      }
+    }),
     getProposalClient(clientId),
     getClientDocumentRecipient(clientId),
     getProposalLineItems(proposalId)

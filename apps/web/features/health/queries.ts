@@ -14,7 +14,6 @@ import { logger } from "@/lib/logger"
 import { env } from "@/lib/config/env"
 
 import { database } from "@/database"
-import { type settings } from "@/database/schema"
 
 import { isEmailConfigured } from "@/features/email/server"
 
@@ -34,7 +33,7 @@ import {
 import { getReleaseLinks } from "./services/releaseLinks"
 import { type HealthCheckResult, type MigrationDrift, type SystemInfo } from "./types"
 
-type SettingsRow = typeof settings.$inferSelect
+type SettingsRow = NonNullable<Awaited<ReturnType<typeof readHealthSettings>>>
 
 type DatabaseConnectivityResult = { ok: true } | { ok: false; reason: string; error: unknown }
 
@@ -155,7 +154,7 @@ async function getDatabaseHealthCheck(): Promise<HealthCheckResult> {
 
 async function getSettingsForHealth(): Promise<SettingsRow | null> {
   try {
-    return (await database.query.settings.findFirst()) ?? null
+    return (await readHealthSettings()) ?? null
   } catch (error) {
     logger.error(
       { action: "getSettingsForHealth", entityType: "settings", err: error },
@@ -164,6 +163,32 @@ async function getSettingsForHealth(): Promise<SettingsRow | null> {
 
     return null
   }
+}
+
+async function readHealthSettings() {
+  return await database.query.settings.findFirst({
+    columns: {
+      backupDestination: true,
+      backupLastFailureAt: true,
+      backupLastFailureReason: true,
+      backupLastSuccessAt: true,
+      backupS3Bucket: true,
+      backupS3Region: true,
+      backupS3Endpoint: true,
+      backupS3AccessKey: true,
+      backupS3SecretKey: true,
+      emailProvider: true,
+      emailTestSendAt: true,
+      resendApiKey: true,
+      smtpHost: true,
+      smtpPass: true,
+      smtpPort: true,
+      smtpUser: true,
+      stripePublishableKey: true,
+      stripeSecretKey: true,
+      stripeTestConnectionAt: true
+    }
+  })
 }
 
 function getEmailHealthCheck(settingsRow: SettingsRow | null): HealthCheckResult {

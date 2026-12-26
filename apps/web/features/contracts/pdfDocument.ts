@@ -76,7 +76,22 @@ async function renderContractPdfBody(contractId: string) {
   if (!contract) return null
 
   const [instance, client] = await Promise.all([
-    database.query.settings.findFirst(),
+    database.query.settings.findFirst({
+      columns: {
+        businessName: true,
+        businessEmail: true,
+        businessPhone: true,
+        businessWebsite: true,
+        businessTaxId: true,
+        businessAddressLine1: true,
+        businessAddressLine2: true,
+        businessCity: true,
+        businessState: true,
+        businessPostalCode: true,
+        businessCountry: true,
+        defaultLocale: true
+      }
+    }),
     getContractClient(contract.clientId, contract.projectId)
   ])
 

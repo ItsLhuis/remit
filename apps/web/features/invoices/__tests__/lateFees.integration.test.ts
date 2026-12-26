@@ -1,4 +1,4 @@
-import { and, eq, isNull, ne } from "drizzle-orm"
+import { and, eq, isNull, ne, sql } from "drizzle-orm"
 
 import { beforeEach, describe, expect, test, vi } from "vitest"
 
@@ -194,6 +194,29 @@ describe("late fee application", () => {
 
     expect(charged).toMatchObject({ lateFeeCents: 5_000, totalCents: 105_000 })
     expect(await countLateFeeAudits(invoice.id)).toBe(1)
+  })
+
+  // `xmin` is the transaction that last wrote the invoice, and a trigger stamps the audit entry with
+  // the one that inserted it.
+  test("writes the audit entry in the transaction that charges the fee", async () => {
+    await enablePercentagePolicy()
+
+    const invoice = await makeOverdueInvoice()
+
+    const sweep = await getOverdueSweep()
+
+    await sweep()
+
+    const charged = await database
+      .select({ transaction: sql<string>`${invoices}.xmin::text` })
+      .from(invoices)
+      .where(eq(invoices.id, invoice.id))
+    const audited = await database
+      .select({ transaction: sql<string>`${auditLogs.txId}::xid::text` })
+      .from(auditLogs)
+      .where(eq(auditLogs.event, "invoice.late_fee.applied"))
+
+    expect(audited).toEqual(charged)
   })
 
   test("charges nothing on an invoice that is already paid", async () => {

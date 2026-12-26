@@ -23,7 +23,13 @@ import { DEFAULT_BACKUP_DIRNAME } from "./filename"
 import { buildBackupManifest, serializeBackupManifest, sha256Hex } from "./manifest"
 import { buildChecksumsFile, totalArchivedObjects } from "./objectPlan"
 import { collectArchivedObjects, type CollectedObjects } from "./objects"
-import { buildBackupPlan, getLatestAppliedMigrationId, type BackupPlan } from "./plan"
+import {
+  buildBackupPlan,
+  getLatestAppliedMigrationId,
+  readBackupSettings,
+  type BackupPlan,
+  type BackupSettings
+} from "./plan"
 import { updateBackupFailure, updateBackupSuccess } from "./statusUpdate"
 import {
   enforceLocalRetention,
@@ -88,10 +94,10 @@ export async function executeBackup(
   schema: Schema,
   options: ExecuteBackupOptions
 ): Promise<BackupResult> {
-  let settingsRow: Awaited<ReturnType<Database["query"]["settings"]["findFirst"]>>
+  let settingsRow: BackupSettings
 
   try {
-    settingsRow = await database.query.settings.findFirst()
+    settingsRow = await readBackupSettings(database)
 
     const store = await loadRuntimeObjectStore()
     const plan = await buildBackupPlan(

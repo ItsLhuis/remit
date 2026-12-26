@@ -19,6 +19,7 @@ import { auditLogs, settings } from "@/database/schema"
 import { runAuditSealingPass } from "@/features/auditChain/systemWrites"
 
 import { client, database } from "@/tests/integration/database"
+import { storeUnreadableAmount } from "@/tests/integration/unreadableAmounts"
 
 import { decryptStream, readArchiveHeader } from "../../archive/header"
 import { startS3TestServer } from "../../destination/testing/s3TestServer"
@@ -241,6 +242,41 @@ test("preserves the previous successful backup timestamp when remote upload fail
   expect(settingsRow?.backupLastSuccessAt?.toISOString()).toBe(lastSuccessAt.toISOString())
   expect(settingsRow?.backupLastFailureAt).toBeInstanceOf(Date)
   expect(settingsRow?.backupLastFailureReason).toBeTruthy()
+
+  await rm(tempRoot, { recursive: true, force: true })
+})
+
+test("backs up and records it when an amount of the settings cannot be read", async () => {
+  const tempRoot = await makeTempDirectory()
+  const shimDir = path.join(tempRoot, "bin")
+  await mkdir(shimDir, { recursive: true })
+  await writePgDumpShim(shimDir)
+
+  process.env.PATH = `${shimDir}${path.delimiter}${originalPath ?? ""}`
+
+  const [settingsRow] = await database.insert(settings).values({}).returning({ id: settings.id })
+
+  await storeUnreadableAmount(settings.lateFeeMaxCents, settingsRow?.id ?? "")
+
+  const { runBackup } = await import("../runBackup")
+  const schema = await import("@/database/schema")
+  const result = await runBackup(database, schema, {
+    databaseUrl: "postgresql://remit_test:remit_test@localhost:5433/remit_test",
+    dryRun: false,
+    encryptionKey: Buffer.from("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", "base64"),
+    help: false,
+    output: path.join(tempRoot, "backups", "unreadable.remitbak"),
+    remitAuditDir: path.join(tempRoot, "audit"),
+    remitDataDir: tempRoot,
+    yes: true
+  })
+
+  const [recorded] = await database
+    .select({ lastSuccessAt: settings.backupLastSuccessAt })
+    .from(settings)
+
+  expect(result.wrote).toBe(true)
+  expect(recorded?.lastSuccessAt).toBeInstanceOf(Date)
 
   await rm(tempRoot, { recursive: true, force: true })
 })

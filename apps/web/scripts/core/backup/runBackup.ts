@@ -27,7 +27,12 @@ import {
 import { buildBackupManifest } from "./manifest"
 import { totalArchivedObjects } from "./objectPlan"
 import { listArchivedObjects } from "./objects"
-import { buildBackupPlan, getLatestAppliedMigrationId, type BackupPlan } from "./plan"
+import {
+  buildBackupPlan,
+  getLatestAppliedMigrationId,
+  readBackupSettings,
+  type BackupPlan
+} from "./plan"
 
 type Database = typeof import("@/database").database
 type DatabaseClient = typeof import("@/database").client
@@ -166,7 +171,7 @@ async function runBackupDryRun(
   planSpinner.start("Building backup plan...")
 
   try {
-    const settingsRow = await database.query.settings.findFirst()
+    const settingsRow = await readBackupSettings(database)
     const plan = await buildBackupPlan(
       database,
       options.destinationOverride ?? settingsRow?.backupDestination ?? "local",

@@ -7,6 +7,7 @@ import { auditLogs, contracts, settings } from "@/database/schema"
 import { makeClient, makeContract, makeProject, makeSettings, makeUser } from "@/tests/factories"
 import { makeTextBlock } from "@/tests/factories/blocks"
 import { database } from "@/tests/integration/database"
+import { storeUnreadableAmount } from "@/tests/integration/unreadableAmounts"
 
 const mocks = vi.hoisted(() => ({
   auditInsertFailure: vi.fn(),
@@ -230,6 +231,21 @@ describe("contract mutations", () => {
       contractId: contract.id,
       email: true
     })
+  })
+
+  test("sends a contract when an amount of the settings, which it does not use, cannot be read", async () => {
+    const { sendContract } = await import("../mutations")
+
+    const contract = await makeContract()
+    const [settingsRow] = await database.select({ id: settings.id }).from(settings)
+
+    await storeUnreadableAmount(settings.lateFeeMaxCents, settingsRow?.id ?? "")
+
+    const result = await sendContract({ id: contract.id })
+    const [stored] = await database.select({ status: contracts.status }).from(contracts)
+
+    expect(result).toEqual({ data: { id: contract.id, emailed: false } })
+    expect(stored).toEqual({ status: "sent" })
   })
 
   test("refuses to send a contract with an empty block snapshot", async () => {
