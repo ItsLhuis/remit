@@ -28,8 +28,10 @@ review: the `design.md` path instead of commits.
 
 ## Verdict 2 — quality
 
-- Correctness: edge cases, error paths, money in integer cents, dates with locale and time zone,
-  validation before IO, no secrets in logs.
+- Correctness: edge cases, error paths, dates with locale and time zone, validation before IO, no
+  secrets in logs.
+- Money: every amount travels with its currency and is computed by the core operations, with no
+  float, no factor of 100, no sum across currencies, and a refused amount never stored as none.
 - Tests: would they fail without the change? Run them (`pnpm exec vitest run <files>`); for at least
   one, reason concretely about the failure it guards against.
 - Rules: architecture boundaries, purity of `services/`, the matching layer rules, comments that

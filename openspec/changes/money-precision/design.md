@@ -9,7 +9,7 @@ while planning. Paths are under `apps/web/` unless they start at the root.
 
 ### One function owns the stored scale
 
-Today every amount is written in hundredths. After this change it is written at the currency's ISO
+Today every amount is written in hundredths, and this change writes it at the currency's ISO
 exponent. The parser, the formatter, the Stripe adapter and the SQL that compares currencies must
 all use the same scale in every commit, so they all ask one function: `getAmountDigits(currency)` in
 `packages/core/money.ts`.
@@ -44,13 +44,15 @@ All in `packages/core`, pure, with no new dependency:
 - **`money.ts`**: `getAmountDigits`, `toSafeAmount` and the operations features need: price a line,
   take a percentage, prorate by an integer ratio, allocate by largest remainder, turn an amount into
   a major-unit decimal, rescale between two currencies (null when inexact) and compare across
-  currencies. Each returns a safe integer or throws.
+  currencies. Each amount they return is a safe integer, or they throw. Only the comparison takes
+  totals beyond that range, for a summary that shows them.
 - **`format.ts`**: formatters for an amount, a unit price, a quantity, a percentage and hundredths
   of an hour. `Intl` gets its digits from the table and its value as a decimal string, which
   `Intl.NumberFormat` formats without a float.
 
-The `*Cents` names stay. `parseAmountToCents`, `isValidAmount` and `formatCentsForInput` gain a
-`currency` argument. It is optional while call sites convert and required well before the switch.
+The `*Cents` names stay. `parseAmountToCents` and `formatCentsForInput` gain a `currency` argument,
+which is optional while call sites convert and required well before the switch. `isAmountText`
+checks only that a text is an amount, and `getAmountRefusal` says why a currency cannot store it.
 
 ### Where a typed amount becomes minor units
 
@@ -61,10 +63,12 @@ entry, a payment, a credit note, a late-fee adjustment or the invoicing settings
   already does, and must be a plain decimal. How many decimals it may have is checked where the
   currency is known: in the action, or in the refinement of a payload that carries its currency.
 - **The action converts.** It reads the currency from the database, never from the browser, and
-  calls `parseAmountToCents(value, currency)`. A null returns a message naming the currency's
-  decimals, which the form shows in the place it already shows an action's error.
+  calls `convertTypedAmount(value, currency)` (`lib/utils/amounts.ts`). An amount the currency
+  cannot store throws an error whose message names its decimals, or says that the amount is too
+  large, and the form shows it in the place it already shows an action's error.
 - **Payloads that carry their currency** (invoice, proposal, recurring invoice, expense, client)
-  also check the digits in the schema, so the browser shows a field error.
+  also check the digits in the schema (`refineAmounts`), so the browser shows a field error. Their
+  actions convert with `requireAmount`, which throws where a null would store no amount.
 - **Quantities, unit prices and percentages** need no currency. Their schemas return normalized
   decimal strings, so no float exists between the control and the column.
 - **Currency codes.** A schema accepts any code with an exponent. The action refuses one that is not
@@ -141,6 +145,10 @@ fails in the database, so the form's limit moves below 1000.
   trash move too, because they can be restored.
 - **`saveRegionalDefaultsSettings` and `setup/saveBusinessProfile`** share one write that rescales
   the three settings amounts and the default rate of clients with no currency of their own.
+- **Deletes and billing.** Erasure and the retention purge lock clients and then projects before
+  their first delete (`lockClientsAndProjects`), and the operator's reset locks the settings before
+  both. Billing and the job of a recurring schedule lock the settings, the client and its projects,
+  and then the entries, before they price them (`lockForBilling`), and leave a running timer alone.
 - **Audit.** `client.updated` joins the transaction, each moved project gets a `project.updated`
   entry naming its changed fields, and a default change writes a new
   `settings.defaultCurrency.changed`.
@@ -158,7 +166,10 @@ fails in the database, so the form's limit moves below 1000.
 
 `assessLateFee` takes the invoice's currency and the policy's. It gains the reasons
 `fixed_fee_other_currency` and `capped_fee_other_currency`, checked last, so only an invoice that
-would otherwise be charged reports one. The sweep logs one line per reason with the invoice ids.
+would otherwise be charged reports one. The sweep logs one line per reason with the invoice ids,
+`total_too_large` included, for a fee that would take the total past the safe range. It locks each
+invoice before it reads it, so a payment saved during the sweep counts, and one invoice with an
+unreadable amount does not stop the others.
 
 ### Comparing and adding currencies
 
@@ -167,7 +178,8 @@ would otherwise be charged reports one. The sweep logs one line per reason with 
   the sort on expense amounts use it.
 - `DataTableRangeFilter` sends what the user typed, in major units, and the list schemas accept a
   decimal. The control looks the same.
-- The dashboard's leading currency, the four summaries and the bar widths use the core comparison.
+- The leading currency of the dashboard and of a report, and the four summaries, use the core
+  comparison. The bar widths use `approximateMajorUnits`.
 - `getClientOutstandingSubquery` groups by client and invoice currency. The list, its filter and
   sort, the detail page and API v1 take the row in the client's own currency, and the API
   description says so. The summary band totals every row by currency, apart from the client rows it

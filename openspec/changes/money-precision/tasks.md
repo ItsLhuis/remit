@@ -372,7 +372,7 @@ Each is `draft`.
 
 ## After the switch
 
-- [ ] 22. State the rules and the changes a user sees
+- [x] 22. State the rules and the changes a user sees
   - Do:
     - `.agents/rules/money-and-dates.md`, `database.md`, `queries.md` and `architecture.md`, and
       `.agents/agents/reviewer.md` (with `write-skill`), as proposal section 9 lists.

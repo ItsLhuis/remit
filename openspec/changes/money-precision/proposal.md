@@ -2,6 +2,8 @@
 
 ## Product position
 
+"Today", here and in `design.md`, is the code before this change.
+
 Remit is wrong for every currency whose ISO 4217 minor unit is not 2, and inexact for the rest. R8
 2.1 and GAP-8 describe the arithmetic; the survey for this proposal found a worse case in card
 payments (GAP-145).
@@ -87,8 +89,10 @@ priced from it, so it moves with the columns.
   price, six for a quantity or a percentage, and the currency's exponent for an amount.
 - **Display** shows at least the currency's digits for a price, and drops trailing zeros from
   quantities and percentages.
-- **The safe-integer check** where a `bigint` or an SQL `sum()` becomes a `number`. Queries call
-  `Number(...)` for this today and lose precision silently.
+- **The safe-integer check** where a `bigint` column, or an SQL `sum()` that decides or stores
+  something, becomes a `number`. Queries call `Number(...)` for this today and lose precision
+  silently. A total that is only shown stays the nearest number, because valid amounts can pass the
+  range together.
 
 The three totals calculators stay in their features. An invoice, a proposal and a credit note are
 distinct documents whose rules may diverge, as their own comments say; only the arithmetic is
@@ -242,6 +246,10 @@ when one does not convert exactly.
   with another one. A project without time that moves to such a client takes the new client's.
 - **Changing the instance default** rescales the settings amounts and the default rate of the
   clients that follow the default. Projects keep their currency.
+- **Writes that overlap.** Every write that changes one of these currencies, or stores an amount
+  that depends on one, locks what it reads, in one order. Erasure, the retention purge, billing and
+  the job of a recurring schedule take the same locks, so invoiced time cannot change under its
+  invoice.
 - **An inherited rate.** A project can now differ in currency from its client or the instance. Time
   logged on it still takes the number of their rate, as today, and is refused with a message when
   the project's currency cannot hold that number.
@@ -263,7 +271,8 @@ them with.
   helpers take a currency; `numeric` stays a string.
 - `.agents/rules/database.md`: the scale table, including the two values with no column yet, and the
   removal of the advice to call `Intl.NumberFormat` directly.
-- `.agents/rules/queries.md` and `.agents/agents/reviewer.md`, where they describe money conversion.
+- `.agents/rules/queries.md`, `forms.md` and `architecture.md`, and `.agents/agents/reviewer.md`,
+  where they describe money conversion or list its helpers.
 - `docs/architecture/ARCHITECTURE.md`, where it states how money is stored.
 - CHANGELOG: correct amounts and card charges in every currency, the API change, and the new
   currency-change, client-balance and late-fee behaviour. No upgrade note (owner decision 2).
@@ -316,9 +325,12 @@ them with.
 - Added, in `currency-inheritance`:
   - A project keeps its own currency.
   - An inherited rate keeps its number.
+  - A client with no currency is in the default currency.
+  - The balance of a client is in the currency of the client.
   - A late fee is never charged from an amount in another currency.
 - Added, in `currency-changes`:
-  - Changing a currency keeps the number the user typed, or is refused.
+  - Changing a currency keeps the number the user typed.
+  - A currency changes with all of its amounts or not at all.
   - Logged time fixes its project's currency.
 - Added, in `card-payments`:
   - A card charge equals the amount the invoice shows, in every supported currency.
@@ -327,6 +339,7 @@ them with.
   - Work has one value, wherever it is shown.
   - Work too large to value is refused when it is saved.
   - A billed line multiplies to its total.
+  - Invoiced time does not change.
 - Modified: none.
 - Removed: none.
 - Unchanged behaviour that must survive:

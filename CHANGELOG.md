@@ -78,6 +78,9 @@ section, and refuse to run while it has no entries.
 
 ### Added
 
+- A price can be lower than a cent. Unit prices take up to ten decimals, so 12,345 requests at
+  0.0042 bill as 51.85, and quantities and percentages take up to six. Documents, public pages and
+  the API show every decimal of a line.
 - API responses carry `RateLimit-Policy` and `RateLimit` headers describing the token's own limit,
   and `Retry-After` when that limit is reached; the OpenAPI document lists them.
 - The anonymous file route that serves avatars, logos and client images is rate-limited per address,
@@ -113,6 +116,33 @@ section, and refuse to run while it has no entries.
 
 ### Changed
 
+- **API v1 returns the quantity and the price of an invoice line as decimal strings.** `quantity` is
+  text such as `"1.5"`, and `unitPrice`, in major units such as `"0.0042"`, replaces
+  `unitPriceCents`. Every other amount is still an integer, now in the real minor unit of its
+  currency, so 500 yen is `500`. The MCP tools answer in the same way.
+- A client's balance counts only the invoices in the client's own currency, in the list, on its page
+  and in the API. What it owes in other currencies is in the summary above the list, and the client
+  still reads as owing.
+- Every project keeps its own currency, which it takes from its client when it is created. Once time
+  is logged on it, it can no longer change currency or move to a client in another one. Time on a
+  project with no rate of its own takes the number of its client's rate, or of your default rate,
+  and is refused when the project's currency cannot hold it.
+- When a client changes currency, its projects with no logged time follow. When the default currency
+  changes, the default hourly rate, the late fees and the rates of clients with no currency of their
+  own follow. Every amount keeps the number you typed, so 50.00 EUR an hour becomes 50 JPY. If the
+  new currency cannot hold one of the numbers, such as 49.50 in yen, nothing changes and the message
+  names what to correct.
+- A fixed late fee, and a percentage with a maximum, are charged only on invoices in the default
+  currency, and the log names the invoices that were skipped. A percentage with no maximum applies
+  in every currency.
+- The currency list follows ISO 4217. It offers currencies it left out, such as the Vietnamese dong,
+  the CFA francs and the Omani rial, and no longer offers withdrawn ones, such as the Bulgarian lev.
+  A record in a withdrawn currency keeps it and can still be edited.
+- Filters, sorts and summaries over several currencies compare the numbers you read, so a filter
+  from 100 to 600 finds both 500 JPY and 500.00 EUR.
+- An amount, price, quantity or percentage that cannot be stored exactly is refused with a message
+  that says why, instead of being rounded or left out. That includes amounts and totals too large to
+  hold, work whose value would be too large, and a discount with no value on a recurring invoice.
 - Sign-in, sign-up and password-reset limits count in Redis like every other limit, so a restart no
   longer resets them and a second replica no longer doubles them.
 - `/api/metrics` answers a request without the token exactly as it answers a path that does not
@@ -143,6 +173,28 @@ section, and refuse to run while it has no entries.
 
 ### Fixed
 
+- **Card payments charged the wrong amount in currencies such as the yen and the dinar.** An invoice
+  of 500 JPY was charged as 50,000 JPY, and one of 1.250 KWD would have been charged a tenth. A card
+  is now charged exactly what the invoice shows. Card payment is offered only where Stripe documents
+  how to charge the amount: in currencies with two decimals, such as the euro, and in those with
+  none, such as the yen, the won or the Icelandic króna. Currencies with three decimals, such as the
+  Kuwaiti dinar, are not offered, nor is an amount Stripe cannot charge exactly, such as part of a
+  Malagasy ariary.
+- Every currency was treated as if it had two decimals. Forms, lists, documents, emails, reports and
+  exports now use the decimals each one has: none for the yen, two for the euro and three for the
+  dinar.
+- Totals could be a cent off. Lines, discounts, tax, late fees, time and marked-up expenses are now
+  computed from exact decimals and rounded half away from zero, so 0.29 at 0.50 is 0.15, the lines
+  of a document add up to its total, and the time list, the reports, the dashboard and the API show
+  the same value for the same work.
+- A recurring invoice was not raised when its retainer was exceeded by less than half a hundredth of
+  an hour. It is now raised without a line for that time.
+- A recurring invoice with a retainer marked a timer that was still running as invoiced. The timer
+  is now left for the next invoice.
+- Time that was edited or deleted while an invoice was being raised for it could differ from what
+  the invoice billed. Whichever comes second is now refused or takes the other into account.
+- A filter on an amount with only a maximum typed was read as a minimum.
+- The PDF of a credit note left out the discount of its lines when its template places it.
 - The installer refused a public URL with a capital letter in its host or an IPv6 address, and
   accepted some numeric hosts, such as `127.1`, that the application then refused at start.
 - Backups carried the database but none of the stored files — logos, avatars, receipts, attachments

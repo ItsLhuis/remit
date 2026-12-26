@@ -49,8 +49,8 @@ Run independent reads concurrently with `Promise.all` rather than awaiting them 
 ```ts
 const [list, filterOptions, summary] = await Promise.all([
   listClients(query, defaults.defaultCurrency),
-  getClientFilterOptions(),
-  getClientsSummary(defaults.defaultCurrency)
+  getClientFilterOptions(defaults.defaultCurrency),
+  getClientsSummary()
 ])
 ```
 
@@ -64,10 +64,15 @@ reads (the `.ts` helper-below convention in `code-style.md`).
 
 ## Row mapping and money
 
-Convert `bigint` money columns to `number` at the query boundary with `Number(...)`; services and
-the UI work in integer cents (see `money-and-dates.md`). Map database rows to read models with small
-`to<Model>` functions, applying `?? defaultCurrency` and `?? ""` fallbacks there rather than in the
-component.
+An amount column gives a safe integer or fails, so a query passes amounts on as they are, each with
+its currency. An SQL sum, and a sort or a filter over several currencies, need the helpers that
+`database.md` ("Money") names. A `numeric` column gives decimal text, which stays text; drop its
+padding with `toPlainDecimal` in the mapper.
+
+Map database rows to read models with small `to<Model>` functions, applying fallbacks such as
+`?? ""` there rather than in the component. The default currency is a fallback only for a client,
+whose own currency can be null (`apps/web/features/clients/queries.ts`). Every other record that has
+amounts names its currency or takes that of its document or project.
 
 ## Naming
 

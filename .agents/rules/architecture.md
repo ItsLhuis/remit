@@ -83,9 +83,9 @@ serialization (`csv.ts`), HTML escaping (`html.ts`), URL checks (`url.ts`) and s
 (`string.ts`). Callers import it only through its `index.ts` door
 (`import { formatCurrency } from "@remit/core"`); files inside the package import each other by
 relative path, and their tests sit in `packages/core/__tests__/`. `apps/web/lib/utils/` keeps the
-helpers that need the browser, the request or a web-only library (`cn`, `dataTable`,
-`exportTableToCsv`, `downloadCsv`, `request`, `response`, `searchParams`) and does not re-export
-core.
+helpers that need the browser, the request, the translations or a web-only library (`amounts`, `cn`,
+`dataTable`, `exportTableToCsv`, `downloadCsv`, `request`, `response`, `searchParams`) and does not
+re-export core.
 
 The package runs in the browser, the Next.js server, the worker bundle and a unit test, so it is
 pure throughout: no `next`, `react`, `drizzle-orm` or `postgres` import, no Node IO module (`fs`,

@@ -28,8 +28,9 @@ const { isSubmitting, isDirty, isValid } = form.formState
 output**, not the values the controls hold. When a form schema and its server action's schema are
 built from the same field shape — the shape every document feature uses, `invoiceFieldsShape`,
 `proposalFieldsShape`, `projectFieldsShape`, `taskFieldsShape` — sending that output makes the
-action's re-parse fail at the trust boundary with `expected string, received number`. Resolve with
-`raw: true` so the strings travel and the transform runs once, on the server:
+action's re-parse fail at the trust boundary with `expected string, received null`, because an empty
+control becomes `null`. Resolve with `raw: true` so the strings travel and the transform runs once,
+on the server:
 
 ```tsx
 const form = useForm<InvoiceFormInputValues>({

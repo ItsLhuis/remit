@@ -84,11 +84,51 @@ check("chk_invoices_view_count", sql`${table.viewCount} >= 0`)
 
 ## Money
 
-Monetary values are stored as `bigint` representing the smallest currency unit, usually cents. Do
-not use floating point columns for money.
+An amount is a `bigint` in the minor unit that ISO 4217 gives its currency, and its column name ends
+in `_cents` whatever the currency. Declare it with `amountColumn`
+(`apps/web/database/schema/helpers.ts`), never with the `bigint` of Drizzle, which reads an amount
+past 2^53 as the nearest number instead of failing
+(`apps/web/database/__tests__/amountColumns.test.ts`). No column that holds money is floating point.
 
-The ISO 4217 currency code lives on the parent entity when values share a currency. Format display
-values with `Intl.NumberFormat` at the application boundary.
+The other values that money is computed from are `numeric`:
+
+| Value                           | Type             | Unit                        |
+| ------------------------------- | ---------------- | --------------------------- |
+| Unit price                      | `numeric(28,10)` | Major units of the currency |
+| Quantity                        | `numeric(20,6)`  | The unit the line names     |
+| Percentage, a markup included   | `numeric(9,6)`   | Percent: 23 is 23 %         |
+| Exchange rate                   | `numeric(28,12)` | A ratio                     |
+| Factor between units of measure | `numeric(28,12)` | A ratio (no column yet)     |
+| Fixed tax for each unit         | `numeric(28,10)` | Major units (no column yet) |
+
+A new `numeric` column joins the list in `apps/web/database/__tests__/decimalColumns.test.ts`, which
+keeps the limits of a form and of its column the same. In a `jsonb` column these values are decimal
+strings, and the schema that reads the column checks their limits.
+
+**Which currency an amount is in.** A row with a `currency` holds amounts in it. Any other amount
+takes the currency of one record, and nothing falls back further than this:
+
+- a line from its document, a task and a time entry from their project;
+- the rate of a client from the client, or from the instance default when the client has no
+  currency;
+- the amounts of `settings` from the instance default.
+
+**Sums and comparisons in SQL.** Group a sum by currency. It has no column to check it, so one that
+decides or stores something names `readStoredAmount` (`apps/web/database/storedAmount.ts`) in its
+`mapWith`. One that is only shown may be the nearest number, and says why in a comment, as
+`apps/web/features/clients/queryFragments.ts` does. Sort and filter rows of several currencies by
+`toMajorUnitsSql(amount, currency)` (`apps/web/database/majorUnits.ts`), never by the stored
+integer.
+
+**Writes that depend on a currency.** A transaction that changes the currency of the settings, a
+client or a project, or that stores an amount whose currency or rate comes from one of them, first
+locks the rows it reads that from. `apps/web/database/projectLock.ts` has the helpers and states the
+order: settings, client, project, task and time entry, and by id within a table. In another order
+two transactions can wait for each other, and without the lock a rate read in one currency can be
+stored in another. An amount that takes its currency from a record that changes keeps the number
+that was typed (`rescaleStoredAmount`), in the same transaction, or the whole change is refused.
+
+How amounts are computed, typed and shown is in `money-and-dates.md`.
 
 ## Migrations
 

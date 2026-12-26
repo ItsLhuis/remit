@@ -51,10 +51,11 @@ The repository is a pnpm workspace (`pnpm-workspace.yaml`) of three private pack
   `apps/web/drizzle/`, and the `remit:*` commands in `apps/web/scripts/`.
 - `apps/worker` (`@remit/worker`) is the background job worker (`apps/worker/worker.ts`). It runs
   the job handlers of `apps/web` through that package's `exports` map (Module boundaries).
-- `packages/core` (`@remit/core`) holds the pure helpers every layer shares: money parsing, date and
-  time conversion, locale-aware formatting, CSV serialization, HTML escaping, URL checks and string
-  helpers, imported through `packages/core/index.ts`. It imports no framework, database, IO,
-  environment or `apps/*` module (`.agents/rules/architecture.md`).
+- `packages/core` (`@remit/core`) holds the pure helpers every layer shares: the ISO 4217 currency
+  table, exact money arithmetic, date and time conversion, locale-aware formatting, CSV
+  serialization, HTML escaping, URL checks and string helpers, imported through
+  `packages/core/index.ts`. It imports no framework, database, IO, environment or `apps/*` module
+  (`.agents/rules/architecture.md`).
 
 Pure logic lives in two places: the shared helpers in `packages/core`, and each feature's business
 rules in `apps/web/features/<feature>/services/`, which move into `packages/core` with the change
@@ -198,7 +199,9 @@ the behaviour starts to hold, which is the cue to re-evaluate that gap.
 ## Data model principles
 
 - Table shapes, constraints and foreign-key actions are `apps/web/database/schema/` and
-  `apps/web/drizzle/migrations/`. Money is integer minor units (`.agents/rules/money-and-dates.md`).
+  `apps/web/drizzle/migrations/`. An amount is an integer in the minor unit ISO 4217 gives its
+  currency; unit prices, quantities, percentages and exchange rates are exact decimals
+  (`.agents/rules/database.md`, "Money").
 - Invoice states are `draft`, `sent` and `paid` in `apps/web/database/schema/enums.ts`. `overdue`
   and `partially_paid` are computed, never stored, by `deriveInvoiceStatusView` in
   `apps/web/features/invoices/services/invoiceStatusView.ts`, and a proposal is expired when
