@@ -1,9 +1,10 @@
 # money-precision — design
 
 The change adds seven capabilities: `money`, `amount-input`, `document-pricing`,
-`currency-inheritance`, `currency-changes`, `card-payments` and `unbilled-work`. It has no new
-screen. The proposal fixes the what; this file fixes the order, the code paths and the choices made
-while planning. Paths are under `apps/web/` unless they start at the root.
+`currency-inheritance`, `currency-changes`, `card-payments` and `unbilled-work`. It modifies
+`audit-actors`. It has no new screen. The proposal fixes the what; this file fixes the order, the
+code paths and the choices made while planning. Paths are under `apps/web/` unless they start at the
+root.
 
 ## Approach
 
@@ -83,6 +84,11 @@ change, so `pnpm database:generate` must report no change. SQL sums do not pass 
 each wraps its result in `readStoredAmount`, the reader of the column. The balance of a client is
 the one exception: its invoices can each be valid and pass the range together, and it is only shown.
 
+Two rates are stored before the hours they price are known, so each is checked against a year of
+hours, 8,760, and refused when that value would pass the range. `startTimer` checks the rate of the
+timer. `refuseUnsafeInvoice` prices a recurring schedule when it is saved, with a year of hours at
+its overage rate when it has a retainer.
+
 ### Arithmetic
 
 - The three totals calculators keep their steps and their comments, and swap `Math.round` on floats
@@ -149,9 +155,12 @@ fails in the database, so the form's limit moves below 1000.
   their first delete (`lockClientsAndProjects`), and the operator's reset locks the settings before
   both. Billing and the job of a recurring schedule lock the settings, the client and its projects,
   and then the entries, before they price them (`lockForBilling`), and leave a running timer alone.
-- **Audit.** `client.updated` joins the transaction, each moved project gets a `project.updated`
-  entry naming its changed fields, and a default change writes a new
-  `settings.defaultCurrency.changed`.
+- **Audit.** Every entry here is written in the transaction of its change. `client.updated` joins
+  it, each moved project gets a `project.updated` entry naming its changed fields, and each task
+  whose rate is rescaled a `task.updated`. A default change writes a new
+  `settings.defaultCurrency.changed`, and a `client.updated` for each client that follows the
+  default and whose rate is rescaled. The time and task writes above write their entries in their
+  new transaction too, which is what `audit-actors` gains.
 - **Clients with no currency.** `clients/queries.ts` reads them as `"EUR"` in three places whatever
   the default is. They must read the instance default.
 - **The rate ladder.** `resolveHourlyRate` receives the currency of the client and settings rungs,
@@ -173,8 +182,9 @@ unreadable amount does not stop the others.
 
 ### Comparing and adding currencies
 
-- `database/majorUnits.ts` builds the SQL that divides an amount by its currency's power of ten,
-  with a `CASE` generated from `getAmountDigits`. The four range filters, the sorts on totals and
+- `database/majorUnits.ts` builds the SQL that multiplies an amount by the unit of its currency,
+  such as 0.01, with a `CASE` generated from `getAmountDigits`. A product of `numeric` is exact,
+  where the quotient of a large amount is rounded. The four range filters, the sorts on totals and
   the sort on expense amounts use it.
 - `DataTableRangeFilter` sends what the user typed, in major units, and the list schemas accept a
   decimal. The control looks the same.

@@ -38,7 +38,8 @@ units at 0.50 EUR come to 0.14 instead of 0.15.
 
 - Round each value once and add up the rounded values, so the lines a reader sees make the total.
 - When no operation fits, add one to `packages/core/money.ts` on `roundQuotient`, with its tests.
-- A result a number cannot hold throws `UnsafeAmountError`. An action answers it with a message
+- An operation whose result a number cannot hold throws `UnsafeAmountError`. A plain sum does not,
+  so a total that is stored goes through `toSafeAmount`. An action answers the error with a message
   about what was typed. A `StoredAmountError` is a fault in what is stored: the action logs it and
   gives its general message.
 - `approximateMajorUnits` returns a float, for the length of a bar. Never compute or store from it.
@@ -55,11 +56,14 @@ PostgreSQL pads what it returns with zeros. The formatters drop them; elsewhere 
 ## Typed amounts are stored exactly or refused
 
 A schema keeps an amount as the text that was typed. Where it is checked depends on who knows the
-currency (`apps/web/lib/utils/amounts.ts`, imported from `@/lib/utils`):
+currency. `isAmountText` and `requireAmount` come from `@remit/core`, and the other helpers named
+here from `@/lib/utils` (`apps/web/lib/utils/amounts.ts`):
 
 - **The form names its currency**: the schema checks the amounts with `refineAmounts`, so the
   message is on the field, and the action converts with `requireAmount`
-  (`apps/web/features/expenses/schemas.ts` and its `mutations.ts`).
+  (`apps/web/features/expenses/schemas.ts` and its `mutations.ts`). The form calls
+  `revalidateAmounts` when its currency changes, because react-hook-form checks again only the field
+  that changed (`apps/web/features/expenses/components/ExpenseForm/ExpenseForm.tsx`).
 - **The amount takes the currency of another record**: the schema checks only `isAmountText`. The
   action reads the currency from the database, never from the request, and converts with
   `convertTypedAmount` (`apps/web/features/projects/mutations.ts`).
@@ -70,6 +74,17 @@ was set. Never store the one as the other: a refused amount is an error with a m
 `isQuantity`, `isUnitPrice`, `isPercentage` and `isMarkup` refuse a value that their column cannot
 hold exactly. Nothing is rounded to make it fit. The live totals of a form read unfinished input
 with `readTypedQuantity` and the functions beside it.
+
+## A chosen currency is checked twice
+
+- **The schema** accepts any code that has a minor unit (`hasCurrencyDigits`), because every helper
+  that is given another one throws.
+- **The action** refuses a code that a user cannot choose, such as a withdrawn one
+  (`isSelectableCurrency`), unless the stored row already holds it: a record keeps a currency that
+  was withdrawn after it was chosen. Compare with the row that the write itself reads, never with
+  what the request says about it.
+
+`apps/web/features/expenses/schemas.ts` and its `mutations.ts` show both.
 
 ## Format at the boundary through `@remit/core`
 

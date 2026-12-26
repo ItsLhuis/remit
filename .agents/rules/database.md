@@ -125,8 +125,19 @@ client or a project, or that stores an amount whose currency or rate comes from 
 locks the rows it reads that from. `apps/web/database/projectLock.ts` has the helpers and states the
 order: settings, client, project, task and time entry, and by id within a table. In another order
 two transactions can wait for each other, and without the lock a rate read in one currency can be
-stored in another. An amount that takes its currency from a record that changes keeps the number
-that was typed (`rescaleStoredAmount`), in the same transaction, or the whole change is refused.
+stored in another. Of these writes, only the late-fee sweep
+(`apps/web/features/invoices/lateFees.ts`) reads the settings without that lock: one statement reads
+the fee with its currency, and a fee with an amount in it is charged only on invoices in that
+currency.
+
+An amount that takes its currency from a record that changes keeps the number that was typed, in the
+same transaction, or the whole change is refused. `rescaleStoredAmount` gives `null` for an amount
+that is not set and `undefined` for one that the new currency cannot hold. Refuse the write on
+`undefined`: Drizzle drops it from `.set()`, so the old integer would stay under the new currency. A
+new amount column on `settings`, `clients`, `projects` or `tasks` joins
+`apps/web/features/setup/services/planDefaultCurrencyChange.ts` or
+`apps/web/features/projects/services/planCurrencyMoves.ts`, and the write that uses it. Their lists
+are written by hand, and no test fails when a column is missing.
 
 How amounts are computed, typed and shown is in `money-and-dates.md`.
 

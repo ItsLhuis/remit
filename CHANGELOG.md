@@ -120,6 +120,10 @@ section, and refuse to run while it has no entries.
   text such as `"1.5"`, and `unitPrice`, in major units such as `"0.0042"`, replaces
   `unitPriceCents`. Every other amount is still an integer, now in the real minor unit of its
   currency, so 500 yen is `500`. The MCP tools answer in the same way.
+- The data export names the price of a line `unitPrice`, a decimal in major units, instead of
+  `unitPriceCents`, for documents and for recurring invoices.
+- Documents write quantities and percentages without needless zeros after the decimal point, in the
+  number format of the instance: `2` and `23%` instead of `2.00` and `23.00%`.
 - A client's balance counts only the invoices in the client's own currency, in the list, on its page
   and in the API. What it owes in other currencies is in the summary above the list, and the client
   still reads as owing.
@@ -177,9 +181,9 @@ section, and refuse to run while it has no entries.
   of 500 JPY was charged as 50,000 JPY, and one of 1.250 KWD would have been charged a tenth. A card
   is now charged exactly what the invoice shows. Card payment is offered only where Stripe documents
   how to charge the amount: in currencies with two decimals, such as the euro, and in those with
-  none, such as the yen, the won or the Icelandic króna. Currencies with three decimals, such as the
-  Kuwaiti dinar, are not offered, nor is an amount Stripe cannot charge exactly, such as part of a
-  Malagasy ariary.
+  none, such as the yen, the won or the Icelandic króna. It is not offered in currencies with three
+  decimals, such as the Kuwaiti dinar, nor in withdrawn ones, such as the Bulgarian lev and the
+  Croatian kuna, nor for an amount Stripe cannot charge exactly, such as part of a Malagasy ariary.
 - Every currency was treated as if it had two decimals. Forms, lists, documents, emails, reports and
   exports now use the decimals each one has: none for the yen, two for the euro and three for the
   dinar.

@@ -92,7 +92,8 @@ priced from it, so it moves with the columns.
 - **The safe-integer check** where a `bigint` column, or an SQL `sum()` that decides or stores
   something, becomes a `number`. Queries call `Number(...)` for this today and lose precision
   silently. A total that is only shown stays the nearest number, because valid amounts can pass the
-  range together.
+  range together. The rate of a timer that starts, and the overage rate of a retainer that is saved,
+  have no hours yet, so each is checked against a year of them.
 
 The three totals calculators stay in their features. An invoice, a proposal and a credit note are
 distinct documents whose rules may diverge, as their own comments say; only the arithmetic is
@@ -143,7 +144,7 @@ on 2026-12-23:
 
 | Currencies                                                              | Stripe `amount`                                                                        |
 | ----------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| Two decimals in ISO, MGA aside                                          | Minor units, the page's default                                                        |
+| Two decimals in ISO, except MGA, withdrawn codes and fund codes         | Minor units, the page's default                                                        |
 | BIF, CLP, DJF, GNF, JPY, KMF, KRW, PYG, RWF, VND, VUV, XAF, XOF and XPF | Major units: 500 JPY is `500`                                                          |
 | MGA                                                                     | Major units, although ISO gives it two decimals, so only whole ariary can be charged   |
 | ISK, UGX                                                                | Two-decimal values ending in `00`: 5 UGX is `500`. UGX is on the zero-decimal list too |
@@ -249,7 +250,8 @@ when one does not convert exactly.
 - **Writes that overlap.** Every write that changes one of these currencies, or stores an amount
   that depends on one, locks what it reads, in one order. Erasure, the retention purge, billing and
   the job of a recurring schedule take the same locks, so invoiced time cannot change under its
-  invoice.
+  invoice. Starting a timer, creating or editing a task, and creating, editing or deleting a time
+  entry gain a transaction for them, and write their audit entry in it.
 - **An inherited rate.** A project can now differ in currency from its client or the instance. Time
   logged on it still takes the number of their rate, as today, and is refused with a message when
   the project's currency cannot hold that number.
@@ -303,6 +305,7 @@ them with.
   limit.
 - `card-payments` (new): only the amount conversion at the Stripe boundary.
 - `unbilled-work` (new): how recorded time and rebillable expenses are valued and billed.
+- `audit-actors` (modified): which writes are not stored when their audit entry cannot be written.
 
 ## Spec impact
 
@@ -340,7 +343,10 @@ them with.
   - Work too large to value is refused when it is saved.
   - A billed line multiplies to its total.
   - Invoiced time does not change.
-- Modified: none.
+- Modified, in `audit-actors`:
+  - A signed-in action names the user and the session it ran under. Its scenario for the entry of a
+    transactional write covers a started timer, a created or edited task, and a created, edited or
+    deleted time entry.
 - Removed: none.
 - Unchanged behaviour that must survive:
   - An amount typed in a two-decimal currency is stored as the same integer as today.
