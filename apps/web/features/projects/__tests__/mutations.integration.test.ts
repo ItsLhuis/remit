@@ -4,7 +4,17 @@ import { beforeEach, describe, expect, test, vi } from "vitest"
 
 import { auditLogs, clients, projects, settings } from "@/database/schema"
 
-import { makeClient, makeInvoice, makeProject, makeSettings, makeUser } from "@/tests/factories"
+import {
+  makeClient,
+  makeContract,
+  makeExpense,
+  makeInvoice,
+  makeProject,
+  makeProposal,
+  makeRecurringInvoice,
+  makeSettings,
+  makeUser
+} from "@/tests/factories"
 import { database } from "@/tests/integration/database"
 import { toStoredAmount } from "@/tests/support/storedAmount"
 
@@ -239,6 +249,30 @@ describe("project mutations", () => {
     const [projectRow] = await database.select().from(projects).where(eq(projects.id, project.id))
 
     expect(projectRow?.clientId).toBe(client.id)
+  })
+
+  test.each([
+    { name: "an invoice", makeRecord: makeInvoice },
+    { name: "an expense", makeRecord: makeExpense },
+    { name: "a contract", makeRecord: makeContract },
+    { name: "a recurring schedule", makeRecord: makeRecurringInvoice },
+    { name: "a proposal", makeRecord: makeProposal }
+  ])("refuses to move a project named by $name in the trash", async ({ makeRecord }) => {
+    const { updateProject } = await import("../mutations")
+
+    const client = await makeClient({ currency: "EUR" })
+    const otherClient = await makeClient({ currency: "EUR" })
+    const project = await makeProject({ clientId: client.id, currency: "EUR" })
+
+    await makeRecord({ projectId: project.id, deletedAt: new Date("2026-08-05T09:00:00.000Z") })
+
+    const result = await updateProject({ ...projectInput(otherClient.id), id: project.id })
+
+    expect(result).toEqual({
+      error:
+        "This project already has invoices, expenses, contracts, recurring schedules, or proposals, so it cannot be moved to another client"
+    })
+    expect(await database.select().from(projects)).toEqual([project])
   })
 
   test("moves a project with no financial records to another client and its currency", async () => {

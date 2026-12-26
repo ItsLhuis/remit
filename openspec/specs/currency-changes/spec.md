@@ -1,8 +1,9 @@
 # Currency changes
 
 What happens to the amounts that were typed when a client, a project or the instance changes to
-another currency, and how logged time fixes the currency of a project. The `currency-inheritance`
-capability says which currency an amount without its own is in.
+another currency, which projects cannot move to another client, and how logged time fixes the
+currency of a project. The `currency-inheritance` capability says which currency an amount without
+its own is in.
 
 ## Status
 
@@ -84,11 +85,29 @@ to restore the record first when it is in the trash.
 <!-- prettier-ignore -->
 Enforced by: `apps/web/features/clients/__tests__/mutations.currency.integration.test.ts` `apps/web/features/projects/__tests__/mutations.currency.integration.test.ts` `apps/web/features/settings/business/__tests__/mutations.currency.integration.test.ts` `apps/web/features/settings/invoicing/__tests__/mutations.concurrency.integration.test.ts`
 
+### Requirement: A project with documents or expenses stays with its client
+
+A project that an invoice, an expense, a contract, a recurring schedule or a proposal names, in the
+trash or not, SHALL NOT move to another client, whatever the two currencies. The move SHALL be
+refused with a message that names these kinds of record, and no currency. Any other project SHALL be
+free to move to a client in the same currency, and to one in another currency as the other
+requirements here state.
+
+#### Scenario: A move with a contract in the trash
+
+- WHEN the only record that names a project in EUR is a contract in the trash, and the project is
+  moved to another client in EUR
+- THEN it is refused, and the project stays with its client
+
+<!-- prettier-ignore -->
+Enforced by: `apps/web/features/projects/__tests__/mutations.integration.test.ts` `apps/web/features/projects/__tests__/mutations.currency.integration.test.ts`
+
 ### Requirement: Logged time fixes the currency of its project
 
 A project with any time entry, billed or not and in the trash or not, SHALL keep its currency and
-its amounts when its client changes currency, and SHALL NOT move to a client in another one. The
-move SHALL be refused with a message that names both currencies.
+its amounts when its client changes currency, and SHALL NOT move to a client in another one. Unless
+a document or an expense already keeps it where it is, the move SHALL be refused with a message that
+names both currencies.
 
 - A timer started while the currency changes SHALL run at the old rate, and the project keep its
   currency, or at the rate in the new currency, whichever was first.
@@ -103,7 +122,8 @@ move SHALL be refused with a message that names both currencies.
 
 #### Scenario: A move to a client in the same currency
 
-- WHEN a project in EUR with logged time is moved to another client in EUR
+- WHEN a project in EUR with logged time, and no document or expense, is moved to another client in
+  EUR
 - THEN it moves, and its time and the rates of its tasks stay as they are
 
 <!-- prettier-ignore -->
@@ -120,6 +140,11 @@ The setup and the regional defaults of the business settings store the default c
 `saveSettingsWithCurrency` (`apps/web/features/setup/defaultCurrency.ts`), which rescales the
 settings and the clients that follow them once `services/planDefaultCurrencyChange.ts` has found the
 same. Only the owner can save either form.
+
+An invoice, an expense, a contract, a recurring schedule and a proposal each store the client beside
+the project, and a foreign key keeps the two in agreement
+(`apps/web/drizzle/migrations/0002_document_parent_agreement.sql`). `updateProject` therefore looks
+for them first, and at the currencies only when there are none.
 
 `project.updated` and `client.updated` are emitted after the commit, for each project that moved and
 each client whose stored rate changed.

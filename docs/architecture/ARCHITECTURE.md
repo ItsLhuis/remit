@@ -206,11 +206,12 @@ the behaviour starts to hold, which is the cue to re-evaluate that gap.
   and `partially_paid` are computed, never stored, by `deriveInvoiceStatusView` in
   `apps/web/features/invoices/services/invoiceStatusView.ts`, and a proposal is expired when
   `isProposalExpired` in `apps/web/features/proposals/services/proposalNumber.ts` says so.
-- What a client owes is one figure, `getInvoiceOutstandingCents`, and an invoice is settled exactly
-  when it reaches zero on a positive total
+- What is owed on an invoice is one figure, `getInvoiceOutstandingCents`, and the invoice is settled
+  exactly when it reaches zero on a positive total
   (`apps/web/features/payments/services/paymentSettlement.ts`). A credit note issued, withdrawn or
   restored re-decides settlement under the invoice lock (`resettleInvoiceWrite` in
-  `apps/web/features/payments/paymentWrites.ts`).
+  `apps/web/features/payments/paymentWrites.ts`). A client owes one amount for each currency it is
+  billed in, never one sum (`openspec/specs/currency-inheritance/spec.md`, D4).
 - An invoice number is permanent: `invoices.number` is unique across soft-deleted rows
   (`apps/web/database/schema/invoices.ts`) and the counter only moves forward (`claimInvoiceNumber`
   in `apps/web/features/invoices/invoiceWrites.ts`).
@@ -223,9 +224,10 @@ the behaviour starts to hold, which is the cue to re-evaluate that gap.
 - `time_entries.invoiced_in_id` and `expenses.invoiced_in_id` are the canonical billed link.
   `apps/web/features/invoices/billing.ts` stamps them in the invoice's own transaction with an
   `IS NULL` predicate whose row count must match the plan, so nothing is billed twice; the retainer
-  branch of `apps/web/features/recurringInvoices/jobs.ts` stamps a project's unbilled time the same
-  way. `line_items.source_time_entry_id` and `source_expense_id` are per-line provenance, set only
-  for a line drawn from exactly one source row; they neither mirror nor derive from the billed link
+  branch of `apps/web/features/recurringInvoices/jobs.ts` locks a project's unbilled time, counts
+  its hours and stamps exactly those entries. `line_items.source_time_entry_id` and
+  `source_expense_id` are per-line provenance, set only for a line drawn from exactly one source
+  row; they neither mirror nor derive from the billed link
   (`apps/web/features/invoices/services/billableConversion.ts`).
 - `audit_logs`, `contract_signatures` and the audit chain's seal, checkpoint and key tables are
   insert-only, enforced by triggers that call `insert_only_guard()` from

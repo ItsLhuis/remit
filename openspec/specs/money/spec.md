@@ -1,8 +1,9 @@
 # Money
 
-The rules for currencies and amounts: which currencies a record can take, how many decimals each one
-has, how an amount is computed without losing a minor unit, how amounts of several currencies are
-compared, and how one is written for a reader or a file. What a form accepts is in `amount-input`.
+The rules for currencies and amounts: which currencies there are, how many decimals each one has,
+how an amount is computed without losing a minor unit, how amounts of several currencies are
+compared, and how one is written for a reader or a file. What a form accepts, and which currency a
+record can take, is in `amount-input`.
 
 ## Status
 
@@ -13,40 +14,8 @@ draft
 ### Requirement: Currencies come from the ISO 4217 table, withdrawn codes included
 
 The codes a record can take, the names they are listed under and their decimals SHALL come from one
-ISO 4217 table that keeps withdrawn currencies.
-
-- A write whose currency the user chooses SHALL accept only a code that has a minor unit and is
-  either current and not a fund code, or the one the record already holds.
-- A record whose currency is copied from another record SHALL get that currency, withdrawn or not.
-- The helpers of `packages/core` that are given a currency SHALL refuse to show or parse an amount
-  when the code is unknown or has no minor unit.
-
-#### Scenario: The currencies on offer
-
-- WHEN a user opens the currency list of a new record
-- THEN it offers the current currencies by their ISO names, VND, XOF and OMR among them, and no
-  withdrawn code, fund code or code without a minor unit, such as a metal
-
-#### Scenario: A new record in a code it cannot take
-
-- WHEN a client, or any other record whose currency the user chooses, is created in BGN, XAU or ZZZ
-- THEN it is refused with a message and nothing is stored
-
-#### Scenario: An edit of a record in a withdrawn currency
-
-- WHEN the phone number of a client in BGN is changed
-- THEN it is saved and the client stays in BGN, which its form offers again after another currency
-  is picked
-
-#### Scenario: An edit that moves a record to a withdrawn currency
-
-- WHEN a client in EUR is saved in BGN, or one in BGN is saved in EEK
-- THEN it is refused and the client keeps its currency
-
-#### Scenario: A currency that nobody chose
-
-- WHEN an invoice is raised from a proposal in BGN, or a payment is recorded on an invoice in BGN
-- THEN the new record is in BGN
+ISO 4217 table that keeps withdrawn currencies. The helpers of `packages/core` that are given a
+currency SHALL refuse to show or parse an amount when the code is unknown or has no minor unit.
 
 #### Scenario: A currency withdrawn after an amount was recorded in it
 
@@ -60,7 +29,7 @@ ISO 4217 table that keeps withdrawn currencies.
 - THEN it fails, and never falls back to two decimals
 
 <!-- prettier-ignore -->
-Enforced by: `packages/core/__tests__/currencies.test.ts` `packages/core/__tests__/format.test.ts` `packages/core/__tests__/money.test.ts` `apps/web/components/ui/__tests__/CurrencySelect.test.tsx` `apps/web/features/clients/components/__tests__/ClientForm.currency.test.tsx` `apps/web/features/clients/__tests__/mutations.integration.test.ts` `apps/web/features/leads/__tests__/mutations.integration.test.ts` `apps/web/features/invoices/__tests__/mutations.currency.integration.test.ts` `apps/web/features/invoices/__tests__/billing.integration.test.ts` `apps/web/features/proposals/__tests__/mutations.integration.test.ts` `apps/web/features/recurringInvoices/__tests__/mutations.integration.test.ts` `apps/web/features/recurringInvoices/__tests__/generation.integration.test.ts` `apps/web/features/expenses/__tests__/mutations.integration.test.ts` `apps/web/features/settings/business/__tests__/mutations.integration.test.ts` `apps/web/features/setup/__tests__/mutations.integration.test.ts` `apps/web/features/projects/__tests__/mutations.integration.test.ts` `apps/web/features/creditNotes/__tests__/mutations.integration.test.ts` `apps/web/features/payments/__tests__/mutations.integration.test.ts`
+Enforced by: `packages/core/__tests__/currencies.test.ts` `packages/core/__tests__/format.test.ts` `packages/core/__tests__/money.test.ts` `apps/web/components/ui/__tests__/CurrencySelect.test.tsx`
 
 ### Requirement: An amount is stored in the minor unit of its currency
 
@@ -141,7 +110,7 @@ total SHALL add amounts of different currencies.
 - THEN the summary of the invoices leads with 500 JPY and says that there is another currency
 
 <!-- prettier-ignore -->
-Enforced by: `packages/core/__tests__/money.test.ts` `apps/web/database/__tests__/majorUnits.integration.test.ts` `apps/web/database/__tests__/amountScale.integration.test.ts` `apps/web/lib/utils/__tests__/searchParams.test.ts` `apps/web/components/ui/DataTable/__tests__/DataTableRangeFilter.test.tsx` `apps/web/features/invoices/__tests__/invoiceOverview.integration.test.ts` `apps/web/features/invoices/components/ClientInvoicesPanel/__tests__/ClientInvoicesPanel.test.tsx` `apps/web/features/proposals/__tests__/proposalOverview.integration.test.ts` `apps/web/features/creditNotes/__tests__/queries.integration.test.ts` `apps/web/features/clients/__tests__/queries.integration.test.ts` `apps/web/features/expenses/__tests__/queries.integration.test.ts` `apps/web/features/dashboard/services/__tests__/currencyTotals.test.ts` `apps/web/features/reports/services/__tests__/reportTable.test.ts`
+Enforced by: `packages/core/__tests__/money.test.ts` `apps/web/database/__tests__/majorUnits.integration.test.ts` `apps/web/database/__tests__/amountScale.integration.test.ts` `apps/web/lib/utils/__tests__/searchParams.test.ts` `apps/web/components/ui/DataTable/__tests__/DataTableRangeFilter.test.tsx` `apps/web/features/invoices/services/__tests__/summarizeInvoices.test.ts` `apps/web/features/invoices/__tests__/invoiceOverview.integration.test.ts` `apps/web/features/invoices/components/ClientInvoicesPanel/__tests__/ClientInvoicesPanel.test.tsx` `apps/web/features/proposals/services/__tests__/summarizeProposals.test.ts` `apps/web/features/proposals/__tests__/proposalOverview.integration.test.ts` `apps/web/features/creditNotes/services/__tests__/summarizeCreditNotes.test.ts` `apps/web/features/creditNotes/__tests__/queries.integration.test.ts` `apps/web/features/clients/services/__tests__/summarizeClients.test.ts` `apps/web/features/clients/__tests__/queries.integration.test.ts` `apps/web/features/expenses/__tests__/queries.integration.test.ts` `apps/web/features/dashboard/services/__tests__/currencyTotals.test.ts` `apps/web/features/reports/services/__tests__/reportTable.test.ts`
 
 ### Requirement: Amounts outside the safe integer range are refused
 
@@ -226,21 +195,6 @@ Enforced by: `packages/core/__tests__/format.test.ts` `packages/core/__tests__/m
 `packages/core/money.ts` the operations on amounts and `packages/core/format.ts` the formatters. The
 `document-pricing` and `unbilled-work` capabilities price documents and work with them.
 
-The schema of a form and that of its server action both refuse a code with no minor unit
-(`hasCurrencyDigits`). The action then refuses a code a user cannot choose (`isSelectableCurrency`),
-unless it is the one it reads from the row it is about to change; it takes nothing the browser says
-about that row. Converting a lead creates its client through the client's own action. The public API
-and the MCP server write no currency.
-
-`CurrencySelect` offers `listSelectableCurrencies`, with the withdrawn code the edited record holds.
-When the instance's default currency is a withdrawn one, the form of a new record shows no currency
-as chosen, and saving is refused until the user picks one.
-
-A project copies the currency of its client when it is created or moved to that client. An invoice
-copies that of the proposal, the unbilled work or the recurring schedule it is raised from, and a
-credit note and a payment that of their invoice. None of these writes checks whether the currency
-can still be chosen.
-
 `getAmountDigits` says at which scale an amount is stored, and every helper that reads or writes one
 asks it. `toMajorUnits` turns an amount into the decimal string that `Intl` formats.
 
@@ -287,11 +241,27 @@ takes -2.5 to -2, so a credit note would not mirror its invoice.
 Parsing, formatting and comparing agree only when they read the scale from the same place. Rejected:
 a scale stored beside each amount, or a constant at each call site.
 
-### D5: A withdrawn currency stays with what already holds it
+### D5: Compare the numbers a person reads
 
-A client whose currency is withdrawn, as the lev was, still has a phone number to correct and
-invoices to settle. Rejected: refusing every write in it, which would freeze those records;
-accepting it on a new record, which would start new business in a currency that has ended.
+A reader sees a number beside a code, so 500 JPY ranks above 5.00 EUR, and a filter from 100 to 600
+means those numbers in every currency. Rejected: comparing the stored integers, which are 500 for
+both; comparing by worth, for which Remit has no exchange rates.
+
+### D6: An amount that cannot be read fails, a total that is only shown does not
+
+No write accepts an amount outside the safe integer range, so a stored one is a fault, and its
+nearest number would be charged or paid without a trace. It is logged, because nothing the user
+typed is wrong. A total can pass the range when every amount in it is valid. Rejected: the nearest
+number everywhere, which changes an amount and tells nobody; refusing such a total too, which takes
+down the page or the export that shows it.
+
+### D7: Only eight codes of the withdrawn list have decimals
+
+The ISO list of withdrawn codes gives no decimals. The table fills in the two that ANG, BGN, EEK,
+HRK, LTL, LVL, SLL and VEF had. A currency withdrawn after the lists the table was taken from keeps
+its own, because the amounts stored in it cannot be read without them. Rejected: two decimals for
+every code of that list, because a wrong guess reads and charges an amount at the wrong scale, and
+nothing downstream could tell.
 
 ## Known limits
 

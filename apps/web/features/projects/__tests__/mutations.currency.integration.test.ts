@@ -158,6 +158,32 @@ afterEach(() => {
   mocks.auditInsertFailure.mockReset()
 })
 
+test("creates no project when its audit entry cannot be written", async () => {
+  const { createProject } = await import("../mutations")
+
+  const client = await makeClient({ currency: "EUR" })
+
+  mocks.auditInsertFailure.mockImplementationOnce(() => {
+    throw new Error("audit insert refused")
+  })
+
+  const result = await createProject({
+    clientId: client.id,
+    name: "Website",
+    budget: "",
+    hourlyRate: "",
+    startDate: "",
+    endDate: "",
+    description: "",
+    status: "active"
+  })
+
+  expect(result).toEqual({ error: "Failed to create project" })
+  expect(await database.select().from(projects)).toEqual([])
+  expect(await database.select().from(auditLogs)).toEqual([])
+  expect(mocks.emit).not.toHaveBeenCalled()
+})
+
 describe("moving a project to a client in another currency", () => {
   test("keeps the numbers of its tasks, the ones in the trash included", async () => {
     const { newClient, project } = await makeMove()

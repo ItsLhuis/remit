@@ -270,6 +270,13 @@ the summary and on the invoices, and the client still reads as owing. Rejected: 
 invoice, which shows 500.00 EUR as part of an amount in yen; converting them, for which Remit has no
 exchange rates; one balance per currency on the row, which needs a design of its own.
 
+### D5: Saving a client stores the currency its form shows
+
+The form shows the default currency for a client that has none, and what is saved is what the user
+saw. A client that followed the default then stops following it. Rejected: leaving the client with
+no currency when the one shown is saved as it is, because the currency the user saved, and the rate
+typed in it, would still change with the default.
+
 ## Known limits
 
 None.

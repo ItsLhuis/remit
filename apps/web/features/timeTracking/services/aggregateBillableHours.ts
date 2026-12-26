@@ -15,9 +15,9 @@ export type BillableHoursAggregate = {
   unbilledAmountCentsByCurrency: Record<string, number>
 }
 
-// Amounts bucket by currency instead of collapsing to one number. A project carries its own
-// currency override, so a freelancer working in two of them has two unrelated receivables, and
-// adding their cents together would produce a figure that means nothing.
+// Amounts bucket by currency instead of collapsing to one number. Every project has a currency of
+// its own, so a freelancer working in two of them has two unrelated receivables, and adding their
+// cents together would produce a figure that means nothing.
 export function aggregateBillableHours(rows: TimeEntryAggregateRow[]): BillableHoursAggregate {
   const aggregate: BillableHoursAggregate = {
     totalSeconds: 0,

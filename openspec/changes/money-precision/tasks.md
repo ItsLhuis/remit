@@ -390,7 +390,7 @@ Each is `draft`.
 
 ## Closing
 
-- [ ] 23. Fix what the review of the whole change found
+- [x] 23. Fix what the review of the whole change found
   - Do:
     - `money`: anchor the summaries of invoices, proposals and credit notes to the scenario of a
       summary in two currencies. Record the decisions no spec states: amounts compare by the number

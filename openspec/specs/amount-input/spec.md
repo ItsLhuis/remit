@@ -1,13 +1,50 @@
 # Amount input
 
-What a form accepts for an amount, a price, a quantity or a percentage, which currency a typed
-amount is read in, and how a stored value is shown in the form that edits it.
+What a form accepts for a currency, an amount, a price, a quantity or a percentage, which currency a
+typed amount is read in, and how a stored value is shown in the form that edits it.
 
 ## Status
 
 draft
 
 ## Requirements
+
+### Requirement: A record takes a currency that can be chosen, or the one it holds
+
+A write whose currency the user chooses SHALL accept only a code of the ISO 4217 table (`money`)
+that has a minor unit and is either current and not a fund code, or the one the record already
+holds. A record whose currency is copied from another record SHALL get that currency, withdrawn or
+not.
+
+#### Scenario: The currencies on offer
+
+- WHEN a user opens the currency list of a new record
+- THEN it offers the current currencies by their ISO names, VND, XOF and OMR among them, and no
+  withdrawn code, fund code or code without a minor unit, such as a metal
+
+#### Scenario: A new record in a code it cannot take
+
+- WHEN a client, or any other record whose currency the user chooses, is created in BGN, XAU or ZZZ
+- THEN it is refused with a message and nothing is stored
+
+#### Scenario: An edit of a record in a withdrawn currency
+
+- WHEN the phone number of a client in BGN is changed
+- THEN it is saved and the client stays in BGN, which its form offers again after another currency
+  is picked
+
+#### Scenario: An edit that moves a record to a withdrawn currency
+
+- WHEN a client in EUR is saved in BGN, or one in BGN is saved in EEK
+- THEN it is refused and the client keeps its currency
+
+#### Scenario: A currency that nobody chose
+
+- WHEN an invoice is raised from a proposal in BGN, or a payment is recorded on an invoice in BGN
+- THEN the new record is in BGN
+
+<!-- prettier-ignore -->
+Enforced by: `packages/core/__tests__/currencies.test.ts` `apps/web/components/ui/__tests__/CurrencySelect.test.tsx` `apps/web/features/clients/components/__tests__/ClientForm.currency.test.tsx` `apps/web/features/clients/__tests__/mutations.integration.test.ts` `apps/web/features/leads/__tests__/mutations.integration.test.ts` `apps/web/features/invoices/__tests__/mutations.currency.integration.test.ts` `apps/web/features/invoices/__tests__/billing.integration.test.ts` `apps/web/features/proposals/__tests__/mutations.integration.test.ts` `apps/web/features/recurringInvoices/__tests__/mutations.integration.test.ts` `apps/web/features/recurringInvoices/__tests__/generation.integration.test.ts` `apps/web/features/expenses/__tests__/mutations.integration.test.ts` `apps/web/features/settings/business/__tests__/mutations.integration.test.ts` `apps/web/features/setup/__tests__/mutations.integration.test.ts` `apps/web/features/projects/__tests__/mutations.integration.test.ts` `apps/web/features/creditNotes/__tests__/mutations.integration.test.ts` `apps/web/features/payments/__tests__/mutations.integration.test.ts`
 
 ### Requirement: Input that cannot be stored exactly is refused
 
@@ -152,6 +189,21 @@ Enforced by: `packages/core/__tests__/money.test.ts` `apps/web/features/invoices
 
 ## How it works
 
+The schema of a form and that of its server action both refuse a code with no minor unit
+(`hasCurrencyDigits`). The action then refuses a code a user cannot choose (`isSelectableCurrency`),
+unless it is the one it reads from the row it is about to change; it takes nothing the browser says
+about that row. Converting a lead creates its client through the client's own action. The public API
+and the MCP server write no currency.
+
+`CurrencySelect` offers `listSelectableCurrencies`, with the withdrawn code the edited record holds.
+When the instance's default currency is a withdrawn one, the form of a new record shows no currency
+as chosen, and saving is refused until the user picks one.
+
+A project copies the currency of its client when it is created or moved to that client. An invoice
+copies that of the proposal, the unbilled work or the recurring schedule it is raised from, and a
+credit note and a payment that of their invoice. None of these writes checks whether the currency
+can still be chosen.
+
 A schema keeps an amount as the text that was typed, and the action converts it. Where the refusal
 comes from depends on who knows the currency (`apps/web/lib/utils/amounts.ts`):
 
@@ -185,6 +237,12 @@ currency in the form, as on an invoice or an expense, it is stored with the amou
 cannot disagree. A task, a payment or a budget takes its currency from another record. Rejected
 there: a currency field sent by the form, which lets the browser decide the scale of a stored
 amount.
+
+### D3: A withdrawn currency stays with what already holds it
+
+A client whose currency is withdrawn, as the lev was, still has a phone number to correct and
+invoices to settle. Rejected: refusing every write in it, which would freeze those records;
+accepting it on a new record, which would start new business in a currency that has ended.
 
 ## Known limits
 
