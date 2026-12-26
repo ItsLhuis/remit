@@ -218,7 +218,8 @@ change, 500 JPY and 5.00 EUR are both `500`, so each of these needs major units:
 - The bar widths in `features/clients/components/ClientsListPage/OutstandingBreakdown.tsx:37`.
 - A client's balance and billing trend: `features/clients/queryFragments.ts:39` and
   `features/clients/queries.ts:396` add up the client's invoices whatever their currency and label
-  the sum with the client's. Each keeps only the invoices in the client's currency. The summary
+  the sum with the client's. Each adds only the amounts in the client's currency. The number of
+  invoices beside the trend counts every one, because a count needs no exchange rate. The summary
   band, which already lists one total per currency, takes the rest, and a client that owes in any
   currency still reads as owing.
 

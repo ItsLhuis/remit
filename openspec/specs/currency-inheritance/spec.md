@@ -130,7 +130,7 @@ currency when it has none. The client list, with its filter and its sort, the pa
 the public API, whose description SHALL say so, SHALL show that balance.
 
 - An invoice in another currency SHALL NOT be in the balance, nor in the amounts billed each month
-  on the page of the client.
+  on the page of the client. The number of invoices beside those amounts SHALL count it.
 - A client that owes anything, in any currency, SHALL read as owing, and the filter for clients that
   owe SHALL find it.
 - The summary above the list SHALL total what clients owe in each currency, and SHALL count a client

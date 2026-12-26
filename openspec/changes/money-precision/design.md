@@ -171,8 +171,9 @@ would otherwise be charged reports one. The sweep logs one line per reason with 
   sort, the detail page and API v1 take the row in the client's own currency, and the API
   description says so. The summary band totals every row by currency, apart from the client rows it
   counts, so a client that owes in two currencies is still one client. Health, its counts and its
-  filter are `owing` when any row is above zero. The billing trend reads only invoices in the
-  client's currency. The other dashboard and report sums already stay within one currency.
+  filter are `owing` when any row is above zero. The billing trend adds only amounts in the client's
+  currency and counts every invoice, because a count needs no exchange rate. The other dashboard and
+  report sums already stay within one currency.
 
 ## Decisions taken while planning
 

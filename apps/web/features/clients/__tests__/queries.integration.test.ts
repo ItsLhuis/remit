@@ -207,6 +207,27 @@ describe("the balance of a client that is billed in several currencies", () => {
   })
 })
 
+test("reads as settled, and not as owing, a client whose one invoice is paid in full", async () => {
+  await makeSettings()
+  const client = await makeClient({ name: "Acme", currency: "EUR" })
+
+  await makeInvoice({
+    clientId: client.id,
+    status: "paid",
+    currency: "EUR",
+    totalCents: toStoredAmount("100.00", "EUR"),
+    amountPaidCents: toStoredAmount("100.00", "EUR")
+  })
+
+  const page = await getClientsPageData({})
+  const settled = await getClientsPageData({ health: "settled" })
+  const owing = await getClientsPageData({ health: "owing" })
+
+  expect(page.clients.map(({ health }) => health)).toEqual(["settled"])
+  expect(settled.clients.map(({ name }) => name)).toEqual(["Acme"])
+  expect(owing.rowCount).toBe(0)
+})
+
 test("filters and sorts balances in several currencies by the number a person reads", async () => {
   await makeSettings({ defaultCurrency: "JPY" })
 

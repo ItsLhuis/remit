@@ -229,8 +229,9 @@ sorts and filters. It takes the scale of each currency from `getAmountDigits` to
 
 `formatCurrency`, `formatCompactCurrency` and `formatCentsForFile` also show a number that is not an
 amount, such as the sum of many credit notes or of much unbilled work beyond the safe range, instead
-of failing the page or the export that shows it, and `compareAmounts` takes one. The other
-operations and `toMajorUnits` refuse such a number.
+of failing the page or the export that shows it. `compareAmounts` and `approximateMajorUnits`, which
+gives the length of a bar, take one too. The other operations and `toMajorUnits` refuse such a
+number.
 
 Every page, document, report and CSV file shows quantities and percentages without trailing zeros.
 The public API returns a percentage as a number, which holds every one. A data export holds the text
