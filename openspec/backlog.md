@@ -41,13 +41,24 @@ Ordered; the first entry is next. Each entry is a change name and one line.
     restore stopped by an unverified chain, and archive manifests signed whole, content digests
     included, with the audit key. Restore must then refuse unsigned manifests and unknown keys
     unless the operator explicitly overrides, or a holder of the encryption key could strip the
-    signature or sign with a key of their own. The proposal settles how older archives and a move to
-    a new host work.
+    signature or sign with a key of their own. The proposal settles how a move to a new host works.
 13. `rename-minor-units` - rename `*Cents` identifiers and `*_cents` columns, which hold ISO 4217
     minor units and not always cents, before the baseline fixes the names.
 14. `migration-squash` - fresh baseline after every one-way door, hand-written schema SQL appended
     unchanged, data corrections dropped, CI schema-equivalence check, every database rebuilt;
-    scheduled by the owner (D11, R12-9, C12-4).
+    scheduled by the owner (D11, R12-9, C12-4). It drops `0011_settle_credited_invoices.sql` and
+    `0015_reshape_audit_logs.sql`, the `audit.log.reshaped` event (`apps/web/lib/audit/events.ts`),
+    the replay tests `apps/web/lib/audit/__tests__/contractMigration.integration.test.ts`,
+    `auditLogsCatalog.ts` and `apps/web/database/__tests__/auditLogsExpand.integration.test.ts`, and
+    the text that explains the reshape (`audit-trail` requirement "Entries written before the
+    principal shape are mapped once" and D3, `.agents/rules/database.md`, the `invoices/schemas.ts`,
+    `dataClasses/auditLogs.ts`, `paymentSettlement.ts` and `0018` comments). The UPDATE, DELETE and
+    TRUNCATE guards of `audit_logs`, which only `0015` creates on today's table, must survive in the
+    baseline's guard SQL with a test against the migrated schema; the check that the live
+    `audit_logs` catalog equals the Drizzle snapshot moves to a schema test; and every scenario of
+    the `audit-trail` requirement "The audit log is ordered and cannot be rewritten" keeps a
+    live-schema test before `contractMigration.integration.test.ts` goes. A restore of a pre-squash
+    archive is then refused as an unknown schema, which is right only before the first release.
 15. `spike-pdf-rendering` - P1 Chromium plus an in-worker conformance step against P2 Gotenberg 9 on
     real templates, scored by veraPDF for PDF/A-3 and PDF/UA-1 (FR5, R4-8, R4-Q8).
 16. `spike-fiscal-issuer` - provider-neutral fiscal-issuer adapter with InvoiceXpress as its first
@@ -382,3 +393,8 @@ owner decision), or `accepted` (a known limit kept on purpose).
 | GAP-180 | `.agents/rules/routes.md` sends every breaking change of the API to `/api/v2`, while owner decision 2 changes v1 in place until the first release; the rule should say from when it applies                                                                                                | `complete-agent-rules`      |
 | GAP-181 | `.agents/rules/testing.md` names neither `toStoredAmount` (`apps/web/tests/support/storedAmount.ts`), which keeps a test free of stored integers, nor the helpers that interleave two transactions (`apps/web/tests/integration/heldTransactions.ts`)                                      | `complete-agent-rules`      |
 | GAP-182 | `.agents/rules/queries.md` does not say that a read of `settings` or `clients` names its columns, although one amount that cannot be read fails a read of the whole row (`apps/web/database/storedAmount.ts`)                                                                              | `complete-agent-rules`      |
+| GAP-183 | On a partly paid or credited invoice the mark-paid dialog shows the total while `markInvoicePaid` records the outstanding balance (`apps/web/features/invoices/components/InvoiceDetailPage/InvoiceDetailPage.tsx`)                                                                        | owner                       |
+| GAP-184 | The contracts status filter matches the stored status while the list shows the derived one, so filtering by `expired` or `sent` returns the wrong rows (`apps/web/features/contracts/queries.ts`)                                                                                          | owner                       |
+| GAP-185 | With no settings row the SMTP form offers port 587 with secure on, a pairing that usually fails the TLS handshake; unverified against the transport (`apps/web/features/settings/email/queries.ts`)                                                                                        | owner                       |
+| GAP-186 | A missing merge value prints blank on a document, while `mergeFields.ts` says it shows its raw token (`apps/web/features/templates/services/mergeFields.ts`)                                                                                                                               | owner                       |
+| GAP-187 | Unverified: a lead reads as converted from `convertedAt` but converts again by `convertedToClientId`, and `updateTaskStatus` takes a column position outside a transaction (`apps/web/features/leads/`, `apps/web/features/tasks/`)                                                        | owner                       |
