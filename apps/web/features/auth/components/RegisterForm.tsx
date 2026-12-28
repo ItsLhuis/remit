@@ -64,7 +64,13 @@ const RegisterForm = () => {
     })
 
     if (error) {
-      setServerError(error.message ?? t("auth.register.failed"))
+      if (error.code === "REGISTRATION_CLOSED") {
+        setServerError(t("auth.register.registrationClosed"))
+      } else if (error.code === "INVITATION_INVALID") {
+        setServerError(t("team.accept.invitationInvalid"))
+      } else {
+        setServerError(error.message ?? t("auth.register.failed"))
+      }
 
       return
     }

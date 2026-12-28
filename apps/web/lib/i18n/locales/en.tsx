@@ -463,6 +463,7 @@ export const english: Language = {
         description: "Set up your Remit account to get started.",
         submit: "Create account",
         failed: "Failed to create account.",
+        registrationClosed: "Registration is closed. This instance already has an owner.",
         confirmPassword: "Confirm password",
         namePlaceholder: "Your name",
         emailPlaceholder: "Your email",
@@ -4019,7 +4020,9 @@ export const english: Language = {
         wrongAccount:
           "You are signed in as {current}, but this invitation was sent to {invited}. Sign out and try again.",
         signOut: "Sign out",
-        signUpFailed: "Could not create your account"
+        signUpFailed: "Could not create your account",
+        invitationInvalid:
+          "This invitation is no longer valid. Ask the instance owner to send a new one."
       }
     },
     settings: {

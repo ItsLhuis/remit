@@ -94,7 +94,13 @@ const AcceptInvitationForm = ({ preview }: AcceptInvitationFormProps) => {
     const { error } = await authClient.signUp.email(signUpBody)
 
     if (error) {
-      setServerError(error.message ?? t("team.accept.signUpFailed"))
+      if (error.code === "INVITATION_INVALID") {
+        setServerError(t("team.accept.invitationInvalid"))
+      } else if (error.code === "REGISTRATION_CLOSED") {
+        setServerError(t("auth.register.registrationClosed"))
+      } else {
+        setServerError(error.message ?? t("team.accept.signUpFailed"))
+      }
 
       return
     }

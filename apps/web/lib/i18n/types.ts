@@ -437,6 +437,7 @@ export type Translations = {
       description: string
       submit: string
       failed: string
+      registrationClosed: string
       confirmPassword: string
       namePlaceholder: string
       emailPlaceholder: string
@@ -3875,6 +3876,7 @@ export type Translations = {
       wrongAccount: string
       signOut: string
       signUpFailed: string
+      invitationInvalid: string
     }
   }
   settings: {
