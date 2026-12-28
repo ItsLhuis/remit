@@ -63,7 +63,11 @@ Enforced by: `apps/web/lib/auth/__tests__/organizationRoutesClosed.integration.t
 The system SHALL admit a registration only for the first owner, who claims the single-row `instance`
 table, or for a sign-up carrying a pending, unexpired invitation whose invited address equals the
 sign-up address; it SHALL refuse every other registration with no user written, and SHALL never
-store the invitation id on the user.
+store the invitation id on the user. A registration SHALL be refused closed whenever the instance
+already has a user, even if the `instance` marker row is absent. A closed instance SHALL refuse
+before the address is looked up, so a new and an existing address — and an invalid invitation id —
+receive the same answer and no account is revealed. A malformed invitation id SHALL be answered as
+an invalid invitation, not as a failed query.
 
 #### Scenario: The first user is admitted and claims the instance
 
@@ -103,6 +107,24 @@ store the invitation id on the user.
 - WHEN an invited address signs up carrying no invitation id and the `instance` table is already
   claimed
 - THEN the sign-up is refused with `403` and the code `REGISTRATION_CLOSED`, and no user is written
+
+#### Scenario: A user without the marker row keeps registration closed
+
+- WHEN a sign-up carries no invitation, a user already exists, and the `instance` table is empty
+- THEN the sign-up is refused with `403` and the code `REGISTRATION_CLOSED`, and no `instance` row
+  is written
+
+#### Scenario: A malformed invitation id is answered as an invalid invitation
+
+- WHEN a sign-up carries an invitation id that is not a well-formed uuid
+- THEN the sign-up is refused with `403` and the code `INVITATION_INVALID`, and no user is written
+
+#### Scenario: A new and an existing address get the same answer on a closed instance
+
+- WHEN an anonymous sign-up on a claimed instance uses an address that already has an account, or a
+  new address, or an invalid invitation id
+- THEN both receive the same `403` refusal (`REGISTRATION_CLOSED`, or `INVITATION_INVALID` for the
+  invalid id) and the existing account is never revealed as `USER_ALREADY_EXISTS`
 
 Enforced by: `apps/web/lib/auth/__tests__/registrationGate.integration.test.ts`
 

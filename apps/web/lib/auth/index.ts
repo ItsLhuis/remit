@@ -28,7 +28,7 @@ import {
 import { sendTransactionalEmail } from "@/features/email/server"
 
 import { authAudit } from "./authAudit"
-import { admitRegistration } from "./registrationGate"
+import { admitRegistration, refuseClosedRegistration } from "./registrationGate"
 import { auditTotpEnrolment, totpReconfigure } from "./totpReconfigure"
 
 // Accountant and assistant deliberately share one role with no organization, member, invitation or
@@ -114,6 +114,13 @@ export const auth = betterAuth({
         url
       })
     }
+  },
+  // The registration gate runs in two places (see registrationGate.ts): `refuseClosedRegistration`
+  // is an endpoint middleware that refuses a closed instance before Better Auth looks the address up,
+  // so an existing address is never revealed; `admitRegistration` below is the final guard that
+  // claims the `instance` row and lets the unique index settle the race.
+  hooks: {
+    before: refuseClosedRegistration
   },
   // Plugins cannot add database hooks, so the registration gate and the enrolment audit are
   // registered here. `admitRegistration` runs before the user row is written and is what closes

@@ -154,3 +154,19 @@ tests run.
   - Done when: `tests/docs` passes and every spec anchor resolves; no architecture sentence
     contradicts the code.
   - Verify: `pnpm exec vitest run tests/docs`.
+
+## Corrections (owner review before finish-change)
+
+- [x] 9. Harden the registration gate (owner points 1-3)
+  - Do: in `apps/web/lib/auth/registrationGate.ts`, (1) make `claimInstance` refuse when any user
+    exists so a database with users and an empty `instance` table stays closed, the unique index
+    still settling the race; (2) add an endpoint `hooks.before` middleware on `/sign-up/email`
+    (`refuseClosedRegistration`, wired in `apps/web/lib/auth/index.ts`) that refuses a closed
+    instance before Better Auth looks the address up, so a new and an existing address — and an
+    invalid invitation id — get the same answer, with the database hook kept as the final guard; (3)
+    parse `invitationId` with zod as a uuid so a malformed one answers `INVITATION_INVALID`, not a
+    failed query. Extend the spec and the integration test.
+  - Done when: a user-plus-empty-marker stays closed; an existing and a new address get the same
+    refusal (never `USER_ALREADY_EXISTS`); a malformed invitation id answers `INVITATION_INVALID`.
+  - Verify:
+    `pnpm --filter @remit/web exec vitest run --config vitest.integration.config.ts lib/auth/__tests__/registrationGate.integration.test.ts`.

@@ -1,8 +1,11 @@
+import { randomUUID } from "node:crypto"
+
 import { eq } from "drizzle-orm"
 
 import { afterAll, describe, expect, test } from "vitest"
 
 import { auth } from "@/lib/auth"
+import { admitRegistration } from "@/lib/auth/registrationGate"
 
 import { getRateLimitConnection } from "@/lib/rateLimit/connection"
 
@@ -195,5 +198,53 @@ describe("admitting an invited registration", () => {
     expect(
       await database.select().from(users).where(eq(users.email, "invitee@example.test"))
     ).toEqual([])
+  })
+})
+
+describe("hardening the registration gate", () => {
+  test("answers a malformed invitationId with INVITATION_INVALID, not a failed query", async () => {
+    await signUp("first-owner@example.test")
+
+    const error = await catchSignUp("invitee@example.test", "not-a-uuid")
+
+    expect(readApiError(error)).toEqual({ statusCode: 403, code: "INVITATION_INVALID" })
+    expect(
+      await database.select().from(users).where(eq(users.email, "invitee@example.test"))
+    ).toEqual([])
+  })
+
+  test("stays closed when a user exists but the instance marker row is empty", async () => {
+    await makeUser({ email: "owner-without-marker@example.test" })
+
+    // The database hook is the final guard: it refuses directly, before any insert, when the
+    // instance is already owned, so a missing marker row cannot reopen registration.
+    await expect(admitRegistration({ email: "second@example.test" }, null)).rejects.toMatchObject({
+      statusCode: 403,
+      body: { code: "REGISTRATION_CLOSED" }
+    })
+    expect(await database.select().from(instance)).toEqual([])
+  })
+
+  test("gives a new and an existing address the same answer on a closed instance", async () => {
+    await signUp("first-owner@example.test")
+
+    const existing = await catchSignUp("first-owner@example.test")
+    const fresh = await catchSignUp("new@example.test")
+
+    // An existing address must not answer USER_ALREADY_EXISTS: that would reveal the account. Both
+    // get the closed-registration answer, before Better Auth ever looks the address up.
+    expect(readApiError(existing)).toEqual({ statusCode: 403, code: "REGISTRATION_CLOSED" })
+    expect(readApiError(fresh)).toEqual({ statusCode: 403, code: "REGISTRATION_CLOSED" })
+  })
+
+  test("gives the same answer for an invalid invitationId whether the address exists or not", async () => {
+    await signUp("first-owner@example.test")
+
+    const unknownInvitation = randomUUID()
+    const existing = await catchSignUp("first-owner@example.test", unknownInvitation)
+    const fresh = await catchSignUp("new@example.test", unknownInvitation)
+
+    expect(readApiError(existing)).toEqual({ statusCode: 403, code: "INVITATION_INVALID" })
+    expect(readApiError(fresh)).toEqual({ statusCode: 403, code: "INVITATION_INVALID" })
   })
 })
