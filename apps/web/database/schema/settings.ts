@@ -7,6 +7,7 @@ import {
   pgTable,
   text,
   timestamp,
+  uniqueIndex,
   uuid,
   varchar
 } from "drizzle-orm/pg-core"
@@ -153,6 +154,10 @@ export const settings = pgTable(
     ...timestamps
   },
   (table) => [
+    // One settings row per instance, made structural: a unique index on a constant expression holds
+    // the table to a single row, so two simultaneous first setups resolve to one rather than leaving
+    // two settings rows. See openspec/specs/instance-ownership/spec.md.
+    uniqueIndex("uq_single_settings").on(sql`(true)`),
     check(
       "chk_settings_email_provider",
       sql`${table.emailProvider} IS NULL OR ${table.emailProvider} IN ('smtp', 'resend')`

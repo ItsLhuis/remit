@@ -22,7 +22,7 @@ tests run.
     `pnpm --filter @remit/web exec vitest run --config vitest.integration.config.ts database/__tests__/instanceTable.integration.test.ts`
     (the second insert throws).
 
-- [ ] 2. Make the business organization and the settings row singletons
+- [x] 2. Make the business organization and the settings row singletons
   - Do: add a one-row unique constraint to `apps/web/database/schema/organizations.ts`
     (`uq_single_organization`) and to `apps/web/database/schema/settings.ts` (`uq_single_settings`)
     — a unique index on a constant expression (`(true)`). If Drizzle cannot express an expression

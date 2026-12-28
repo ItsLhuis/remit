@@ -13,7 +13,13 @@ export const organizations = pgTable(
     metadata: text("metadata"),
     createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow()
   },
-  (table) => [uniqueIndex("organization_slug_idx").on(table.slug)]
+  (table) => [
+    uniqueIndex("organization_slug_idx").on(table.slug),
+    // One business organization per instance, made structural: a unique index on a constant
+    // expression holds the table to a single row, so a second organization cannot be stored even by
+    // a path that forgot to check. See openspec/specs/instance-ownership/spec.md.
+    uniqueIndex("uq_single_organization").on(sql`(true)`)
+  ]
 )
 
 export const members = pgTable(
