@@ -2,7 +2,7 @@ import { headers } from "next/headers"
 
 import { notFound, redirect } from "next/navigation"
 
-import { eq } from "drizzle-orm"
+import { and, eq } from "drizzle-orm"
 
 import { auth } from "@/lib/auth"
 
@@ -60,50 +60,52 @@ type GetCurrentRoleInput = {
   userId: string
 }
 
-// The fallback path may only *select* an already-existing membership and make it the active
-// organization; it must never create or repair one. `.agents/rules/auth.md` makes that a hard rule:
-// Better Auth owns membership state, and silently minting a membership here would hand a role to a
-// user the organization APIs never granted one to. Returning null for a user with no membership is
-// the correct outcome, and `requireRole` turns it into a 404.
+// A caller's role is their membership in the single business organization, never the active
+// organization the session happens to carry: a caller who made some other organization active must
+// not borrow its role here. The active organization is only *selected and activated* so Better Auth
+// team calls that default to it keep working; this never creates or repairs a membership, which
+// `.agents/rules/auth.md` reserves for Better Auth's organization APIs. A user with no member row in
+// the business organization resolves to null, which `requireRole` turns into a 404.
 export async function getCurrentRole({
   headers,
   userId
-}: GetCurrentRoleInput): Promise<string | null | undefined> {
-  try {
-    const activeMemberRole = await auth.api.getActiveMemberRole({ headers })
+}: GetCurrentRoleInput): Promise<string | null> {
+  const organization = await database.query.organizations.findFirst({
+    columns: { id: true }
+  })
 
-    return activeMemberRole.role
-  } catch (error) {
-    if (!isNoActiveOrganizationError(error)) throw error
-  }
+  if (!organization) return null
 
   const member = await database.query.members.findFirst({
-    columns: {
-      role: true,
-      organizationId: true
-    },
-    where: eq(members.userId, userId)
+    columns: { role: true },
+    where: and(eq(members.userId, userId), eq(members.organizationId, organization.id))
   })
 
   if (!member) return null
 
-  await auth.api.setActiveOrganization({
-    headers,
-    body: {
-      organizationId: member.organizationId
-    }
-  })
+  await activateBusinessOrganization(headers, organization.id)
 
   return member.role
 }
 
-function isRole(value: string | null | undefined): value is Role {
-  return value === "owner" || value === "accountant" || value === "assistant"
+// Only written when the session's active organization is not already the business one — just after
+// sign-in, say — so a gated read does not turn into a write on every request. `setActiveOrganization`
+// is a server-side `auth.api` call, so it is not subject to the `disabledPaths` closure that shuts
+// `/organization/set-active` over HTTP (`.agents/rules/security.md`).
+async function activateBusinessOrganization(
+  requestHeaders: RequestHeaders,
+  organizationId: string
+): Promise<void> {
+  const session = await getSession(requestHeaders)
+
+  if (session?.session.activeOrganizationId === organizationId) return
+
+  await auth.api.setActiveOrganization({
+    headers: requestHeaders,
+    body: { organizationId }
+  })
 }
 
-// Better Auth signals "session has no active organization" only through this message string, so a
-// Better Auth upgrade that rewords it turns the recoverable case above into a thrown error rather
-// than a silent misbehaviour. Any other error is rethrown on purpose.
-function isNoActiveOrganizationError(error: unknown): boolean {
-  return error instanceof Error && error.message === "No active organization"
+function isRole(value: string | null | undefined): value is Role {
+  return value === "owner" || value === "accountant" || value === "assistant"
 }

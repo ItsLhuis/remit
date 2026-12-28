@@ -57,6 +57,7 @@ vi.mock("@/lib/i18n/server", () => ({ t: (key: string) => key }))
 
 vi.mock("@/database/schema", () => ({
   members: {},
+  organizations: {},
   settings: {},
   users: {}
 }))
@@ -190,9 +191,11 @@ describe("proxy on public token routes", () => {
 describe("proxy on a session whose membership is gone", () => {
   const activeSession = { user: { id: "user-1", twoFactorEnabled: true } }
 
-  test("bounces a removed member out of the dashboard shell", async () => {
+  // The membership bounce queries the business organization first, then the caller's member row in
+  // it, so each fixture queues an organization row ahead of the member row.
+  test("bounces a user who is not a member of the business organization", async () => {
     mocks.getSession.mockResolvedValue(activeSession)
-    mocks.selectResults = [[{ id: "user-1" }], [{ businessName: "Acme" }], []]
+    mocks.selectResults = [[{ id: "user-1" }], [{ businessName: "Acme" }], [{ id: "org-1" }], []]
 
     const { proxy } = await import("../proxy")
 
@@ -203,7 +206,7 @@ describe("proxy on a session whose membership is gone", () => {
 
   test("clears the session cookies, without which the login redirect would loop forever", async () => {
     mocks.getSession.mockResolvedValue(activeSession)
-    mocks.selectResults = [[{ id: "user-1" }], [{ businessName: "Acme" }], []]
+    mocks.selectResults = [[{ id: "user-1" }], [{ businessName: "Acme" }], [{ id: "org-1" }], []]
 
     const { proxy } = await import("../proxy")
 
@@ -215,11 +218,12 @@ describe("proxy on a session whose membership is gone", () => {
     expect(setCookie).toContain("Expires=Thu, 01 Jan 1970")
   })
 
-  test("lets a member through to the route they asked for", async () => {
+  test("lets a member of the business organization through to the route they asked for", async () => {
     mocks.getSession.mockResolvedValue(activeSession)
     mocks.selectResults = [
       [{ id: "user-1" }],
       [{ businessName: "Acme" }],
+      [{ id: "org-1" }],
       [{ id: "member-1" }],
       [{ mustChangePassword: false }]
     ]
@@ -229,6 +233,17 @@ describe("proxy on a session whose membership is gone", () => {
     const response = await proxy(createRequest("/"))
 
     expect(response.headers.get("location")).toBeNull()
+  })
+
+  test("bounces when the business organization is absent, before any membership read", async () => {
+    mocks.getSession.mockResolvedValue(activeSession)
+    mocks.selectResults = [[{ id: "user-1" }], [{ businessName: "Acme" }], []]
+
+    const { proxy } = await import("../proxy")
+
+    const response = await proxy(createRequest("/"))
+
+    expect(response.headers.get("location")).toContain("/login")
   })
 
   test("never reaches the membership check while setup is unfinished, so a new owner is not bounced", async () => {

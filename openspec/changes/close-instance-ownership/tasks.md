@@ -106,7 +106,7 @@ tests run.
     and the better-auth and auth suites that create users
     (`pnpm --filter @remit/web exec vitest run --config vitest.integration.config.ts lib/auth/__tests__ app/api/auth`).
 
-- [ ] 6. Resolve roles from the business organization
+- [x] 6. Resolve roles from the business organization
   - Do: rewrite `getCurrentRole` in `apps/web/lib/auth/session.ts` to resolve the single
     organization (`database.query.organizations.findFirst`) and the caller's member row in it,
     returning its role or `null`, and to set that organization active (the permitted

@@ -1,7 +1,7 @@
-import { eq } from "drizzle-orm"
+import { and, eq } from "drizzle-orm"
 
 import { database } from "@/database"
-import { apiTokens, members } from "@/database/schema"
+import { apiTokens, members, organizations } from "@/database/schema"
 
 import { type ApiTokenScope } from "./schemas"
 
@@ -33,16 +33,24 @@ export async function findApiTokenByHash(tokenHash: string): Promise<ApiTokenCre
   return row ?? null
 }
 
-// A read-only select of a Better Auth-owned table, which `.agents/rules/auth.md` permits where no
-// API covers the case: every Better Auth role lookup takes the session's headers, and an API request
-// has no session. `lib/auth/session.ts`'s `getCurrentRole` falls back to the same read. Nothing here
-// creates or repairs a membership — a creator with none resolves to null and every request is
-// refused.
+// A read-only select of Better Auth-owned tables, which `.agents/rules/auth.md` permits where no API
+// covers the case: every Better Auth role lookup takes the session's headers, and an API request has
+// no session. It resolves the role from the single business organization, the same way
+// `lib/auth/session.ts`'s `getCurrentRole` does — not from any membership the user holds — so a token
+// whose creator is not a member of that organization resolves to null and every request is refused.
+// Nothing here creates or repairs a membership.
 export async function getMemberRole(userId: string): Promise<string | null> {
+  const [organization] = await database
+    .select({ id: organizations.id })
+    .from(organizations)
+    .limit(1)
+
+  if (!organization) return null
+
   const [member] = await database
     .select({ role: members.role })
     .from(members)
-    .where(eq(members.userId, userId))
+    .where(and(eq(members.userId, userId), eq(members.organizationId, organization.id)))
     .limit(1)
 
   return member?.role ?? null

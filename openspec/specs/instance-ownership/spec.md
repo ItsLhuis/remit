@@ -106,6 +106,44 @@ store the invitation id on the user.
 
 Enforced by: `apps/web/lib/auth/__tests__/registrationGate.integration.test.ts`
 
+### Requirement: A caller's role is the business organization's member role
+
+The system SHALL resolve a caller's role from their member row in the single business organization,
+never from the active organization the session carries; a caller who is not a member of that
+organization resolves to no role. Resolving a member's role selects and activates the business
+organization for the session, and that is the only active-organization write — it never creates or
+repairs a membership.
+
+#### Scenario: A member resolves to their business-organization role
+
+- WHEN a member of the business organization is resolved
+- THEN the role is their member row's role, and the business organization is set as the session's
+  active organization
+
+#### Scenario: A non-member resolves to no role
+
+- WHEN a caller who is not a member of the business organization is resolved, even with another
+  organization set active and even if a stray second organization row exists
+- THEN the role is `null` and the active organization is not rewritten
+
+#### Scenario: `requireRole` refuses a non-member
+
+- WHEN `requireRole` resolves a `null` role
+- THEN it answers `notFound()`
+
+#### Scenario: A mutation gate refuses a non-member
+
+- WHEN a `getCurrentRole`-based mutation gate resolves a `null` role
+- THEN it returns `{ error }` and writes nothing
+
+#### Scenario: An API token whose creator is not a member is refused
+
+- WHEN an API request carries a token whose creator is not a member of the business organization
+- THEN the request is refused
+
+Enforced by: `apps/web/lib/auth/__tests__/session.test.ts`, `apps/web/__tests__/proxy.test.ts`,
+`apps/web/features/api/__tests__/routes.integration.test.ts`
+
 ## How it works
 
 `apps/web/lib/auth/index.ts` lists every organization endpoint the Better Auth organization plugin

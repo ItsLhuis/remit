@@ -16,8 +16,13 @@ Direct database access to Better Auth-owned tables is acceptable only for:
 - Explicit operational recovery scripts, such as the password reset CLI.
 
 `requireSession` and `requireRole` in `apps/web/lib/auth/session.ts` are the canonical application
-authorization helpers. `requireRole` delegates to Better Auth organization state, specifically the
-active member role, and must not create or repair memberships as a fallback.
+authorization helpers. `requireRole` and `getCurrentRole` resolve the caller's role from their
+member row in the single business organization, never from the active organization the session
+carries, so a caller who made another organization active cannot borrow its role; a non-member
+resolves to `null`, which `requireRole` turns into `notFound()`. Resolving a member's role selects
+and activates that business organization for the session (so Better Auth team calls that default to
+the active organization keep working) — the only active-organization write, and it must never create
+or repair a membership.
 
 Organization creation, active organization selection, membership changes, invitations, and role
 changes use Better Auth organization APIs. Remit uses one Better Auth organization per instance.

@@ -1,6 +1,6 @@
 import { type NextRequest, NextResponse } from "next/server"
 
-import { eq } from "drizzle-orm"
+import { and, eq } from "drizzle-orm"
 
 import { auth } from "@/lib/auth"
 
@@ -17,7 +17,7 @@ import { rateLimitInstance } from "@/lib/rateLimit"
 import { applySecurityHeaders } from "@/lib/securityHeaders"
 
 import { database } from "@/database"
-import { members, settings, users } from "@/database/schema"
+import { members, organizations, settings, users } from "@/database/schema"
 
 // The onboarding and authentication state machine below derives every routing decision from the
 // database and the active session, and from nothing else. Storing routing state in a cookie is a
@@ -212,11 +212,23 @@ async function routeMetricsScrape(request: NextRequest): Promise<NextResponse | 
   }
 }
 
+// Keyed on the single business organization, not on any membership the user holds, so the bounce
+// agrees with `getCurrentRole`: a user who is not a member of that organization has no role and is
+// turned away here too. With one organization per instance this equals checking any membership, but
+// it is made explicit so the invariant does not rest on that coincidence.
 async function hasMembership(userId: string): Promise<boolean> {
+  const organization = await database
+    .select({ id: organizations.id })
+    .from(organizations)
+    .limit(1)
+    .then((rows) => rows[0] ?? null)
+
+  if (!organization) return false
+
   const member = await database
     .select({ id: members.id })
     .from(members)
-    .where(eq(members.userId, userId))
+    .where(and(eq(members.userId, userId), eq(members.organizationId, organization.id)))
     .limit(1)
     .then((rows) => rows[0] ?? null)
 

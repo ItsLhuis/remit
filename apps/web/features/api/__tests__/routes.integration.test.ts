@@ -373,6 +373,20 @@ describe("public API token enforcement", () => {
     expect(response.status).toBe(401)
   })
 
+  // The business organization exists, but its creator never joined it, so the role resolves to null
+  // and the token is refused exactly as an unknown one is.
+  test("refuses a token whose creator is not a member of the business organization", async () => {
+    const user = await makeUser()
+
+    await makeOrganization()
+
+    const token = await makeApiToken({ createdByUserId: user.id, scopes: ["clients:read"] })
+
+    const response = await getClients("/api/v1/clients", token.token)
+
+    expect(response.status).toBe(401)
+  })
+
   test("keys the rate limit on the token once the token is known", async () => {
     const { token } = await makeCaller("owner", ["clients:read"])
 
