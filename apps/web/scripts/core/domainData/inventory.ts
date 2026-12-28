@@ -463,6 +463,17 @@ export const DOMAIN_DATA_INVENTORY = [
     trash: "none",
     retention: null,
     reason: "Better Auth-owned: an invitation nobody accepted yet still has to work afterwards"
+  },
+  {
+    key: "instance",
+    table: "instance",
+    seed: "skip",
+    reseed: "keep",
+    reset: "keep",
+    trash: "none",
+    retention: null,
+    reason:
+      "the single-row owner claim: kept on reset and reseed so the owner account survives and registration stays closed"
   }
 ] as const satisfies readonly DomainTableDecision[]
 

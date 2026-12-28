@@ -94,7 +94,10 @@ const EXPORT_EXCLUDED_TABLES: readonly ExcludedExportTable[] = [
   { table: "webhook_deliveries", reason: "configuration" },
   // Bucket keys of objects already released for deletion: plumbing between a delete and the store,
   // with nothing in it the owner could read or take elsewhere.
-  { table: "object_deletions", reason: "internal" }
+  { table: "object_deletions", reason: "internal" },
+  // The single-row marker that the instance has an owner: one boolean, nothing a recipient could
+  // read or take elsewhere.
+  { table: "instance", reason: "internal" }
 ]
 
 export function getExportTables(scope: DataExportScope): readonly ExportTableManifest[] {
