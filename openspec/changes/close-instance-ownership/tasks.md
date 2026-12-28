@@ -80,7 +80,7 @@ tests run.
     and `pnpm --filter @remit/web exec vitest run tests/docs` for the spec, if `tests/docs` is in
     this package (otherwise `pnpm exec vitest run tests/docs` from the root).
 
-- [ ] 5. Gate registration and carry the invitation on sign-up
+- [x] 5. Gate registration and carry the invitation on sign-up
   - Do: in `apps/web/lib/auth/index.ts`, add `databaseHooks.user.create.before`. When the body has
     `invitationId`, read the invitation (`invitations`) and allow only a `pending`, unexpired one
     whose email equals the sign-up email (both lower-cased); otherwise throw

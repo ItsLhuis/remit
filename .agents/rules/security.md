@@ -151,6 +151,22 @@ factor with an unproven secret and must never run for such a user.
 a database hook when a first factor verifies; `auth.totp.reconfigure_started` when `enable` holds a
 pending secret. The route writes neither, and no sign-in writes a TOTP entry.
 
+## Registration
+
+Registration is closed. `apps/web/lib/auth/registrationGate.ts` runs as
+`databaseHooks.user.create.before` in `apps/web/lib/auth/index.ts` and admits a sign-up two ways
+only: the first owner, who claims the single-row `instance` table
+(`apps/web/database/schema/instance.ts`); or an invitee whose sign-up carries an `invitationId`
+proving a pending, unexpired invitation to the sign-up's own address. The invitation id and the
+address together are the proof — the invited address alone is never enough, or a stranger could
+pre-empt an invitee's account. Anything else is refused with `403` (`REGISTRATION_CLOSED` for a
+closed bootstrap, `INVITATION_INVALID` for a bad invitation) before any `users` row is written. Two
+simultaneous first registrations are settled by the `instance` unique index, not by the hook's read:
+the loser's claim is refused and its user is never created. The gate runs in the `before` hook,
+never `after`, because without the drizzle adapter's `transaction: true` a failed `after` hook would
+leave the user behind. `invitationId` is validated and never stored (the `users` table has no such
+column). Enforced by `apps/web/lib/auth/__tests__/registrationGate.integration.test.ts`.
+
 ## Organization routes
 
 Every `/organization/*` route is closed over HTTP: `apps/web/lib/auth/index.ts` lists each

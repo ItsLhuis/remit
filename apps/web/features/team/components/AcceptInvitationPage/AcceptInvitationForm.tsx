@@ -80,11 +80,18 @@ const AcceptInvitationForm = ({ preview }: AcceptInvitationFormProps) => {
 
     setServerError(null)
 
-    const { error } = await authClient.signUp.email({
+    // A separate binding, not an inline literal: the client sign-up body type omits `invitationId`
+    // (it is not a user field), but the server's body schema accepts it and the registration gate
+    // validates it against the invitation and never stores it. The first-owner RegisterForm sends
+    // none and claims the instance instead (lib/auth/registrationGate.ts).
+    const signUpBody = {
       name: values.name,
       email: preview.email,
-      password: values.password
-    })
+      password: values.password,
+      invitationId: preview.invitationId
+    }
+
+    const { error } = await authClient.signUp.email(signUpBody)
 
     if (error) {
       setServerError(error.message ?? t("team.accept.signUpFailed"))

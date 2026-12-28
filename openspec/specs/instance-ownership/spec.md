@@ -58,6 +58,54 @@ server-side `auth.api.deleteOrganization` is refused with the code `ORGANIZATION
 
 Enforced by: `apps/web/lib/auth/__tests__/organizationRoutesClosed.integration.test.ts`
 
+### Requirement: Registration is admitted only for the first owner or a proven invitation
+
+The system SHALL admit a registration only for the first owner, who claims the single-row `instance`
+table, or for a sign-up carrying a pending, unexpired invitation whose invited address equals the
+sign-up address; it SHALL refuse every other registration with no user written, and SHALL never
+store the invitation id on the user.
+
+#### Scenario: The first user is admitted and claims the instance
+
+- WHEN a sign-up carries no invitation and the `instance` table is empty
+- THEN the user is created and the one `instance` row is claimed
+
+#### Scenario: A second registration is refused
+
+- WHEN a sign-up carries no invitation and the `instance` table is already claimed
+- THEN the sign-up is refused with `403` and the code `REGISTRATION_CLOSED`, and no user is written
+
+#### Scenario: Two first registrations at once leave one user
+
+- WHEN two no-invitation sign-ups race on an empty instance
+- THEN exactly one user and one `instance` row remain and the loser is refused with `403` and the
+  code `REGISTRATION_CLOSED`, settled by the `instance` unique index rather than by a read
+
+#### Scenario: A valid invitation is admitted without claiming the instance
+
+- WHEN a sign-up carries a pending, unexpired invitation whose invited address equals the sign-up
+  address
+- THEN the user is created, the `instance` row is not claimed, and no `invitationId` is stored on
+  the user
+
+#### Scenario: An invitation to another address is refused
+
+- WHEN a sign-up carries an invitation whose invited address differs from the sign-up address
+- THEN the sign-up is refused with `403` and the code `INVITATION_INVALID`, and no user is written
+
+#### Scenario: An expired or cancelled invitation is refused
+
+- WHEN a sign-up carries an expired invitation or one whose status is not `pending`
+- THEN the sign-up is refused with `403` and the code `INVITATION_INVALID`, and no user is written
+
+#### Scenario: An invited address with no invitation id is refused once the instance is claimed
+
+- WHEN an invited address signs up carrying no invitation id and the `instance` table is already
+  claimed
+- THEN the sign-up is refused with `403` and the code `REGISTRATION_CLOSED`, and no user is written
+
+Enforced by: `apps/web/lib/auth/__tests__/registrationGate.integration.test.ts`
+
 ## How it works
 
 `apps/web/lib/auth/index.ts` lists every organization endpoint the Better Auth organization plugin

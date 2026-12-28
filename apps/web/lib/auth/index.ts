@@ -28,6 +28,7 @@ import {
 import { sendTransactionalEmail } from "@/features/email/server"
 
 import { authAudit } from "./authAudit"
+import { admitRegistration } from "./registrationGate"
 import { auditTotpEnrolment, totpReconfigure } from "./totpReconfigure"
 
 // Accountant and assistant deliberately share one role with no organization, member, invitation or
@@ -114,9 +115,14 @@ export const auth = betterAuth({
       })
     }
   },
-  // Plugins cannot add database hooks, so the enrolment audit is registered here.
+  // Plugins cannot add database hooks, so the registration gate and the enrolment audit are
+  // registered here. `admitRegistration` runs before the user row is written and is what closes
+  // open sign-up: see registrationGate.ts.
   databaseHooks: {
-    user: { update: { after: auditTotpEnrolment } }
+    user: {
+      create: { before: admitRegistration },
+      update: { after: auditTotpEnrolment }
+    }
   },
   emailVerification: {
     sendVerificationEmail: async ({ user, url }) => {

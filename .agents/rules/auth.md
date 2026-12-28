@@ -22,6 +22,16 @@ active member role, and must not create or repair memberships as a fallback.
 Organization creation, active organization selection, membership changes, invitations, and role
 changes use Better Auth organization APIs. Remit uses one Better Auth organization per instance.
 
+Registration is gated by `apps/web/lib/auth/registrationGate.ts`, wired as
+`databaseHooks.user.create.before` in `apps/web/lib/auth/index.ts` (a `before` hook, never `after`,
+because without the adapter's `transaction: true` a failed `after` hook leaves the user behind). The
+single-row `instance` table is the database-settled single-user guard: a no-invitation sign-up
+claims it, and its unique index refuses a second claim, so two simultaneous first registrations
+resolve to one user. An `invitationId` on the sign-up body is validated against the `invitations`
+table — pending, unexpired, invited address equal to the sign-up address — and is never stored on
+the user. This read of the invitation is one of the sanctioned direct reads above: no Better Auth
+API serves it before the user exists.
+
 Password reset and password changes use Better Auth email/password APIs. Remit must not create its
 own runtime password reset tokens or write credential password hashes directly outside documented
 operational recovery scripts.
