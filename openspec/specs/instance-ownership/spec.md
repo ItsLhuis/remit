@@ -1,0 +1,92 @@
+# Instance ownership
+
+A Remit instance is one business, run by one owner, with the three fixed roles `owner`, `accountant`
+and `assistant`. Ownership is enforced on the server: an instance has exactly one business
+organization, created only by setup, and no client can create, delete or otherwise reach an
+organization route over HTTP.
+
+## Status
+
+draft
+
+## Requirements
+
+### Requirement: One organization per instance, created only by setup
+
+The system SHALL answer every `/organization/*` route with `404` over HTTP, and SHALL refuse any
+session-bearing organization creation with `403`; only setup's server-side system action creates the
+one organization and makes its caller the `owner`.
+
+#### Scenario: Create over HTTP is closed
+
+- WHEN a caller posts to `/organization/create` over HTTP
+- THEN the response is `404` and no organization is written
+
+#### Scenario: A session-bearing server create is refused
+
+- WHEN a signed-in user calls `auth.api.createOrganization` with its session headers
+- THEN the call is refused with `403` and the code
+  `YOU_ARE_NOT_ALLOWED_TO_CREATE_A_NEW_ORGANIZATION`, and no organization is written
+
+#### Scenario: Setup's system action creates the owner
+
+- WHEN `auth.api.createOrganization` is called with no session headers and `body.userId`
+- THEN the one organization is created and that user is its `owner` member
+
+#### Scenario: A newly mounted organization route cannot appear open
+
+- WHEN the installed organization plugin mounts an endpoint whose path starts with `/organization/`
+- THEN that path is present in `disabledPaths`, so the route is closed over HTTP
+
+Enforced by: `apps/web/lib/auth/__tests__/organizationRoutesClosed.integration.test.ts`
+
+### Requirement: Organizations are never deleted
+
+The system SHALL refuse every organization deletion: the route answers `404` over HTTP and a
+server-side `auth.api.deleteOrganization` is refused with the code `ORGANIZATION_DELETION_DISABLED`.
+
+#### Scenario: Delete over HTTP is closed
+
+- WHEN a caller posts to `/organization/delete` over HTTP
+- THEN the response is `404` and the organization is kept
+
+#### Scenario: A server delete is refused
+
+- WHEN `auth.api.deleteOrganization` is called with session headers for the existing organization
+- THEN the call is refused with the code `ORGANIZATION_DELETION_DISABLED` and the organization is
+  kept
+
+Enforced by: `apps/web/lib/auth/__tests__/organizationRoutesClosed.integration.test.ts`
+
+## How it works
+
+`apps/web/lib/auth/index.ts` lists every organization endpoint the Better Auth organization plugin
+mounts in the top-level `disabledPaths`, so the router answers `404` from those paths before any
+handler runs. The organization plugin sets `allowUserToCreateOrganization: false` and
+`disableOrganizationDeletion: true`, which refuse a session-bearing create and any delete even on a
+direct `auth.api.*` call. Setup creates the one organization in `createOwnedOrganization`
+(`apps/web/features/setup/mutations.ts`) as a system action — `auth.api.createOrganization` with
+`body.userId` and no session headers — the one path that bypasses the create check and makes the
+caller the `owner`. The team server actions (`apps/web/features/team/mutations.ts`) keep managing
+membership through `auth.api.*`, which runs server-side and never passes through `disabledPaths`.
+
+## Decisions
+
+### D1: Organization routes are closed with `disabledPaths`, not per-route guards
+
+Every organization endpoint is listed in `disabledPaths` so the router refuses it over HTTP before
+the handler, and the write path stays the server actions' `auth.api.*` calls, which carry Remit's
+audit entry, events and session revocation. Rejected: leaving the routes open and guarding each one,
+because a direct HTTP call would still skip the orchestration the server actions own, and a newly
+added endpoint would default to open.
+
+### D2: The one organization is created by a system action, never by a client
+
+`allowUserToCreateOrganization: false` refuses any session-bearing create, and setup creates the one
+organization with `body.userId` and no headers — the only path the check leaves open. Rejected:
+allowing the signed-in setup user to create it over its own session, because that same path would
+let any signed-in user create a second organization.
+
+## Known limits
+
+None.

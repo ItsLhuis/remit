@@ -49,7 +49,7 @@ tests run.
   - Verify:
     `pnpm --filter @remit/web exec vitest run --config vitest.integration.config.ts features/setup/__tests__/mutations.integration.test.ts`.
 
-- [ ] 4. Close every `/organization/*` route and organization creation and deletion
+- [x] 4. Close every `/organization/*` route and organization creation and deletion
   - Do: in `apps/web/lib/auth/index.ts`, add to the organization plugin
     `allowUserToCreateOrganization: false` and `disableOrganizationDeletion: true`, and add a
     top-level `disabledPaths` array listing every organization endpoint path the installed plugin

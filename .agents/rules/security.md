@@ -151,6 +151,19 @@ factor with an unproven secret and must never run for such a user.
 a database hook when a first factor verifies; `auth.totp.reconfigure_started` when `enable` holds a
 pending secret. The route writes neither, and no sign-in writes a TOTP entry.
 
+## Organization routes
+
+Every `/organization/*` route is closed over HTTP: `apps/web/lib/auth/index.ts` lists each
+organization endpoint the plugin mounts in the top-level `disabledPaths`, so the router answers
+`404` before the handler. Organization creation is refused for any session
+(`allowUserToCreateOrganization: false`) and happens only as setup's server-side system action
+(`auth.api.createOrganization` with `body.userId` and no session headers); deletion is disabled
+(`disableOrganizationDeletion: true`). The write path for team membership is the server actions'
+`auth.api.*` calls in `apps/web/features/team/mutations.ts`, which run server-side and bypass
+`disabledPaths`, so they keep working while the HTTP routes stay closed. A guard test
+(`apps/web/lib/auth/__tests__/organizationRoutesClosed.integration.test.ts`) enumerates the
+installed plugin's organization endpoints and fails if one is missing from `disabledPaths`.
+
 ## Outbound traffic
 
 No telemetry, analytics or update check leaves the instance unless the operator configures it; error

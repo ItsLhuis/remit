@@ -53,6 +53,38 @@ export const auth = betterAuth({
       generateId: () => randomUUID()
     }
   },
+  // Every `/organization/*` route Better Auth mounts is closed over HTTP: the router answers `404`
+  // from these paths before the handler runs (`ctx.options.disabledPaths` in better-auth's
+  // `onRequest`). Remit runs one organization per instance, created only by setup, so no client ever
+  // needs these routes, and a direct call would skip Remit's audit entry, events and session
+  // revocation. The team server actions keep working because `auth.api.*` runs the endpoints
+  // server-side and never passes through `disabledPaths`. The guard test enumerates the installed
+  // plugin's organization endpoints and fails if any is missing from this list, so a newly added or
+  // newly enabled organization route cannot appear open.
+  disabledPaths: [
+    "/organization/create",
+    "/organization/update",
+    "/organization/delete",
+    "/organization/set-active",
+    "/organization/get-organization",
+    "/organization/get-full-organization",
+    "/organization/list",
+    "/organization/invite-member",
+    "/organization/cancel-invitation",
+    "/organization/accept-invitation",
+    "/organization/get-invitation",
+    "/organization/reject-invitation",
+    "/organization/list-invitations",
+    "/organization/get-active-member",
+    "/organization/get-active-member-role",
+    "/organization/list-members",
+    "/organization/list-user-invitations",
+    "/organization/check-slug",
+    "/organization/has-permission",
+    "/organization/remove-member",
+    "/organization/update-member-role",
+    "/organization/leave"
+  ],
   database: drizzleAdapter(database, {
     provider: "pg",
     schema: {
@@ -110,6 +142,13 @@ export const auth = betterAuth({
     authAudit,
     organizationPlugin({
       creatorRole: "owner",
+      // One organization per instance, created only by setup as a system action
+      // (`body.userId`, no session headers — the one path this check does not cover). Any
+      // session-bearing create is refused (`403`), and deletion is closed server-side too; these
+      // back `disabledPaths` above so even an `auth.api.*` caller cannot create a second
+      // organization or delete the one that exists.
+      allowUserToCreateOrganization: false,
+      disableOrganizationDeletion: true,
       // Better Auth turns this on by default whenever `advanced.database.generateId` is customized,
       // because it can no longer prove the invitation id is opaque and treats it as guessable. The
       // generator above is `randomUUID`, which is exactly the opaque case the default is protecting
