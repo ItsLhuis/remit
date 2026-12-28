@@ -6,7 +6,7 @@ box in the same commit. Integration tests run only against the isolated test sta
 migration applies it to the test database with `pnpm database:test:migrate` before its integration
 tests run.
 
-- [ ] 1. Add the single-row `instance` table
+- [x] 1. Add the single-row `instance` table
   - Do: create `apps/web/database/schema/instance.ts` with an `instance` table — `id` uuid primary
     key `defaultRandom`, the `timestamps` helper, and a `singleton` boolean
     `notNull().default(true)` carrying a unique index `uq_instance_singleton` on `singleton` so the

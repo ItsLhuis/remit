@@ -13,6 +13,7 @@ import { dataExportsDataClasses } from "./dataExports"
 import { emailLogsDataClasses } from "./emailLogs"
 import { evidenceCheckpointsDataClasses } from "./evidenceCheckpoints"
 import { expensesDataClasses } from "./expenses"
+import { instanceDataClasses } from "./instance"
 import { invoicesDataClasses } from "./invoices"
 import { leadsDataClasses } from "./leads"
 import { lineItemsDataClasses } from "./lineItems"
@@ -54,6 +55,7 @@ export const dataClassRegistry: DataClassRegistry = {
   ...emailLogsDataClasses,
   ...evidenceCheckpointsDataClasses,
   ...expensesDataClasses,
+  ...instanceDataClasses,
   ...invoicesDataClasses,
   ...leadsDataClasses,
   ...lineItemsDataClasses,
