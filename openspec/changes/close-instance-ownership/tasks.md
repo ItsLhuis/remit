@@ -37,7 +37,7 @@ tests run.
     and
     `pnpm --filter @remit/web exec vitest run --config vitest.integration.config.ts features/setup/__tests__/mutations.integration.test.ts`.
 
-- [ ] 3. Create the one organization from setup as a system action
+- [x] 3. Create the one organization from setup as a system action
   - Do: in `apps/web/features/setup/mutations.ts`, change `createOwnedOrganization` to call
     `auth.api.createOrganization({ body: { name, slug, userId: session.user.id } })` with no
     `headers` (the system-action path), then

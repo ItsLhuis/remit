@@ -73,7 +73,8 @@ describe("setup mutations", () => {
       user: { id: ownerId, email: ownerEmail }
     })
     mocks.createOrganization.mockResolvedValue({
-      id: "00000000-0000-4000-8000-000000000032"
+      id: "00000000-0000-4000-8000-000000000032",
+      members: [{ userId: ownerId, role: "owner" }]
     })
     mocks.setActiveOrganization.mockResolvedValue(undefined)
     mocks.getActiveMemberRole.mockResolvedValue({ role: "owner" })
@@ -98,10 +99,10 @@ describe("setup mutations", () => {
     )
     expect(organizationRows).toHaveLength(0)
     expect(mocks.createOrganization).toHaveBeenCalledWith({
-      headers: expect.any(Headers),
       body: {
         name: "Acme Studio",
-        slug: "acme-studio"
+        slug: "acme-studio",
+        userId: ownerId
       }
     })
     expect(mocks.setActiveOrganization).toHaveBeenCalledWith({

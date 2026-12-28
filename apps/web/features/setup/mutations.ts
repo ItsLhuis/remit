@@ -58,7 +58,12 @@ export async function saveBusinessProfile(
 
     if ("error" in saved) return saved
 
-    if (!hasOrganization) await createOwnedOrganization({ headers: requestHeaders, businessName })
+    if (!hasOrganization)
+      await createOwnedOrganization({
+        headers: requestHeaders,
+        userId: session.user.id,
+        businessName
+      })
   } catch (error) {
     logger.error(
       { action: "saveBusinessProfile", userId: session.user.id, err: error },
@@ -108,18 +113,23 @@ async function activateOwnedOrganization(headers: Headers): Promise<boolean> {
 
 type CreateOwnedOrganizationInput = {
   headers: Headers
+  userId: string
   businessName: string
 }
 
 async function createOwnedOrganization({
   headers,
+  userId,
   businessName
 }: CreateOwnedOrganizationInput): Promise<void> {
+  // Create the single organization as a system action: no session headers and `body.userId` is the
+  // one server-side path that organization creation stays open on, and it makes the caller the
+  // owner member (`creatorRole: "owner"` in lib/auth/index.ts).
   const organization = await auth.api.createOrganization({
-    headers,
     body: {
       name: businessName,
-      slug: createOrganizationSlug(businessName)
+      slug: createOrganizationSlug(businessName),
+      userId
     }
   })
 
