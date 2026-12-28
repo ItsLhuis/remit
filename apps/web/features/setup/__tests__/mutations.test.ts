@@ -93,10 +93,10 @@ describe("setup business profile mutation", () => {
       }
     )
     expect(mocks.createOrganization).toHaveBeenCalledWith({
-      headers: expect.any(Headers),
       body: {
         name: "Acme Studio",
-        slug: "acme-studio"
+        slug: "acme-studio",
+        userId: "user-1"
       }
     })
     expect(mocks.setActiveOrganization).toHaveBeenCalledWith({
