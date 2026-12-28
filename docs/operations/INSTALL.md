@@ -75,8 +75,12 @@ host.
 
 ## 3. Create the owner account
 
-Open the public URL. The first visit lands on registration, because an instance with no user has no
-one to log in as.
+Open the public URL and register right after installing: the first person to register claims the
+instance as its owner, and once an owner exists registration is closed. If the first visit shows the
+login page instead of registration, someone — or a failed first attempt — has already claimed the
+instance; reinstall to reset it, then register before anyone else can reach it.
+
+The first visit lands on registration, because an instance with no user has no one to log in as.
 
 The setup wizard then runs in one pass and cannot be skipped:
 

@@ -170,3 +170,11 @@ tests run.
     refusal (never `USER_ALREADY_EXISTS`); a malformed invitation id answers `INVITATION_INVALID`.
   - Verify:
     `pnpm --filter @remit/web exec vitest run --config vitest.integration.config.ts lib/auth/__tests__/registrationGate.integration.test.ts`.
+
+- [x] 10. Say in INSTALL.md how to claim the instance (owner point 4)
+  - Do: in `docs/operations/INSTALL.md` section 3, say to register right after installing and to
+    reinstall if the first visit shows the login page, which the spec's "Known limits" already
+    cites.
+  - Done when: section 3 states both; `tests/docs` passes.
+  - Verify: `pnpm exec prettier --check docs/operations/INSTALL.md` and
+    `pnpm exec vitest run tests/docs`.
