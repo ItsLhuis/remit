@@ -141,7 +141,7 @@ tests run.
   - Verify:
     `pnpm --filter @remit/web exec vitest run --config vitest.integration.config.ts app/api/documents app/api/attachments app/api/upload`.
 
-- [ ] 8. Complete the `instance-ownership` spec and reconcile the rules and architecture map
+- [x] 8. Complete the `instance-ownership` spec and reconcile the rules and architecture map
   - Do: finish `openspec/specs/instance-ownership/spec.md` — the "How it works" flow (registration
     hook, the `instance` claim, the closed organization routes, setup's system action, role
     resolution, the three route guards), the "Decisions" (why the `before` hook and not `after`; why

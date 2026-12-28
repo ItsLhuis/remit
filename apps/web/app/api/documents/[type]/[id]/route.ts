@@ -43,9 +43,11 @@ export async function GET(
     return noindexJson({ error: t("errors.unauthorized") }, 401)
   }
 
-  // `proxy.ts` leaves the file routes to guard themselves (`security.md`, "Files"), so a session is
-  // not enough: a user who is not a member of the business organization has no role and is refused
-  // here with the same `404` a missing document returns, so a non-member cannot tell the two apart.
+  // The proxy's `hasMembership` bounce already turns a non-member away from this route in
+  // production, so this check is defense-in-depth, not the sole guard — only `/api/upload/` sits
+  // outside the proxy matcher (`security.md`, "Files"). A session is still not enough here: a user
+  // who is not a member of the business organization has no role and is refused with the same `404`
+  // a missing document returns, so a non-member cannot tell the two apart.
   const role = await getCurrentRole({ headers: requestHeaders, userId: session.user.id })
 
   if (!role) {

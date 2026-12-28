@@ -314,10 +314,11 @@ signing), and nothing embeds them.
 **Files.** A browser never talks to the object store. Uploads stream through
 `apps/web/app/api/upload/[type]`; the public bucket is served by `apps/web/app/api/storage/[...key]`
 and the private `documents` bucket only by `apps/web/app/api/attachments/[id]` and
-`apps/web/app/api/documents/[type]/[id]` after a session check (the token routes render a document
-as a page and do not serve that bucket); the storage route cannot read any other bucket
-(`apps/web/lib/storage/bucketNames.ts`, `apps/web/app/api/storage/[...key]/route.ts`). Data exports
-and report PDFs live in a third `exports` bucket reached through `apps/web/app/api/exports/[id]` and
+`apps/web/app/api/documents/[type]/[id]` after a business-organization membership check, not merely
+a session (the token routes render a document as a page and do not serve that bucket); the storage
+route cannot read any other bucket (`apps/web/lib/storage/bucketNames.ts`,
+`apps/web/app/api/storage/[...key]/route.ts`). Data exports and report PDFs live in a third
+`exports` bucket reached through `apps/web/app/api/exports/[id]` and
 `apps/web/app/api/report-exports/[id]`.
 
 **Rate limits.** `apps/web/lib/rateLimit/` counts in Redis and falls back to a per-process counter

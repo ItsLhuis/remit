@@ -156,6 +156,15 @@ Enforced by: `apps/web/lib/auth/__tests__/session.test.ts`, `apps/web/__tests__/
 
 ## How it works
 
+Registration goes through Better Auth's `/sign-up/email`. `databaseHooks.user.create.before` in
+`apps/web/lib/auth/index.ts` runs the gate in `apps/web/lib/auth/registrationGate.ts` before any
+`users` row is written. A sign-up carrying an `invitationId` is admitted only when that invitation
+is pending, unexpired and addressed to the sign-up's own email — read once, validated, and never
+stored on the user. A sign-up with no `invitationId` claims the single-row `instance` table
+(`apps/web/database/schema/instance.ts`); its unique index settles two simultaneous first
+registrations down to one user, refusing the loser's claim before its user is written. Anything else
+is refused with `403`.
+
 `apps/web/lib/auth/index.ts` lists every organization endpoint the Better Auth organization plugin
 mounts in the top-level `disabledPaths`, so the router answers `404` from those paths before any
 handler runs. The organization plugin sets `allowUserToCreateOrganization: false` and
@@ -165,6 +174,16 @@ direct `auth.api.*` call. Setup creates the one organization in `createOwnedOrga
 `body.userId` and no session headers — the one path that bypasses the create check and makes the
 caller the `owner`. The team server actions (`apps/web/features/team/mutations.ts`) keep managing
 membership through `auth.api.*`, which runs server-side and never passes through `disabledPaths`.
+
+Every gate resolves a caller's role from their member row in the single business organization, never
+from the active organization the session carries: `getCurrentRole` (`apps/web/lib/auth/session.ts`),
+which also sets that organization active so team `auth.api.*` calls keep working, `getMemberRole`
+(`apps/web/features/api/queries.ts`) behind API tokens, and the `hasMembership` bounce in
+`apps/web/proxy.ts`. A non-member resolves to `null`, which every gate refuses. The document,
+attachment and upload routes (`apps/web/app/api/documents/[type]/[id]/route.ts`,
+`apps/web/app/api/attachments/[id]/route.ts`, `apps/web/app/api/upload/[type]/route.ts`) resolve
+that role themselves after their session check and refuse a non-member, because `proxy.ts` leaves
+`/api/upload/` out of its matcher.
 
 ## Decisions
 
@@ -183,6 +202,25 @@ organization with `body.userId` and no headers — the only path the check leave
 allowing the signed-in setup user to create it over its own session, because that same path would
 let any signed-in user create a second organization.
 
+### D3: The registration gate is a `before` hook, not `after`
+
+The gate runs as `databaseHooks.user.create.before`, so a refusal aborts the sign-up before any
+`users` row is written. Rejected: an `after` hook, because the drizzle adapter does not wrap the
+create in a real transaction without `transaction: true` (out of scope, GAP-107), so a failed
+`after` throw would leave the created user behind.
+
+### D4: The first claim is a database row, with no setup code
+
+The operator registers immediately after installing, and reinstalls if the first visit shows the
+login page rather than registration (`docs/operations/INSTALL.md`). The claim is the `instance` row,
+so a lost race or a failed first registration simply surfaces the login page and the operator
+reinstalls; a database row plus that operator guidance is enough, with no second secret to manage.
+Rejected: a setup-time bootstrap token or an environment flag, which would add a secret to carry for
+a guard the database already makes.
+
 ## Known limits
 
-None.
+If the first registration claims the `instance` row but the user creation that follows it fails, the
+row persists with no owner, so the next visit shows the login page and no one can sign in. The
+remedy is to reinstall, per `docs/operations/INSTALL.md`; this is accepted operational behaviour,
+not a tracked gap.
