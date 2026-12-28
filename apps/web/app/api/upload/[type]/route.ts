@@ -11,6 +11,7 @@ import { z } from "zod"
 import { t } from "@/lib/i18n/server"
 
 import { auth } from "@/lib/auth"
+import { getCurrentRole } from "@/lib/auth/session"
 
 import { logger } from "@/lib/logger"
 
@@ -203,9 +204,17 @@ export async function POST(
 
   if (!config) return respond({ error: t("errors.notFound") }, 404)
 
-  const session = await auth.api.getSession({ headers: await headers() })
+  const requestHeaders = await headers()
+  const session = await auth.api.getSession({ headers: requestHeaders })
 
   if (!session) return respond({ error: t("errors.unauthorized") }, 401)
+
+  // `proxy.ts` leaves this route out of its matcher (see the comment on `POST` below and
+  // `security.md`, "Files"), so nothing upstream checks membership: a session whose user is not a
+  // member of the business organization has no role and is refused here before anything is stored.
+  const role = await getCurrentRole({ headers: requestHeaders, userId: session.user.id })
+
+  if (!role) return respond({ error: t("errors.forbidden") }, 403)
 
   // The declared length is trusted only as far as it can be: the ceiling is checked against it here,
   // and `putUploadedObject` writes exactly that many bytes, so a body that runs longer is never stored

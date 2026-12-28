@@ -5,6 +5,7 @@ import { NextResponse } from "next/server"
 import { t } from "@/lib/i18n/server"
 
 import { auth } from "@/lib/auth"
+import { getCurrentRole } from "@/lib/auth/session"
 
 import { logger } from "@/lib/logger"
 
@@ -22,9 +23,10 @@ const INLINE_RENDERABLE_MIME_TYPES = ["image/gif", "image/jpeg", "image/png", "i
 // private `documents` bucket rather than the public one: a client's signed NDA or a project brief
 // must not be reachable by URL alone.
 //
-// Any authenticated session may read one, matching `app/api/documents/[type]/[id]/route.ts`. The
-// refusal that matters is not the role — it is `getAttachmentForDownload` requiring the record the
-// attachment hangs off to still be live, so holding an id from a deleted record is not enough.
+// Any member of the business organization may read one, whatever their role, matching
+// `app/api/documents/[type]/[id]/route.ts`. Beyond that membership, the refusal that matters is not
+// the role — it is `getAttachmentForDownload` requiring the record the attachment hangs off to still
+// be live, so holding an id from a deleted record is not enough.
 export async function GET(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
@@ -34,6 +36,15 @@ export async function GET(
 
   if (!session) {
     return noindexJson({ error: t("errors.unauthorized") }, 401)
+  }
+
+  // `proxy.ts` leaves the file routes to guard themselves (`security.md`, "Files"), so a session is
+  // not enough: a user who is not a member of the business organization has no role and is refused
+  // here with the same `404` a missing attachment returns, so a non-member cannot tell the two apart.
+  const role = await getCurrentRole({ headers: requestHeaders, userId: session.user.id })
+
+  if (!role) {
+    return noindexJson({ error: t("errors.notFound") }, 404)
   }
 
   const attachment = await getAttachmentForDownload(await params)

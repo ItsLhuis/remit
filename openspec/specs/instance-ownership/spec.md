@@ -141,8 +141,18 @@ repairs a membership.
 - WHEN an API request carries a token whose creator is not a member of the business organization
 - THEN the request is refused
 
+#### Scenario: The document, attachment and upload routes enforce the business-organization role
+
+- WHEN a signed-in user who is not a member of the business organization requests
+  `/api/documents/[type]/[id]`, `/api/attachments/[id]` or posts to `/api/upload/[type]`
+- THEN the document and attachment routes answer `404` and read no object, the upload route answers
+  `403` and stores nothing, while a member of any role is served
+
 Enforced by: `apps/web/lib/auth/__tests__/session.test.ts`, `apps/web/__tests__/proxy.test.ts`,
-`apps/web/features/api/__tests__/routes.integration.test.ts`
+`apps/web/features/api/__tests__/routes.integration.test.ts`,
+`apps/web/app/api/documents/[type]/[id]/__tests__/route.integration.test.ts`,
+`apps/web/app/api/attachments/[id]/__tests__/route.integration.test.ts`,
+`apps/web/app/api/upload/[type]/__tests__/route.integration.test.ts`
 
 ## How it works
 

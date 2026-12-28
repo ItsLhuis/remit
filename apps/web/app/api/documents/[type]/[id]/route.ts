@@ -7,6 +7,7 @@ import { z } from "zod"
 import { t } from "@/lib/i18n/server"
 
 import { auth } from "@/lib/auth"
+import { getCurrentRole } from "@/lib/auth/session"
 
 import { logger } from "@/lib/logger"
 
@@ -21,10 +22,11 @@ export const dynamic = "force-dynamic"
 // no anonymous read policy (`lib/storage/s3.ts`). An invoice is a money document: reachable by URL
 // alone was rejected as its default, so the object is credentialed here instead.
 //
-// Any authenticated session may read one, unlike `/api/exports/[id]` which is owner-only. An export
-// is the whole instance in a single file; an invoice PDF is the same business record every role
-// already sees rendered in the application, so gating it by role would deny an accountant the
-// printable form of a document they can read on screen.
+// Any member of the business organization may read one, whatever their role, unlike
+// `/api/exports/[id]` which is owner-only. An export is the whole instance in a single file; an
+// invoice PDF is the same business record every role already sees rendered in the application, so
+// gating it by a specific role would deny an accountant the printable form of a document they can
+// read on screen. Membership itself is still required — see the role check in `GET` below.
 const documentParamsSchema = z.object({
   type: z.enum(["invoice", "proposal", "contract", "contract_signed", "credit_note"]),
   id: z.uuid()
@@ -39,6 +41,15 @@ export async function GET(
 
   if (!session) {
     return noindexJson({ error: t("errors.unauthorized") }, 401)
+  }
+
+  // `proxy.ts` leaves the file routes to guard themselves (`security.md`, "Files"), so a session is
+  // not enough: a user who is not a member of the business organization has no role and is refused
+  // here with the same `404` a missing document returns, so a non-member cannot tell the two apart.
+  const role = await getCurrentRole({ headers: requestHeaders, userId: session.user.id })
+
+  if (!role) {
+    return noindexJson({ error: t("errors.notFound") }, 404)
   }
 
   const parsed = documentParamsSchema.safeParse(await params)

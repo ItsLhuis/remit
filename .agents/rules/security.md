@@ -180,6 +180,18 @@ organization endpoint the plugin mounts in the top-level `disabledPaths`, so the
 (`apps/web/lib/auth/__tests__/organizationRoutesClosed.integration.test.ts`) enumerates the
 installed plugin's organization endpoints and fails if one is missing from `disabledPaths`.
 
+## Files
+
+The three file routes — `apps/web/app/api/documents/[type]/[id]/route.ts`,
+`apps/web/app/api/attachments/[id]/route.ts` and `apps/web/app/api/upload/[type]/route.ts` — require
+a business-organization membership, not merely a session: each resolves `getCurrentRole` after its
+session check and refuses a session whose user is not a member. The document and attachment routes
+refuse with the same `404` a missing record returns, so a non-member cannot tell membership from a
+missing record; the upload route refuses with `403`. The check is at the route because `proxy.ts`
+leaves `/api/upload/` out of its matcher (a request the proxy handles has its body buffered and cut
+off at ten megabytes, which an attachment exceeds), so nothing upstream gates that route by
+membership. Any role (`owner`, `accountant`, `assistant`) is served; only a non-member is refused.
+
 ## Outbound traffic
 
 No telemetry, analytics or update check leaves the instance unless the operator configures it; error

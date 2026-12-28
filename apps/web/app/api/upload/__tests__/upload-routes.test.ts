@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, test, vi } from "vitest"
 const mocks = vi.hoisted(() => ({
   headers: vi.fn(),
   getSession: vi.fn(),
+  getCurrentRole: vi.fn(),
   putUploadedObject: vi.fn(),
   loggerError: vi.fn()
 }))
@@ -25,6 +26,10 @@ vi.mock("@/lib/auth", () => ({
       getSession: mocks.getSession
     }
   }
+}))
+
+vi.mock("@/lib/auth/session", () => ({
+  getCurrentRole: mocks.getCurrentRole
 }))
 
 vi.mock("@/lib/logger", () => ({
@@ -72,6 +77,7 @@ beforeEach(() => {
 
   mocks.headers.mockResolvedValue(new Headers())
   mocks.getSession.mockResolvedValue({ user: { id: "user-1" } })
+  mocks.getCurrentRole.mockResolvedValue("owner")
   mocks.putUploadedObject.mockResolvedValue(undefined)
 })
 
@@ -124,6 +130,17 @@ describe("avatar upload route", () => {
 
     expect(response.status).toBe(401)
     expect(body.error).toBe("errors.unauthorized")
+    expect(mocks.putUploadedObject).not.toHaveBeenCalled()
+  })
+
+  test("returns forbidden when the session's user has no business-organization membership", async () => {
+    mocks.getCurrentRole.mockResolvedValueOnce(null)
+
+    const response = await upload("avatar", { contentType: "image/png", sizeBytes: 1024 })
+    const body = (await response.json()) as { error: string }
+
+    expect(response.status).toBe(403)
+    expect(body.error).toBe("errors.forbidden")
     expect(mocks.putUploadedObject).not.toHaveBeenCalled()
   })
 

@@ -126,7 +126,7 @@ tests run.
     and
     `pnpm --filter @remit/web exec vitest run --config vitest.integration.config.ts features/api/__tests__`.
 
-- [ ] 7. Make the document, attachment and upload routes check the caller's role
+- [x] 7. Make the document, attachment and upload routes check the caller's role
   - Do: in `apps/web/app/api/documents/[type]/[id]/route.ts`,
     `apps/web/app/api/attachments/[id]/route.ts` and `apps/web/app/api/upload/[type]/route.ts`,
     after the session check resolve `getCurrentRole({ headers, userId })` and refuse when it is
