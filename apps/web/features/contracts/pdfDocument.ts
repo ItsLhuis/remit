@@ -7,7 +7,7 @@ import { t } from "@/lib/i18n/server"
 import { inlineStorageAssets } from "@/lib/pdf"
 
 import { database } from "@/database"
-import { clients, contracts, contractSignatures, projects } from "@/database/schema"
+import { clients, contracts, contractSignatures } from "@/database/schema"
 
 import { buildDocumentShell, type DocumentShell } from "@/features/templates"
 
@@ -92,7 +92,7 @@ async function renderContractPdfBody(contractId: string) {
         defaultLocale: true
       }
     }),
-    getContractClient(contract.clientId, contract.projectId)
+    getContractClient(contract.clientId)
   ])
 
   return await renderContractDocument(contract, client, {
@@ -114,16 +114,11 @@ async function renderContractPdfBody(contractId: string) {
   })
 }
 
-async function getContractClient(
-  clientId: string | null,
-  projectId: string | null
-): Promise<ContractRenderClient | null> {
-  const resolvedClientId = clientId ?? (await getProjectClientId(projectId))
-
-  if (!resolvedClientId) return null
+async function getContractClient(clientId: string | null): Promise<ContractRenderClient | null> {
+  if (!clientId) return null
 
   const client = await database.query.clients.findFirst({
-    where: and(eq(clients.id, resolvedClientId), isNull(clients.deletedAt))
+    where: and(eq(clients.id, clientId), isNull(clients.deletedAt))
   })
 
   if (!client) return null
@@ -142,17 +137,6 @@ async function getContractClient(
     country: client.country,
     currency: client.currency
   }
-}
-
-async function getProjectClientId(projectId: string | null): Promise<string | null> {
-  if (!projectId) return null
-
-  const project = await database.query.projects.findFirst({
-    columns: { clientId: true },
-    where: eq(projects.id, projectId)
-  })
-
-  return project?.clientId ?? null
 }
 
 // Scoped to the contract as well as the signature id: a payload naming a signature that belongs to a

@@ -5,7 +5,7 @@ import { t } from "@/lib/i18n/server"
 import { matchesPublicToken } from "@/lib/publicToken"
 
 import { database } from "@/database"
-import { clients, contracts, projects } from "@/database/schema"
+import { clients, contracts } from "@/database/schema"
 
 import { renderContractDocument } from "./publicDocument"
 import { publicContractTokenSchema } from "./schemas"
@@ -139,43 +139,18 @@ async function findSignableContractByToken(token: string): Promise<ContractRow |
   return displayStatus === "sent" ? contract : null
 }
 
-// A contract carries either a client of its own or a project whose client it inherits
-// (`chk_contracts_parent`), and both links are `ON DELETE SET NULL`, so a live contract may have
-// neither. Unlike a proposal, that does not take the public link down: the document was issued and
-// stays signable regardless of what happened to the records around it.
+// Best-effort: the client may have been archived since. Unlike a proposal, that does not take the
+// public link down: the document was issued and stays signable regardless of what happened to the
+// records around it.
 async function findContractClient(contract: ContractRow): Promise<ContractRenderClient | null> {
-  if (contract.clientId) {
-    const row = await database.query.clients.findFirst({
-      where: and(eq(clients.id, contract.clientId), isNull(clients.deletedAt)),
-      columns: CONTRACT_CLIENT_COLUMNS
-    })
+  if (!contract.clientId) return null
 
-    return row ?? null
-  }
+  const client = await database.query.clients.findFirst({
+    where: and(eq(clients.id, contract.clientId), isNull(clients.deletedAt)),
+    columns: CONTRACT_CLIENT_COLUMNS
+  })
 
-  if (!contract.projectId) return null
-
-  const rows = await database
-    .select({
-      name: clients.name,
-      email: clients.email,
-      phone: clients.phone,
-      website: clients.website,
-      taxId: clients.taxId,
-      addressLine1: clients.addressLine1,
-      addressLine2: clients.addressLine2,
-      city: clients.city,
-      state: clients.state,
-      postalCode: clients.postalCode,
-      country: clients.country,
-      currency: clients.currency
-    })
-    .from(projects)
-    .innerJoin(clients, eq(clients.id, projects.clientId))
-    .where(and(eq(projects.id, contract.projectId), isNull(clients.deletedAt)))
-    .limit(1)
-
-  return rows[0] ?? null
+  return client ?? null
 }
 
 async function getContractIssuerContext(): Promise<ContractIssuerContext> {

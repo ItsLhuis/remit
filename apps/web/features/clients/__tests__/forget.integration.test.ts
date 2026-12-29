@@ -11,10 +11,13 @@ import {
   clients,
   contracts,
   contractSignatures,
+  expenses,
   invoices,
   objectDeletions,
   payments,
   projects,
+  proposals,
+  recurringInvoices,
   tasks,
   uploads
 } from "@/database/schema"
@@ -27,9 +30,12 @@ import {
   makeContract,
   makeContractSignature,
   makeDataExport,
+  makeExpense,
   makeInvoice,
   makePayment,
   makeProject,
+  makeProposal,
+  makeRecurringInvoice,
   makeTask,
   makeUpload,
   makeUser
@@ -183,6 +189,41 @@ describe("right to be forgotten", () => {
     ).toHaveLength(0)
   })
 
+  test("destroys the client's records with or without a project, and nobody else's", async () => {
+    const { forgetClient } = await import("../forgetMutations")
+
+    const client = await makeClient({ name: "Acme Studio" })
+    const project = await makeProject({ clientId: client.id })
+    const otherProject = await makeProject()
+
+    for (const parent of [{ projectId: project.id }, { clientId: client.id }]) {
+      await makeContract(parent)
+      await makeExpense(parent)
+      await makeInvoice(parent)
+      await makeProposal(parent)
+      await makeRecurringInvoice(parent)
+    }
+
+    const kept = [
+      await makeContract({ projectId: otherProject.id }),
+      await makeExpense(),
+      await makeInvoice({ projectId: otherProject.id }),
+      await makeProposal({ projectId: otherProject.id }),
+      await makeRecurringInvoice({ projectId: otherProject.id })
+    ].map((row) => row.id)
+
+    const result = await forgetClient({ id: client.id, confirmation: "Acme Studio" })
+
+    const remaining = await Promise.all(
+      [contracts, expenses, invoices, proposals, recurringInvoices].map((table) =>
+        database.select({ id: table.id }).from(table)
+      )
+    )
+
+    expect(result).toEqual({ data: { id: client.id } })
+    expect(remaining.flat().map((row) => row.id)).toEqual(kept)
+  })
+
   test("refuses the erasure while a countersigned contract stands", async () => {
     const { forgetClient } = await import("../forgetMutations")
 
@@ -272,16 +313,16 @@ describe("right to be forgotten", () => {
     expect(await database.select().from(clients).where(eq(clients.id, client.id))).toHaveLength(1)
   })
 
-  test("lists the signed contracts that would block the erasure, through its projects too", async () => {
+  test("lists the signed contracts that would block the erasure, with or without a project", async () => {
     const { listErasureBlockingContracts } = await import("../forget")
 
     const client = await makeClient()
     const project = await makeProject({ clientId: client.id })
     const direct = await makeContract({ clientId: client.id, number: "CTR-0001" })
-    const viaProject = await makeContract({ projectId: project.id, number: "CTR-0002" })
+    const underProject = await makeContract({ projectId: project.id, number: "CTR-0002" })
     await makeContract({ clientId: client.id, number: "CTR-0003" })
     await makeContractSignature({ contractId: direct.id })
-    await makeContractSignature({ contractId: viaProject.id })
+    await makeContractSignature({ contractId: underProject.id })
 
     expect(await listErasureBlockingContracts(client.id)).toEqual(["CTR-0001", "CTR-0002"])
   })

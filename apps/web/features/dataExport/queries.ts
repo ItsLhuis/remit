@@ -277,8 +277,8 @@ type ClientSubgraph = {
 }
 
 // The id sets a client-scoped export is built from. Read in three waves because each wave's `where`
-// needs the previous one's ids: projects come from the client, documents from the projects, and the
-// per-document children from the documents.
+// needs the previous one's ids: projects come from the client, their proposals, tasks and time from
+// the projects, and the per-document children from the documents.
 async function readClientSubgraph(clientId: string): Promise<ClientSubgraph> {
   const projectIds = await selectIds(
     database.select({ id: projects.id }).from(projects).where(eq(projects.clientId, clientId))
@@ -287,10 +287,7 @@ async function readClientSubgraph(clientId: string): Promise<ClientSubgraph> {
   const [invoiceIds, proposalIds, contractIds, taskIds, timeEntryIds, expenseRows] =
     await Promise.all([
       selectIds(
-        database
-          .select({ id: invoices.id })
-          .from(invoices)
-          .where(or(eq(invoices.clientId, clientId), withinIdSet(invoices.projectId, projectIds)))
+        database.select({ id: invoices.id }).from(invoices).where(eq(invoices.clientId, clientId))
       ),
       selectIds(
         database
@@ -302,7 +299,7 @@ async function readClientSubgraph(clientId: string): Promise<ClientSubgraph> {
         database
           .select({ id: contracts.id })
           .from(contracts)
-          .where(or(eq(contracts.clientId, clientId), withinIdSet(contracts.projectId, projectIds)))
+          .where(eq(contracts.clientId, clientId))
       ),
       selectIds(
         database
@@ -319,7 +316,7 @@ async function readClientSubgraph(clientId: string): Promise<ClientSubgraph> {
       database
         .select({ id: expenses.id, receiptUploadId: expenses.receiptUploadId })
         .from(expenses)
-        .where(or(eq(expenses.clientId, clientId), withinIdSet(expenses.projectId, projectIds)))
+        .where(eq(expenses.clientId, clientId))
     ])
 
   const expenseIds = expenseRows.map((row) => row.id)
@@ -413,29 +410,17 @@ function buildClientScope(
     case "time_entries":
       return withinIdSet(timeEntries.projectId, subgraph.projectIds)
     case "expenses":
-      return or(
-        eq(expenses.clientId, clientId),
-        withinIdSet(expenses.projectId, subgraph.projectIds)
-      )
+      return eq(expenses.clientId, clientId)
     case "proposals":
       return withinIdSet(proposals.projectId, subgraph.projectIds)
     case "contracts":
-      return or(
-        eq(contracts.clientId, clientId),
-        withinIdSet(contracts.projectId, subgraph.projectIds)
-      )
+      return eq(contracts.clientId, clientId)
     case "contract_signatures":
       return withinIdSet(contractSignatures.contractId, subgraph.contractIds)
     case "recurring_invoices":
-      return or(
-        eq(recurringInvoices.clientId, clientId),
-        withinIdSet(recurringInvoices.projectId, subgraph.projectIds)
-      )
+      return eq(recurringInvoices.clientId, clientId)
     case "invoices":
-      return or(
-        eq(invoices.clientId, clientId),
-        withinIdSet(invoices.projectId, subgraph.projectIds)
-      )
+      return eq(invoices.clientId, clientId)
     case "line_items":
       return or(
         withinIdSet(lineItems.proposalId, subgraph.proposalIds),
@@ -466,7 +451,7 @@ function buildClientScope(
   }
 }
 
-// `inArray(column, [])` is valid Drizzle, but reading it at seventeen call sites leaves the question
+// `inArray(column, [])` is valid Drizzle, but reading it at every call site leaves the question
 // "does an empty set match everything?" open every time. Stating the false predicate once closes it.
 function withinIdSet(column: PgColumn, ids: readonly string[]): SQL {
   return ids.length > 0 ? inArray(column, [...ids]) : sql`false`

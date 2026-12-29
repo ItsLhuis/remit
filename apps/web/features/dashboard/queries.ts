@@ -1,5 +1,4 @@
 import { and, eq, gte, isNull, sql, type SQL } from "drizzle-orm"
-import { alias } from "drizzle-orm/pg-core"
 
 import { database } from "@/database"
 import {
@@ -60,12 +59,6 @@ import { type DashboardDefaults, type DashboardPageData } from "./types"
 
 const CASHFLOW_MONTHS = 12
 const RECENT_ACTIVITY_LIMIT = 6
-
-// The client of a project-level invoice, reached through its project. Aliased because the same
-// `clients` table is also joined directly for an invoice raised straight against a client, and an
-// invoice may carry either link, or both — the same shape `features/invoices/overviewQueries.ts`
-// uses for the invoice list.
-const projectClients = alias(clients, "project_clients")
 
 // One read per table, aggregated in memory rather than one query per tile. Every tile, the
 // twelve-month chart, the aging bar and the lifecycle card are cuts of the same populations, and
@@ -251,14 +244,12 @@ async function listRevenuePayments(from: Date | null): Promise<RevenuePaymentRea
       amountCents: payments.amountCents,
       currency: payments.currency,
       paidAt: payments.paidAt,
-      clientId: sql<string | null>`coalesce(${invoices.clientId}, ${projects.clientId})`,
-      clientName: sql<string | null>`coalesce(${clients.name}, ${projectClients.name})`
+      clientId: invoices.clientId,
+      clientName: clients.name
     })
     .from(payments)
     .innerJoin(invoices, eq(invoices.id, payments.invoiceId))
-    .leftJoin(projects, eq(projects.id, invoices.projectId))
     .leftJoin(clients, eq(clients.id, invoices.clientId))
-    .leftJoin(projectClients, eq(projectClients.id, projects.clientId))
     .where(and(...conditions))
 }
 
@@ -291,14 +282,10 @@ async function listInvoices(now: Date): Promise<InvoiceReadRow[]> {
       paidAt: invoices.paidAt,
       viewCount: invoices.viewCount,
       creditedCents: sql`coalesce(${creditNoteTotals.creditedCents}, 0)`.mapWith(readStoredAmount),
-      parentName: sql<
-        string | null
-      >`coalesce(${clients.name}, ${projectClients.name}, ${projects.name})`
+      parentName: clients.name
     })
     .from(invoices)
-    .leftJoin(projects, eq(projects.id, invoices.projectId))
     .leftJoin(clients, eq(clients.id, invoices.clientId))
-    .leftJoin(projectClients, eq(projectClients.id, projects.clientId))
     .leftJoin(creditNoteTotals, eq(creditNoteTotals.invoiceId, invoices.id))
     .where(isNull(invoices.deletedAt))
 

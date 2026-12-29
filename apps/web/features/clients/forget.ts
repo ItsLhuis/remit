@@ -114,14 +114,14 @@ async function eraseClient(
         transaction
           .select({ id: invoices.id })
           .from(invoices)
-          .where(belongsToClient(invoices.clientId, invoices.projectId, clientId, projectIds))
+          .where(eq(invoices.clientId, clientId))
       )
 
       const proposalIds = await selectIds(
         transaction
           .select({ id: proposals.id })
           .from(proposals)
-          .where(belongsToClient(proposals.clientId, proposals.projectId, clientId, projectIds))
+          .where(eq(proposals.clientId, clientId))
       )
 
       // A countersigned contract makes the whole erasure impossible, and the schema is what says so.
@@ -130,12 +130,7 @@ async function eraseClient(
       // removing the client nulls `contracts.client_id` and removing the project nulls
       // `project_id`, and `chk_contracts_parent` requires one of the two. Remit therefore refuses
       // rather than half-erasing, and says which contracts are in the way.
-      const clientContracts = belongsToClient(
-        contracts.clientId,
-        contracts.projectId,
-        clientId,
-        projectIds
-      )
+      const clientContracts = eq(contracts.clientId, clientId)
 
       // One read, partitioned here rather than two reads with opposite predicates: the queries in this
       // function share the transaction's single connection, so a second round trip buys nothing and
@@ -205,19 +200,10 @@ async function eraseClient(
       counts.recurring_invoices = await deleteRows(
         transaction,
         recurringInvoices,
-        belongsToClient(
-          recurringInvoices.clientId,
-          recurringInvoices.projectId,
-          clientId,
-          projectIds
-        )
+        eq(recurringInvoices.clientId, clientId)
       )
 
-      counts.expenses = await deleteRows(
-        transaction,
-        expenses,
-        belongsToClient(expenses.clientId, expenses.projectId, clientId, projectIds)
-      )
+      counts.expenses = await deleteRows(transaction, expenses, eq(expenses.clientId, clientId))
 
       counts.time_entries = await deleteRows(
         transaction,
@@ -262,19 +248,10 @@ async function eraseClient(
 // erasure dialog can say so before the owner types the client's name. The same predicate as the
 // write, so the warning and the refusal cannot disagree about which contracts are in the way.
 export async function listErasureBlockingContracts(clientId: string): Promise<string[]> {
-  const projectIds = await selectIds(
-    database.select({ id: projects.id }).from(projects).where(eq(projects.clientId, clientId))
-  )
-
   const rows = await database
     .select({ number: contracts.number })
     .from(contracts)
-    .where(
-      and(
-        belongsToClient(contracts.clientId, contracts.projectId, clientId, projectIds),
-        isCountersigned()
-      )
-    )
+    .where(and(eq(contracts.clientId, clientId), isCountersigned()))
     .orderBy(contracts.number)
 
   return rows.map((row) => row.number)
@@ -322,17 +299,6 @@ function idsIn(column: Parameters<typeof inArray>[0], ids: string[]): SQL | unde
   if (ids.length === 0) return undefined
 
   return inArray(column, ids)
-}
-
-// Both halves of the client link, because a document may name the client, its project, or both —
-// and `fk_<table>_project_client` is what guarantees the two agree whenever both are present.
-function belongsToClient(
-  clientColumn: Parameters<typeof eq>[0],
-  projectColumn: Parameters<typeof inArray>[0],
-  clientId: string,
-  projectIds: string[]
-): SQL | undefined {
-  return or(eq(clientColumn, clientId), idsIn(projectColumn, projectIds))
 }
 
 async function deleteRows(

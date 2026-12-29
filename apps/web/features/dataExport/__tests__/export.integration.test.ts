@@ -8,9 +8,12 @@ import { auditLogs, clients, dataExports } from "@/database/schema"
 
 import {
   makeClient,
+  makeContract,
   makeDataExport,
+  makeExpense,
   makeInvoice,
   makeProject,
+  makeRecurringInvoice,
   makeSettings,
   makeUpload,
   makeUser
@@ -306,6 +309,43 @@ describe("client export", () => {
     expect(readZipJson(archive, "data/invoices.json")).toEqual([
       expect.objectContaining({ id: exportedInvoice.id })
     ])
+  })
+
+  test("carries the client's records with or without a project", async () => {
+    const client = await makeClient({ name: "Acme" })
+    const project = await makeProject({ clientId: client.id })
+    const otherProject = await makeProject()
+    const parents = [{ projectId: project.id }, { clientId: client.id }]
+
+    const expected = {
+      contracts: [] as string[],
+      expenses: [] as string[],
+      invoices: [] as string[],
+      "recurring-invoices": [] as string[]
+    }
+
+    for (const parent of parents) {
+      expected.contracts.push((await makeContract(parent)).id)
+      expected.expenses.push((await makeExpense(parent)).id)
+      expected.invoices.push((await makeInvoice(parent)).id)
+      expected["recurring-invoices"].push((await makeRecurringInvoice(parent)).id)
+    }
+
+    await makeContract({ projectId: otherProject.id })
+    await makeExpense({ projectId: otherProject.id })
+    await makeExpense()
+    await makeInvoice({ projectId: otherProject.id })
+    await makeRecurringInvoice({ projectId: otherProject.id })
+
+    await runExport({ scope: "client", clientId: client.id })
+
+    const archive = readUploadedArchive()
+
+    for (const [name, ids] of Object.entries(expected)) {
+      const rows = readZipJson(archive, `data/${name}.json`) as { id: string }[]
+
+      expect(rows.map((row) => row.id).toSorted()).toEqual(ids.toSorted())
+    }
   })
 
   test("omits the instance-wide files a client export has no business carrying", async () => {

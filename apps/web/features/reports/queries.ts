@@ -1,5 +1,4 @@
 import { and, eq, gte, inArray, isNotNull, isNull, lt, sql, type SQL } from "drizzle-orm"
-import { alias } from "drizzle-orm/pg-core"
 
 import { formatMonthYear, formatPercentage } from "@remit/core"
 
@@ -52,11 +51,6 @@ import {
 // Only issued documents are reported on. A draft has not been shown to anyone, so counting it as
 // revenue or as a tax liability would report money that was never charged.
 const ISSUED_INVOICE_STATUSES = ["sent", "paid"] as const
-
-// The client of a project-level invoice, reached through its project — the same alias
-// features/dashboard/queries.ts uses, because an invoice may be raised against a client, a project,
-// or both.
-const projectClients = alias(clients, "project_clients")
 
 export async function getReportsPageData(input: unknown): Promise<ReportsPageData> {
   const query = parseReportQuery(input)
@@ -215,15 +209,14 @@ async function listRevenueRows(
       amountPaidCents: invoices.amountPaidCents,
       issueDate: invoices.issueDate,
       creditedCents: sql`coalesce(${creditNoteTotals.creditedCents}, 0)`.mapWith(readStoredAmount),
-      clientId: sql<string | null>`coalesce(${invoices.clientId}, ${projects.clientId})`,
-      clientName: sql<string | null>`coalesce(${clients.name}, ${projectClients.name})`,
+      clientId: invoices.clientId,
+      clientName: clients.name,
       projectId: invoices.projectId,
       projectName: projects.name
     })
     .from(invoices)
     .leftJoin(projects, eq(projects.id, invoices.projectId))
     .leftJoin(clients, eq(clients.id, invoices.clientId))
-    .leftJoin(projectClients, eq(projectClients.id, projects.clientId))
     .leftJoin(creditNoteTotals, eq(creditNoteTotals.invoiceId, invoices.id))
     .where(and(...buildRevenueConditions(query)))
 
@@ -282,9 +275,7 @@ function buildRevenueConditions(query: ReportQuery): SQL[] {
   if (window.from) conditions.push(gte(invoices.issueDate, window.from))
   if (window.toExclusive) conditions.push(lt(invoices.issueDate, window.toExclusive))
   if (query.projectId) conditions.push(eq(invoices.projectId, query.projectId))
-  if (query.clientId) {
-    conditions.push(sql`coalesce(${invoices.clientId}, ${projects.clientId}) = ${query.clientId}`)
-  }
+  if (query.clientId) conditions.push(eq(invoices.clientId, query.clientId))
 
   return conditions
 }
@@ -374,7 +365,6 @@ async function listInvoiceTaxLines(query: ReportQuery): Promise<TaxLineRow[]> {
     .select(getTaxLineColumns(invoices.currency))
     .from(lineItems)
     .innerJoin(invoices, eq(invoices.id, lineItems.invoiceId))
-    .leftJoin(projects, eq(projects.id, invoices.projectId))
     .leftJoin(taxRates, eq(taxRates.id, lineItems.taxRateId))
     .where(and(...buildTaxLineConditions(query)))
 }
@@ -385,7 +375,6 @@ async function listCreditNoteTaxLines(query: ReportQuery): Promise<TaxLineRow[]>
     .from(lineItems)
     .innerJoin(creditNotes, eq(creditNotes.id, lineItems.creditNoteId))
     .innerJoin(invoices, eq(invoices.id, creditNotes.invoiceId))
-    .leftJoin(projects, eq(projects.id, invoices.projectId))
     .leftJoin(taxRates, eq(taxRates.id, lineItems.taxRateId))
     .where(and(...buildTaxLineConditions(query), isNull(creditNotes.deletedAt)))
 }
@@ -442,9 +431,7 @@ async function listExpenseRows(query: ReportQuery) {
   if (window.from) conditions.push(gte(expenses.spentAt, window.from))
   if (window.toExclusive) conditions.push(lt(expenses.spentAt, window.toExclusive))
   if (query.projectId) conditions.push(eq(expenses.projectId, query.projectId))
-  if (query.clientId) {
-    conditions.push(sql`coalesce(${expenses.clientId}, ${projects.clientId}) = ${query.clientId}`)
-  }
+  if (query.clientId) conditions.push(eq(expenses.clientId, query.clientId))
 
   const rows = await database
     .select({
@@ -455,7 +442,6 @@ async function listExpenseRows(query: ReportQuery) {
       markupPercentage: expenses.markupPercentage
     })
     .from(expenses)
-    .leftJoin(projects, eq(projects.id, expenses.projectId))
     .where(and(...conditions))
 
   return rows.map((row) => {

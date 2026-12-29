@@ -10,17 +10,15 @@ import {
   isNull,
   lte,
   or,
-  sql,
   type AnyColumn,
   type SQL
 } from "drizzle-orm"
-import { alias } from "drizzle-orm/pg-core"
 
 import { normalizeDecimal, toPlainDecimal } from "@remit/core"
 
 import { database } from "@/database"
 import { toMajorUnitsSql } from "@/database/majorUnits"
-import { clients, creditNotes, invoices, lineItems, projects, taxRates } from "@/database/schema"
+import { clients, creditNotes, invoices, lineItems, taxRates } from "@/database/schema"
 
 import { getInvoiceOutstandingCents } from "@/features/invoices"
 
@@ -48,11 +46,6 @@ import {
   type CreditNoteOverviewPageData,
   type CreditNoteTaxRateOption
 } from "./types"
-
-// The client of a project-scoped invoice, reached through its project. Aliased because the same
-// `clients` table is also joined directly for an invoice raised straight against a client, and an
-// invoice may have either link, or both.
-const projectClients = alias(clients, "credit_note_project_clients")
 
 const totalMajorUnits = toMajorUnitsSql(creditNotes.totalCents, creditNotes.currency)
 
@@ -104,16 +97,12 @@ export async function getCreditNoteDetail(input: unknown): Promise<CreditNoteDet
       creditNote: creditNotes,
       invoiceNumber: invoices.number,
       projectId: invoices.projectId,
-      directClientId: invoices.clientId,
-      directClientName: clients.name,
-      projectClientId: projects.clientId,
-      projectClientName: projectClients.name
+      clientId: invoices.clientId,
+      clientName: clients.name
     })
     .from(creditNotes)
     .innerJoin(invoices, eq(invoices.id, creditNotes.invoiceId))
-    .leftJoin(projects, eq(projects.id, invoices.projectId))
     .leftJoin(clients, eq(clients.id, invoices.clientId))
-    .leftJoin(projectClients, eq(projectClients.id, projects.clientId))
     .where(and(eq(creditNotes.id, parsed.data.id), isNull(creditNotes.deletedAt)))
     .limit(1)
 
@@ -131,8 +120,8 @@ export async function getCreditNoteDetail(input: unknown): Promise<CreditNoteDet
     invoiceId: found.creditNote.invoiceId,
     invoiceNumber: found.invoiceNumber,
     projectId: found.projectId,
-    clientId: found.directClientId ?? found.projectClientId,
-    clientName: found.directClientName ?? found.projectClientName ?? "",
+    clientId: found.clientId,
+    clientName: found.clientName ?? "",
     number: found.creditNote.number,
     reason: found.creditNote.reason ?? "",
     currency: found.creditNote.currency,
@@ -167,13 +156,10 @@ export async function getCreditNoteEditorData(
       totalCents: invoices.totalCents,
       amountPaidCents: invoices.amountPaidCents,
       projectId: invoices.projectId,
-      directClientName: clients.name,
-      projectClientName: projectClients.name
+      clientName: clients.name
     })
     .from(invoices)
-    .leftJoin(projects, eq(projects.id, invoices.projectId))
     .leftJoin(clients, eq(clients.id, invoices.clientId))
-    .leftJoin(projectClients, eq(projectClients.id, projects.clientId))
     .where(and(eq(invoices.id, parsed.data.invoiceId), isNull(invoices.deletedAt)))
     .limit(1)
 
@@ -195,7 +181,7 @@ export async function getCreditNoteEditorData(
     invoiceId: invoice.id,
     invoiceNumber: invoice.number,
     projectId: invoice.projectId,
-    clientName: invoice.directClientName ?? invoice.projectClientName ?? "",
+    clientName: invoice.clientName ?? "",
     currency: invoice.currency,
     invoiceTotalCents: invoice.totalCents,
     creditedCents,
@@ -245,7 +231,7 @@ async function listCreditNoteOverview(
   const sortColumns: Record<CreditNoteOverviewSortField, AnyColumn | SQL> = {
     number: creditNotes.number,
     invoice: invoices.number,
-    client: sql`coalesce(${clients.name}, ${projectClients.name})`,
+    client: clients.name,
     issuedAt: creditNotes.issuedAt,
     total: totalMajorUnits
   }
@@ -267,16 +253,12 @@ async function listCreditNoteOverview(
         invoiceId: creditNotes.invoiceId,
         invoiceNumber: invoices.number,
         projectId: invoices.projectId,
-        directClientId: invoices.clientId,
-        directClientName: clients.name,
-        projectClientId: projects.clientId,
-        projectClientName: projectClients.name
+        clientId: invoices.clientId,
+        clientName: clients.name
       })
       .from(creditNotes)
       .innerJoin(invoices, eq(invoices.id, creditNotes.invoiceId))
-      .leftJoin(projects, eq(projects.id, invoices.projectId))
       .leftJoin(clients, eq(clients.id, invoices.clientId))
-      .leftJoin(projectClients, eq(projectClients.id, projects.clientId))
       .where(whereClause)
       .orderBy(...orderBy)
       .limit(query.perPage)
@@ -285,9 +267,7 @@ async function listCreditNoteOverview(
       .select({ value: count() })
       .from(creditNotes)
       .innerJoin(invoices, eq(invoices.id, creditNotes.invoiceId))
-      .leftJoin(projects, eq(projects.id, invoices.projectId))
       .leftJoin(clients, eq(clients.id, invoices.clientId))
-      .leftJoin(projectClients, eq(projectClients.id, projects.clientId))
       .where(whereClause)
   ])
 
@@ -298,8 +278,8 @@ async function listCreditNoteOverview(
       invoiceId: row.invoiceId,
       invoiceNumber: row.invoiceNumber,
       projectId: row.projectId,
-      clientId: row.directClientId ?? row.projectClientId,
-      clientName: row.directClientName ?? row.projectClientName ?? "",
+      clientId: row.clientId,
+      clientName: row.clientName ?? "",
       currency: row.currency,
       totalCents: row.totalCents,
       issuedAt: row.issuedAt
@@ -324,29 +304,14 @@ async function getCreditNoteOverviewSummary(): Promise<CreditNotesSummaryResult>
 }
 
 async function getCreditNoteOverviewFilterOptions(): Promise<CreditNoteOverviewFilterOptions> {
-  const [directRows, projectRows] = await Promise.all([
-    database
-      .selectDistinct({ id: clients.id, name: clients.name })
-      .from(creditNotes)
-      .innerJoin(invoices, eq(invoices.id, creditNotes.invoiceId))
-      .innerJoin(clients, eq(clients.id, invoices.clientId))
-      .where(isNull(creditNotes.deletedAt)),
-    database
-      .selectDistinct({ id: projectClients.id, name: projectClients.name })
-      .from(creditNotes)
-      .innerJoin(invoices, eq(invoices.id, creditNotes.invoiceId))
-      .innerJoin(projects, eq(projects.id, invoices.projectId))
-      .innerJoin(projectClients, eq(projectClients.id, projects.clientId))
-      .where(isNull(creditNotes.deletedAt))
-  ])
+  const rows = await database
+    .selectDistinct({ id: clients.id, name: clients.name })
+    .from(creditNotes)
+    .innerJoin(invoices, eq(invoices.id, creditNotes.invoiceId))
+    .innerJoin(clients, eq(clients.id, invoices.clientId))
+    .where(isNull(creditNotes.deletedAt))
 
-  const byId = new Map([...directRows, ...projectRows].map((row) => [row.id, row]))
-
-  return {
-    clients: Array.from(byId.values()).sort((first, second) =>
-      first.name.localeCompare(second.name)
-    )
-  }
+  return { clients: rows.sort((first, second) => first.name.localeCompare(second.name)) }
 }
 
 function getCreditNoteOverviewWhereClause(query: CreditNoteOverviewQuery): SQL | undefined {
@@ -358,21 +323,13 @@ function getCreditNoteOverviewWhereClause(query: CreditNoteOverviewQuery): SQL |
       ilike(creditNotes.number, searchPattern),
       ilike(creditNotes.reason, searchPattern),
       ilike(invoices.number, searchPattern),
-      ilike(clients.name, searchPattern),
-      ilike(projectClients.name, searchPattern)
+      ilike(clients.name, searchPattern)
     )
 
     if (searchCondition) conditions.push(searchCondition)
   }
 
-  if (query.clientIds.length > 0) {
-    const clientCondition = or(
-      inArray(invoices.clientId, query.clientIds),
-      inArray(projects.clientId, query.clientIds)
-    )
-
-    if (clientCondition) conditions.push(clientCondition)
-  }
+  if (query.clientIds.length > 0) conditions.push(inArray(invoices.clientId, query.clientIds))
 
   if (query.totalMin !== null) conditions.push(gte(totalMajorUnits, query.totalMin))
   if (query.totalMax !== null) conditions.push(lte(totalMajorUnits, query.totalMax))

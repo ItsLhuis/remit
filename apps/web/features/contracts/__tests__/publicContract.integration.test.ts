@@ -88,7 +88,7 @@ describe("getPublicContract", () => {
     expect(JSON.stringify(result)).not.toContain(contract.id)
   })
 
-  test("resolves the client through the project when the contract has no direct client", async () => {
+  test("names the client of a contract under a project", async () => {
     const client = await makeClient({ name: "Contoso", email: "ap@contoso.test" })
     const project = await makeProject({ clientId: client.id })
 

@@ -208,6 +208,50 @@ describe("getDashboardPageData", () => {
     expect(data.topClients[0]?.sharePercentage).toBe(75)
   })
 
+  test("adds up a client's payments with or without a project", async () => {
+    const client = await makeClient({ name: "Aurora" })
+    const project = await makeProject({ clientId: client.id, name: "Rebuild" })
+    const underProject = await makeInvoice({ projectId: project.id, status: "sent" })
+    const direct = await makeInvoice({ clientId: client.id, status: "sent" })
+
+    await makePayment({ invoiceId: underProject.id, amountCents: 30_000, paidAt: NOW })
+    await makePayment({ invoiceId: direct.id, amountCents: 20_000, paidAt: NOW })
+
+    const data = await getDashboardPageData({})
+
+    expect(data.topClients).toEqual([
+      expect.objectContaining({ clientId: client.id, name: "Aurora", revenueCents: 50_000 })
+    ])
+  })
+
+  test("names the client, not the project, of an invoice and a proposal under a project", async () => {
+    const client = await makeClient({ name: "Aurora" })
+    const project = await makeProject({
+      clientId: client.id,
+      name: "Rebuild",
+      deletedAt: new Date("2026-08-01T00:00:00.000Z")
+    })
+
+    await makeInvoice({
+      projectId: project.id,
+      status: "sent",
+      totalCents: 25_000,
+      dueDate: new Date("2026-08-20T00:00:00.000Z")
+    })
+    await makeProposal({
+      projectId: project.id,
+      status: "sent",
+      validUntil: new Date("2026-08-12T00:00:00.000Z"),
+      issuedAt: new Date("2026-08-01T00:00:00.000Z"),
+      viewCount: 2
+    })
+
+    const data = await getDashboardPageData({})
+
+    expect(data.upcomingInvoices.map((invoice) => invoice.parentName)).toEqual(["Aurora"])
+    expect(data.attention.find((item) => item.kind === "proposalExpiring")?.context).toBe("Aurora")
+  })
+
   test("returns the most recent activity entries", async () => {
     await makeActivityLog({ createdAt: new Date("2026-08-01T00:00:00.000Z") })
 

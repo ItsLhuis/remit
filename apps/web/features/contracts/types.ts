@@ -27,8 +27,6 @@ export type ContractListItem = {
   displayStatus: ContractDisplayStatus
   parentLabel: string
   projectId: string | null
-  // The client the row links to, which for a project-level contract is the project's client rather
-  // than `contracts.client_id` (null there). ContractFormData.clientId is the stored column.
   clientId: string | null
   issuedAt: Date | null
   effectiveFrom: Date | null

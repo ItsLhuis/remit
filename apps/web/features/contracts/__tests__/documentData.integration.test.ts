@@ -1,8 +1,16 @@
 import { beforeEach, expect, test } from "vitest"
 
-import { makeClient, makeClientContact, makeContract, makeSettings } from "@/tests/factories"
+import {
+  makeClient,
+  makeClientContact,
+  makeContract,
+  makeProject,
+  makeSettings,
+  makeTextBlock
+} from "@/tests/factories"
 
 import { buildContractDocumentData } from "../documentData"
+import { buildContractPdfDocument } from "../pdfDocument"
 
 beforeEach(async () => {
   await makeSettings({ businessName: "Studio Remit" })
@@ -37,4 +45,20 @@ test("falls back to the client's own address when no contact holds the slot", as
   const document = await buildContractDocumentData(contract.id)
 
   expect(document?.recipientEmail).toBe("billing@acme.test")
+})
+
+test("names the client of a contract under a project in the email and the PDF", async () => {
+  const client = await makeClient({ name: "Acme Studio", email: "billing@acme.test" })
+  const project = await makeProject({ clientId: client.id })
+  const contract = await makeContract({
+    projectId: project.id,
+    blocks: [makeTextBlock({ content: { html: "{{client.name}}" } })]
+  })
+
+  const document = await buildContractDocumentData(contract.id)
+  const pdf = await buildContractPdfDocument(contract.id)
+
+  expect(document?.recipientEmail).toBe("billing@acme.test")
+  expect(document?.renderData.values["client.name"]).toBe("Acme Studio")
+  expect(pdf?.html).toContain("Acme Studio")
 })

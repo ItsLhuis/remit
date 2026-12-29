@@ -11,7 +11,6 @@ import {
   type AnyColumn,
   type SQL
 } from "drizzle-orm"
-import { alias } from "drizzle-orm/pg-core"
 
 import { logger } from "@/lib/logger"
 
@@ -39,11 +38,6 @@ import {
   type PublicLinkState
 } from "./types"
 
-// The client a project-level contract belongs to, reached through its project. Aliased because the
-// same `clients` table is also joined directly for a client-level contract, and a row has one shape
-// or the other, never both.
-const projectClients = alias(clients, "project_clients")
-
 const contractListColumns = {
   id: contracts.id,
   number: contracts.number,
@@ -56,7 +50,6 @@ const contractListColumns = {
   effectiveUntil: contracts.effectiveUntil,
   createdAt: contracts.createdAt,
   projectName: projects.name,
-  projectClientId: projects.clientId,
   clientName: clients.name
 }
 
@@ -72,7 +65,6 @@ type ContractListRow = {
   effectiveUntil: Date | null
   createdAt: Date
   projectName: string | null
-  projectClientId: string | null
   clientName: string | null
 }
 
@@ -131,7 +123,6 @@ export async function listContracts(
       .from(contracts)
       .leftJoin(projects, eq(projects.id, contracts.projectId))
       .leftJoin(clients, eq(clients.id, contracts.clientId))
-      .leftJoin(projectClients, eq(projectClients.id, projects.clientId))
       .where(whereClause)
       .orderBy(...orderBy)
       .limit(query.perPage)
@@ -141,7 +132,6 @@ export async function listContracts(
       .from(contracts)
       .leftJoin(projects, eq(projects.id, contracts.projectId))
       .leftJoin(clients, eq(clients.id, contracts.clientId))
-      .leftJoin(projectClients, eq(projectClients.id, projects.clientId))
       .where(whereClause)
   ])
 
@@ -298,23 +288,13 @@ async function getContractsSummary(): Promise<ContractsSummary> {
 }
 
 async function getContractFilterOptions(): Promise<ContractFilterOptions> {
-  const [directRows, projectRows] = await Promise.all([
-    database
-      .selectDistinct({ id: clients.id, name: clients.name })
-      .from(contracts)
-      .innerJoin(clients, eq(clients.id, contracts.clientId))
-      .where(isNull(contracts.deletedAt)),
-    database
-      .selectDistinct({ id: projectClients.id, name: projectClients.name })
-      .from(contracts)
-      .innerJoin(projects, eq(projects.id, contracts.projectId))
-      .innerJoin(projectClients, eq(projectClients.id, projects.clientId))
-      .where(isNull(contracts.deletedAt))
-  ])
+  const rows = await database
+    .selectDistinct({ id: clients.id, name: clients.name })
+    .from(contracts)
+    .innerJoin(clients, eq(clients.id, contracts.clientId))
+    .where(isNull(contracts.deletedAt))
 
-  const byId = new Map([...directRows, ...projectRows].map((row) => [row.id, row]))
-
-  return { clients: Array.from(byId.values()).sort((a, b) => a.name.localeCompare(b.name)) }
+  return { clients: rows.sort((first, second) => first.name.localeCompare(second.name)) }
 }
 
 // A contract survives its parent: `projects` and `clients` are `ON DELETE SET NULL` and a contract
@@ -330,8 +310,7 @@ function getContractWhereClause(query: ContractListQuery): SQL | undefined {
       ilike(contracts.number, searchPattern),
       ilike(contracts.title, searchPattern),
       ilike(projects.name, searchPattern),
-      ilike(clients.name, searchPattern),
-      ilike(projectClients.name, searchPattern)
+      ilike(clients.name, searchPattern)
     )
 
     if (searchCondition) conditions.push(searchCondition)
@@ -339,14 +318,7 @@ function getContractWhereClause(query: ContractListQuery): SQL | undefined {
 
   if (query.statuses.length > 0) conditions.push(inArray(contracts.status, query.statuses))
 
-  if (query.clientIds.length > 0) {
-    const clientCondition = or(
-      inArray(contracts.clientId, query.clientIds),
-      inArray(projects.clientId, query.clientIds)
-    )
-
-    if (clientCondition) conditions.push(clientCondition)
-  }
+  if (query.clientIds.length > 0) conditions.push(inArray(contracts.clientId, query.clientIds))
 
   return and(...conditions)
 }
@@ -377,7 +349,7 @@ function toContractListItem(row: ContractListRow, now: Date): ContractListItem {
     displayStatus: resolveContractDisplayStatus(row.status, row.effectiveUntil, now),
     parentLabel: row.projectName ?? row.clientName ?? "",
     projectId: row.projectId,
-    clientId: row.clientId ?? row.projectClientId,
+    clientId: row.clientId,
     issuedAt: row.issuedAt,
     effectiveFrom: row.effectiveFrom,
     effectiveUntil: row.effectiveUntil,

@@ -3,7 +3,7 @@ import { and, asc, eq, isNull } from "drizzle-orm"
 import { inlineStorageAssets } from "@/lib/pdf"
 
 import { database } from "@/database"
-import { clients, creditNotes, invoices, lineItems, projects } from "@/database/schema"
+import { clients, creditNotes, invoices, lineItems } from "@/database/schema"
 
 import {
   buildDocumentShell,
@@ -128,27 +128,22 @@ export async function buildCreditNotePdfDocument(
 }
 
 // The credited invoice's number, which the credit note must name, and its client — the note has no
-// client of its own — reached in the same either-or shape `chk_invoices_parent` allows there. The
-// invoice is read even when soft-deleted: a credit note already issued still corrects it.
+// client of its own. The invoice is read even when soft-deleted: a credit note already issued still
+// corrects it.
 async function getCreditedInvoice(
   invoiceId: string
 ): Promise<{ number: string; client: CreditNoteRenderClient | null }> {
   const invoice = await database.query.invoices.findFirst({
-    columns: { number: true, clientId: true, projectId: true },
+    columns: { number: true, clientId: true },
     where: eq(invoices.id, invoiceId)
   })
 
   if (!invoice) return { number: "", client: null }
 
-  return { number: invoice.number, client: await getInvoiceClient(invoice) }
+  return { number: invoice.number, client: await getInvoiceClient(invoice.clientId) }
 }
 
-async function getInvoiceClient(invoice: {
-  clientId: string | null
-  projectId: string | null
-}): Promise<CreditNoteRenderClient | null> {
-  const clientId = invoice.clientId ?? (await getProjectClientId(invoice.projectId))
-
+async function getInvoiceClient(clientId: string | null): Promise<CreditNoteRenderClient | null> {
   if (!clientId) return null
 
   const client = await database.query.clients.findFirst({
@@ -171,17 +166,6 @@ async function getInvoiceClient(invoice: {
     country: client.country,
     currency: client.currency
   }
-}
-
-async function getProjectClientId(projectId: string | null): Promise<string | null> {
-  if (!projectId) return null
-
-  const project = await database.query.projects.findFirst({
-    columns: { clientId: true },
-    where: eq(projects.id, projectId)
-  })
-
-  return project?.clientId ?? null
 }
 
 async function getCreditNoteLineItems(creditNoteId: string): Promise<CreditNoteRenderLineItem[]> {

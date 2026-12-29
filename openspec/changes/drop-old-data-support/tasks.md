@@ -70,7 +70,7 @@ Integration tests use the test services only (`docker-compose.test.yml`).
   - Done when: both features read `client_id` only, and the lists, their search, client filter and
     sort, the documents and the emails show the same client as before.
   - Verify: the invoices and proposals unit and integration tests
-- [ ] 8. Read the client of the other documents and reports from the row (N1)
+- [x] 8. Read the client of the other documents and reports from the row (N1)
   - Do: the same in `apps/web/features/contracts/`, `creditNotes/`, `dashboard/` and `reports/`, and
     in any other reader with the pattern. Joins that need the project for another reason stay.
   - Done when: no reader looks for a row's client through its project where the database guarantees

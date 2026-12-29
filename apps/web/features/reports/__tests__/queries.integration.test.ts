@@ -123,6 +123,31 @@ describe("getReportsPageData: revenue", () => {
     expect(getTotal(findGroup(data.result.groups, "EUR"), 1)).toBe(100_000)
   })
 
+  test("groups and filters by client with or without a project", async () => {
+    const client = await makeClient({ name: "Aurora" })
+    const project = await makeProject({
+      clientId: client.id,
+      name: "Rebuild",
+      deletedAt: new Date("2026-04-01T00:00:00.000Z")
+    })
+
+    await makeIssuedInvoice({ projectId: project.id, totalCents: 60_000 })
+    await makeIssuedInvoice({ clientId: client.id, totalCents: 40_000 })
+    await makeIssuedInvoice({ totalCents: 70_000 })
+
+    const byClient = await getReportsPageData({ report: "revenueByClient", client: client.id })
+    const byProject = await getReportsPageData({ report: "revenueByProject", client: client.id })
+
+    expect(byClient.result.groups[0]?.rows).toEqual([
+      expect.objectContaining({ key: client.id, label: "Aurora" })
+    ])
+    expect(getTotal(findGroup(byClient.result.groups, "EUR"), 1)).toBe(100_000)
+    expect(byProject.result.groups[0]?.rows).toHaveLength(2)
+    expect(byProject.result.groups[0]?.rows).toContainEqual(
+      expect.objectContaining({ key: project.id, label: "Rebuild", sublabel: "Aurora" })
+    )
+  })
+
   test("buckets revenue by the month the invoice was issued in", async () => {
     await makeIssuedInvoice({
       totalCents: 100_000,
@@ -342,6 +367,23 @@ describe("getReportsPageData: time and expenses", () => {
     const data = await getReportsPageData({ report: "timeByProject" })
 
     expect(data.result.groups.map(({ currency }) => currency)).toEqual(["GBP"])
+  })
+
+  test("keeps only the expenses of the requested client, with or without a project", async () => {
+    const client = await makeClient({ name: "Aurora" })
+    const project = await makeProject({ clientId: client.id })
+    const otherProject = await makeProject()
+
+    await makeExpense({ projectId: project.id, amountCents: 10_000 })
+    await makeExpense({ clientId: client.id, amountCents: 5_000 })
+    await makeExpense({ projectId: otherProject.id, amountCents: 300 })
+    await makeExpense({ amountCents: 20 })
+
+    const everyone = await getReportsPageData({ report: "expensesByCategory" })
+    const filtered = await getReportsPageData({ report: "expensesByCategory", client: client.id })
+
+    expect(getTotal(findGroup(everyone.result.groups, "EUR"), 1)).toBe(15_320)
+    expect(getTotal(findGroup(filtered.result.groups, "EUR"), 1)).toBe(15_000)
   })
 
   test("totals expenses per category and carries the markup into the rebillable column", async () => {

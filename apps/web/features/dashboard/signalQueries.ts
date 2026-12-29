@@ -1,4 +1,4 @@
-import { and, count, eq, isNull, lte, notInArray, sql } from "drizzle-orm"
+import { and, count, eq, isNull, lte, notInArray } from "drizzle-orm"
 
 import { database } from "@/database"
 import {
@@ -46,10 +46,9 @@ export async function listOpenProposals(): Promise<AttentionProposalRow[]> {
       validUntil: proposals.validUntil,
       issuedAt: proposals.issuedAt,
       viewCount: proposals.viewCount,
-      parentName: sql<string | null>`coalesce(${clients.name}, ${projects.name})`
+      parentName: clients.name
     })
     .from(proposals)
-    .leftJoin(projects, eq(projects.id, proposals.projectId))
     .leftJoin(clients, eq(clients.id, proposals.clientId))
     .where(and(eq(proposals.status, "sent"), isNull(proposals.deletedAt)))
 
