@@ -16,7 +16,6 @@ import {
 } from "../../archive/header"
 import { buildBackupManifest, serializeBackupManifest, sha256Hex } from "../../backup/manifest"
 import { readAndValidateRestoreHeader } from "../header"
-import { readArchiveCheckpoint } from "../manifestSchema"
 import { verifyArchivePayload } from "../verifyArchive"
 
 const key = Buffer.from("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", "base64")
@@ -50,6 +49,17 @@ describe("restore archive refusal rules", () => {
 
     await expect(readAndValidateRestoreHeader(archivePath, key)).rejects.toThrow(
       "archive format version 4 is newer"
+    )
+  })
+
+  test("refuses a backup file when the archive format version is older than any this build reads", async () => {
+    const tempRoot = await makeTempDirectory()
+    const archivePath = path.join(tempRoot, "old-version.remitbak")
+    const archive = await buildArchive({ headerVersion: 2 })
+    await writeFile(archivePath, archive)
+
+    await expect(readAndValidateRestoreHeader(archivePath, key)).rejects.toThrow(
+      "archive format version 2 is not supported by this build"
     )
   })
 
@@ -210,11 +220,11 @@ test("stages keys that would collide as file paths, so an archive the backup acc
   ])
 })
 
-test("stages a version 2 archive's files with their bucket role, key and content type", async () => {
+test("stages an archive's files with their bucket role, key and content type when its audit checkpoint is null", async () => {
   const tempRoot = await makeTempDirectory()
   const archivePath = path.join(tempRoot, "valid.remitbak")
   const objectsStagingDir = path.join(tempRoot, "objects-staging")
-  await writeFile(archivePath, await buildArchive({ formatVersion: 2 }))
+  await writeFile(archivePath, await buildArchive())
   const header = await readAndValidateRestoreHeader(archivePath, key)
 
   const verified = await verifyArchivePayload({
@@ -227,7 +237,7 @@ test("stages a version 2 archive's files with their bucket role, key and content
     workDir: path.join(tempRoot, "work")
   })
 
-  expect(readArchiveCheckpoint(verified.manifest)).toBeNull()
+  expect(verified.manifest.auditCheckpoint).toBeNull()
   expect(verified.objects).toEqual([
     expect.objectContaining({
       role: "documents",
@@ -241,13 +251,12 @@ test("stages a version 2 archive's files with their bucket role, key and content
   )
 })
 
-// `formatVersion` is the manifest's and, unless `headerVersion` says otherwise, the plaintext
-// header's; a refusal test sets `headerVersion` to one this build does not read.
+// `headerVersion` replaces the plaintext header's format version only: a refusal test sets it to one
+// this build does not read.
 async function buildArchive(
   options: {
     appVersion?: string
     databaseChecksum?: string
-    formatVersion?: 2 | 3
     headerVersion?: number
     // Entries of the documents bucket; one attachment when a test does not care which.
     objects?: Array<{ path: string; body: string }>
@@ -289,14 +298,8 @@ async function buildArchive(
     encryptionKey: key,
     schemaMigrationId: "0001_initial"
   })
-  const { auditCheckpoint, ...formatTwoManifest } = manifest
-  const manifestBuffer =
-    options.formatVersion === 2
-      ? Buffer.from(`${JSON.stringify({ ...formatTwoManifest, archiveFormatVersion: 2 })}
-`)
-      : serializeBackupManifest(manifest)
   const tar = Buffer.concat([
-    tarFile("manifest.json", manifestBuffer),
+    tarFile("manifest.json", serializeBackupManifest(manifest)),
     tarFile("checksums.sha256", checksums),
     tarFile("database/remit.dump", databaseDump),
     ...objects.map((object) => tarFile(object.path, object.body)),
@@ -305,7 +308,7 @@ async function buildArchive(
   const iv = Buffer.from("123456789012")
   const header = Buffer.alloc(ARCHIVE_HEADER_LENGTH)
   writeArchiveHeader(header, {
-    archiveFormatVersion: options.headerVersion ?? options.formatVersion ?? 3,
+    archiveFormatVersion: options.headerVersion,
     iv,
     keyFingerprint: computeKeyFingerprint(key)
   })

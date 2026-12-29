@@ -21,8 +21,8 @@ import {
 
 // Where checkpoints were anchored outside the database: the instance's own anchor log, another
 // copy of anchor lines (`--anchor <file>`), or a backup archive and the checkpoint its manifest
-// carries. `text` is the whole file, null when it does not exist. An archive of format 2, or one of
-// format 3 taken before anything was sealed, carries no checkpoint, so it anchors nothing.
+// carries. `text` is the whole file, null when it does not exist. An archive taken before anything
+// was sealed carries no checkpoint, so it anchors nothing.
 export type AnchorSource =
   | { kind: "log" | "file"; name: string; text: string | null }
   | { kind: "archive"; name: string; checkpoint: CheckpointEntry }

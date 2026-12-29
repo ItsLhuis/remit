@@ -71,7 +71,7 @@ An archive from an older schema migration needs one more acknowledgement, descri
 
 Restore refuses with exit code 1 and takes no destructive action when:
 
-1. `archiveFormatVersion` is greater than the highest version the running build supports.
+1. `archiveFormatVersion` is not one the running build reads, whether newer or older.
 2. The archive's `encryption.keyFingerprint` does not match the live `REMIT_ENCRYPTION_KEY`
    fingerprint.
 3. The archive's `appVersion` is newer than the running `appVersion`.
@@ -133,17 +133,17 @@ and a manual one is refused ([Concurrency](#concurrency)).
 
 Restore needs the audit signing key `REMIT_AUDIT_SIGNING_KEY_FILE` names and refuses without it. It
 refuses, before anything is applied, an archive whose audit checkpoint does not verify, and warns
-when the archive carries none (format 2) or is signed by a key the anchor log has never seen. It
-holds the audit sealer's lock from before the database is replaced until it exits, checks the
-restored audit log against the archive's checkpoint, and stops if it does not verify. The restored
-database is then in place but not sealed into an epoch of its own, and its rows keep the transaction
-ids of the cluster that wrote them, so the sealer may stall on them: before sealing can move on, the
-instance must be restored again, either from the pre-restore snapshot or from the same archive with
-`--accept-unverified-audit`, which finishes such a restore and is audited. It then seals the
-restored log into a new epoch. When `<REMIT_AUDIT_DIR>/anchors.jsonl` already holds a checkpoint, it
-also appends a signed `fork` line there, which `remit:audit verify` reports as the warning
-`anchor_forked`. The anchor log is never in an archive and is only appended to
-(`openspec/specs/audit-chain-operations/spec.md`).
+when the archive carries none (it was taken before anything was sealed) or is signed by a key the
+anchor log has never seen. It holds the audit sealer's lock from before the database is replaced
+until it exits, checks the restored audit log against the archive's checkpoint, and stops if it does
+not verify. The restored database is then in place but not sealed into an epoch of its own, and its
+rows keep the transaction ids of the cluster that wrote them, so the sealer may stall on them:
+before sealing can move on, the instance must be restored again, either from the pre-restore
+snapshot or from the same archive with `--accept-unverified-audit`, which finishes such a restore
+and is audited. It then seals the restored log into a new epoch. When
+`<REMIT_AUDIT_DIR>/anchors.jsonl` already holds a checkpoint, it also appends a signed `fork` line
+there, which `remit:audit verify` reports as the warning `anchor_forked`. The anchor log is never in
+an archive and is only appended to (`openspec/specs/audit-chain-operations/spec.md`).
 
 ## Database and file effects
 

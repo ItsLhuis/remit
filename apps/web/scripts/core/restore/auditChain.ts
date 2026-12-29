@@ -11,7 +11,7 @@ import {
 } from "@/features/auditChain/services"
 
 import { RestoreCliError } from "./errors"
-import { readArchiveCheckpoint, type RestoreManifest } from "./manifestSchema"
+import { type RestoreManifest } from "./manifestSchema"
 
 // The archive's anchor as restore found it before applying anything (design "Restore ordering",
 // step 1). `keyKnown` is whether the anchor log has seen the key that signed it, null for an archive
@@ -31,7 +31,7 @@ export function checkArchiveAnchor(
   manifest: RestoreManifest,
   anchorLogText: string | null
 ): ArchiveAnchor {
-  const checkpoint = readArchiveCheckpoint(manifest)
+  const checkpoint = manifest.auditCheckpoint
 
   if (!checkpoint) return { checkpoint: null, keyKnown: null }
 

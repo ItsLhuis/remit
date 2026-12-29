@@ -16,7 +16,7 @@ describe("object archive paths", () => {
     )
   })
 
-  test("reads a version 2 path back into its role and key", () => {
+  test("reads an archived path back into its role and key", () => {
     expect(parseArchivedObjectPath("objects/public/avatars/u/a.png")).toEqual({
       role: "public",
       key: "avatars/u/a.png"

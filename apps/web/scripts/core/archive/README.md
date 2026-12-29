@@ -11,7 +11,7 @@ compatibility promise and where each destination puts an archive.
   writes. Restore reads exactly the versions in `SUPPORTED_ARCHIVE_VERSIONS`
   (`apps/web/scripts/core/restore/manifestSchema.ts`). A change to the byte layout, the encryption
   algorithm or the manifest schema that an existing version cannot express adds a version, and a
-  build that adds one keeps reading the versions it listed before.
+  build that adds one keeps reading every version a release has written.
 - A build that meets a version it does not read refuses the restore in
   `apps/web/scripts/core/restore/header.ts`. A version above the highest it knows is reported as
   newer than the build supports and asks for an upgrade; any other unknown version is reported as
@@ -23,8 +23,8 @@ compatibility promise and where each destination puts an archive.
 
 ## The audit checkpoint (format 3)
 
-Format 3 adds `auditCheckpoint` to the manifest: the signed checkpoint of the audit chain with the
-public key that verifies it, as an anchor line carries it (`parseCheckpointEntry` in
+The manifest carries `auditCheckpoint`: the signed checkpoint of the audit chain with the public key
+that verifies it, as an anchor line carries it (`parseCheckpointEntry` in
 `apps/web/features/auditChain/services/checkpoint.ts`). It is null when nothing was sealed yet.
 
 - `remit:backup` and the scheduled backup take a new checkpoint before `pg_dump`, so the dump holds
@@ -36,8 +36,8 @@ public key that verifies it, as an anchor line carries it (`parseCheckpointEntry
 - An archive never contains `REMIT_AUDIT_DIR`, so the anchor log is never in one; a restore only
   appends to it.
 - Restore verifies the checkpoint's signature before applying anything and checks the restored chain
-  against it (`apps/web/scripts/core/restore/auditChain.ts`). A format 2 archive, or one whose
-  checkpoint is null, is restored and reported as unanchored.
+  against it (`apps/web/scripts/core/restore/auditChain.ts`). An archive whose checkpoint is null is
+  restored and reported as unanchored.
 
 ## Destinations
 

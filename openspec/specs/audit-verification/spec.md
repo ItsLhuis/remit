@@ -158,10 +158,10 @@ Enforced by: `apps/web/features/auditChain/services/__tests__/verifyAnchors.test
 The system SHALL report a line whose hash link breaks as tampering and still use the lines before
 it, and SHALL leave the run unable to verify when an anchor ends in an incomplete line, when the
 database holds checkpoints and an anchor holds no line, and when `--anchor` names an archive that
-carries no checkpoint (format 2, or format 3 taken before anything was sealed). An archive of format
-3 SHALL anchor its checkpoint as a source of one line, whose key is that source's trust root. An
-`--anchor` that cannot be read SHALL stop the run before the chain is read, with an
-`anchor_unreadable` finding that names its path and exit `2`.
+carries no checkpoint (taken before anything was sealed). An archive that carries one SHALL anchor
+it as a source of one line, whose key is that source's trust root. An `--anchor` that cannot be read
+SHALL stop the run before the chain is read, with an `anchor_unreadable` finding that names its path
+and exit `2`.
 
 #### Scenario: An archive with no checkpoint
 

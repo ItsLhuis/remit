@@ -39,7 +39,7 @@ Integration tests use the test services only (`docker-compose.test.yml`).
     origin, and the list, its other filters and its summary work.
   - Verify: `pnpm typecheck`, `pnpm exec vitest run apps/web/features/templates apps/web/database`
     and, after `pnpm database:test:migrate`, the templates and data export integration tests
-- [ ] 4. Restore only backup archive format 3 (F2)
+- [x] 4. Restore only backup archive format 3 (F2)
   - Do: make 3 the only entry of `SUPPORTED_ARCHIVE_VERSIONS` and one strict manifest object in
     `apps/web/scripts/core/restore/manifestSchema.ts`. Remove the format 2 test, its branch in
     `buildArchive` and the text that names format 2 in `archive/header.ts`, `archive/README.md`,

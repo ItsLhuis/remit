@@ -10,24 +10,10 @@ const HEX_64 = /^[a-f0-9]{64}$/
 const MANIFEST_FINGERPRINT = /^sha256:[a-f0-9]{32}$/
 const SEMVER = /^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/
 
-// Every version a release has written; restore reads them all
+// The versions restore reads. One a release has written never leaves this list
 // (apps/web/scripts/core/archive/README.md, "Forward compatibility").
-export const SUPPORTED_ARCHIVE_VERSIONS = [2, 3] as const
+export const SUPPORTED_ARCHIVE_VERSIONS = [3] as const
 export type SupportedArchiveVersion = (typeof SUPPORTED_ARCHIVE_VERSIONS)[number]
-
-const manifestFields = {
-  appVersion: z.string().regex(SEMVER),
-  createdAt: z.string().refine((value) => !Number.isNaN(Date.parse(value))),
-  createdBy: z.literal("remit:backup"),
-  schemaMigrationId: z.string().min(1),
-  encryption: z.strictObject({
-    algorithm: z.literal("AES-256-GCM"),
-    keySource: z.literal("REMIT_ENCRYPTION_KEY"),
-    keyFingerprint: z.string().regex(MANIFEST_FINGERPRINT)
-  }),
-  compression: z.literal("gzip"),
-  destination: z.enum(["local", "s3", "r2", "b2"])
-}
 
 const databaseComponent = z.strictObject({
   format: z.literal("pg_dump-custom"),
@@ -52,25 +38,27 @@ const components = z.strictObject({
 
 const auditCheckpoint = z.custom<CheckpointEntry>((value) => parseCheckpointEntry(value) !== null)
 
-// Version 2: the database and every object of the public and documents buckets. Version 3 adds the
-// signed checkpoint of the audit chain the dump holds, null when nothing was sealed yet. A version 2
-// archive anchors nothing, and is restored and reported as unanchored.
-export const restoreManifestSchema = z.discriminatedUnion("archiveFormatVersion", [
-  z.strictObject({ archiveFormatVersion: z.literal(2), ...manifestFields, components }),
-  z.strictObject({
-    archiveFormatVersion: z.literal(3),
-    ...manifestFields,
-    components,
-    auditCheckpoint: auditCheckpoint.nullable()
-  })
-])
+// Version 3: the database, every object of the public and documents buckets, and the signed
+// checkpoint of the audit chain the dump holds, null when nothing was sealed yet. An archive with a
+// null checkpoint anchors nothing, and is restored and reported as unanchored.
+export const restoreManifestSchema = z.strictObject({
+  archiveFormatVersion: z.literal(3),
+  appVersion: z.string().regex(SEMVER),
+  createdAt: z.string().refine((value) => !Number.isNaN(Date.parse(value))),
+  createdBy: z.literal("remit:backup"),
+  schemaMigrationId: z.string().min(1),
+  encryption: z.strictObject({
+    algorithm: z.literal("AES-256-GCM"),
+    keySource: z.literal("REMIT_ENCRYPTION_KEY"),
+    keyFingerprint: z.string().regex(MANIFEST_FINGERPRINT)
+  }),
+  compression: z.literal("gzip"),
+  destination: z.enum(["local", "s3", "r2", "b2"]),
+  components,
+  auditCheckpoint: auditCheckpoint.nullable()
+})
 
 export type RestoreManifest = z.infer<typeof restoreManifestSchema>
-
-// The checkpoint a restore checks the restored chain against, null when the archive carries none.
-export function readArchiveCheckpoint(manifest: RestoreManifest): CheckpointEntry | null {
-  return manifest.archiveFormatVersion === 3 ? manifest.auditCheckpoint : null
-}
 
 export function isArchiveAppVersionNewer(archiveVersion: string, currentVersion: string): boolean {
   return compareSemver(archiveVersion, currentVersion) > 0
