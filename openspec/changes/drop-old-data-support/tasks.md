@@ -49,7 +49,7 @@ Integration tests use the test services only (`docker-compose.test.yml`).
   - Done when: a format 2 archive is refused as unsupported before anything is applied, proved by a
     test, and a format 3 archive restores as before.
   - Verify: `pnpm exec vitest run apps/web/scripts/core apps/web/features/auditChain`
-- [ ] 5. Drop restore's skip for a database without `audit_logs` (F9)
+- [x] 5. Drop restore's skip for a database without `audit_logs` (F9)
   - Do: remove `auditLogsTableExists` and its branch in
     `apps/web/scripts/core/restore/auditTrail.ts`.
   - Done when: the pre-restore trail is replayed with no table check, and the restore tests pass.

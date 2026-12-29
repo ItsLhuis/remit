@@ -1,5 +1,3 @@
-import { sql } from "drizzle-orm"
-
 import type postgres from "postgres"
 
 import { type AuditEventMap } from "@/lib/audit/events"
@@ -79,18 +77,10 @@ export async function replayPreRestoreAuditTrail(state: RestoreRuntimeState): Pr
   if (!state.databaseApplied || !state.database || !state.schema) return
   if (state.auditTrail.length === 0) return
 
-  // The restored dump replaced the live database, so the pre-restore audit rows are gone. On the
-  // success path the forward migrations have already re-created `audit_logs`, but on the abort path
-  // the replay can run before them, against an older dump that predates the table. The replay is
-  // skipped with a warning rather than failing the restore on a missing-table insert.
-  if (!(await auditLogsTableExists(state.database))) {
-    console.warn(
-      "Restored database has no audit_logs table; skipping pre-restore audit replay. Forward migrations will create it on the next start."
-    )
-    state.auditTrail = []
-    return
-  }
-
+  // The restored dump replaced the live database, so the pre-restore audit rows are gone. The table
+  // itself is always there, on the abort path before the forward migrations included: the first
+  // migration creates it, and `pg_restore --clean` (`restoreDump.ts`) drops only what the dump
+  // creates again.
   for (const record of state.auditTrail) {
     await writeOperationalAudit<RestoreAuditEvent>({
       database: state.database,
@@ -104,20 +94,6 @@ export async function replayPreRestoreAuditTrail(state: RestoreRuntimeState): Pr
   }
 
   state.auditTrail = []
-}
-
-async function auditLogsTableExists(database: Database): Promise<boolean> {
-  const rows = await database.execute(sql`
-    SELECT EXISTS (
-      SELECT 1
-      FROM information_schema.tables
-      WHERE table_schema = 'public'
-        AND table_name = 'audit_logs'
-    ) AS exists
-  `)
-  const [row] = Array.from(rows as Iterable<{ exists: boolean }>)
-
-  return Boolean(row?.exists)
 }
 
 export async function writeAbortAuditIfAllowed(
