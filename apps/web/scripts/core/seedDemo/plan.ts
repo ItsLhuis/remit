@@ -22,6 +22,7 @@ import { calculateInvoiceLineTotals, calculateInvoiceTotal } from "@/features/in
 
 import { calculateProposalLineTotals, calculateProposalTotal } from "@/features/proposals/services"
 
+import { buildDemoContractBlocks } from "./contractBlocks"
 import { DEFAULT_DEMO_SEED_SIZE } from "./inventory"
 import {
   buildSeedSizeProfile,
@@ -853,6 +854,38 @@ function buildPayments(
     }))
 }
 
+type DemoContractState = Pick<
+  DemoContractRow,
+  "status" | "issuedAt" | "effectiveFrom" | "effectiveUntil"
+>
+
+// One of each state in turn. The last is the expired contract: `expired` is derived from a `sent`
+// contract whose window has closed (`features/contracts/services/contractExpiry.ts`). Its dates do
+// not move with the index, which would push the window of a large seed past the base date.
+function contractStateAt(baseDate: Date, index: number): DemoContractState {
+  const issuedAt = timestamp(baseDate, -8 + index)
+  const openWindow = {
+    effectiveFrom: dateOnly(baseDate, -7 + index),
+    effectiveUntil: dateOnly(baseDate, 90 + index * 30)
+  }
+
+  switch (index % 4) {
+    case 0:
+      return { status: "sent", issuedAt, ...openWindow }
+    case 1:
+      return { status: "draft", issuedAt: null, ...openWindow }
+    case 2:
+      return { status: "signed", issuedAt, ...openWindow }
+    default:
+      return {
+        status: "sent",
+        issuedAt: timestamp(baseDate, -30),
+        effectiveFrom: dateOnly(baseDate, -28),
+        effectiveUntil: dateOnly(baseDate, -7)
+      }
+  }
+}
+
 function buildContracts(
   seed: number,
   clients: DemoClientRow[],
@@ -863,12 +896,10 @@ function buildContracts(
   updatedAt: Date,
   profile: DemoSeedSizeProfile
 ): DemoContractRow[] {
-  const statuses: DemoContractRow["status"][] = ["sent", "draft", "signed", "expired"]
-
   return projects.slice(0, profile.contractCount).map((project, index) => {
     const client = clients.find((candidate) => candidate.id === project.clientId)
     const proposal = proposals[index] ?? null
-    const status = statuses[index % statuses.length] ?? "draft"
+    const title = `${client?.name ?? "Client"} service agreement`
 
     return {
       id: deterministicUuid(seed, "contract", index),
@@ -876,19 +907,10 @@ function buildContracts(
       clientId: project.clientId,
       proposalId: proposal?.id ?? null,
       number: `CTR-${String(index + 1).padStart(4, "0")}`,
-      title: `${client?.name ?? "Client"} service agreement`,
-      status,
-      blocks: [
-        { type: "heading", text: "Scope of work" },
-        {
-          type: "paragraph",
-          text: "The consultant will provide the services described in the approved proposal."
-        }
-      ],
+      title,
+      blocks: buildDemoContractBlocks(title),
       publicToken: mintPublicToken(),
-      issuedAt: status === "draft" ? null : timestamp(baseDate, -8 + index),
-      effectiveFrom: dateOnly(baseDate, -7 + index),
-      effectiveUntil: dateOnly(baseDate, 90 + index * 30),
+      ...contractStateAt(baseDate, index),
       createdAt: timestamp(createdAt, index),
       updatedAt
     }

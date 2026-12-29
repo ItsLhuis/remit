@@ -97,7 +97,7 @@ Integration tests use the test services only (`docker-compose.test.yml`).
     at `invoiceWrites.ts`, and restate the comment in `invoiceWrites.ts`.
   - Done when: `mutationContext.ts` re-exports nothing.
   - Verify: `pnpm typecheck`, `pnpm lint` and `pnpm exec vitest run apps/web/features/invoices`
-- [ ] 13. Seed contracts the app can read (B1, D3)
+- [x] 13. Seed contracts the app can read (B1, D3)
   - Do: in `apps/web/scripts/core/seedDemo/` write contract blocks as today's `text` blocks with
     absolute layouts, and seed the expired contract as `sent` with an effective window that has
     closed. Add tests that parse every seeded contract's blocks with `blocksSchema`, and that no

@@ -6,6 +6,7 @@ import * as schema from "@/database/schema"
 import {
   auditLogs,
   clients,
+  contracts,
   contractSignatures,
   creditNotes,
   invoices,
@@ -19,6 +20,10 @@ import {
   users
 } from "@/database/schema"
 import { readStoredAmount } from "@/database/storedAmount"
+
+import { resolveContractDisplayStatus } from "@/features/contracts/services"
+
+import { blocksSchema } from "@/features/templates"
 
 import { database } from "@/tests/integration/database"
 
@@ -191,6 +196,32 @@ test("seeds documents whose totals are the sums of their lines", async () => {
   expect(documents).toHaveLength(20 + 24 + 4)
 
   for (const { document, lines } of documents) expect(document).toEqual(lines)
+})
+
+// The base date of seed 42 is 12 February 2026: the reading date must be fixed, because the window of
+// every sent contract closes in the end.
+test("stores contracts that show their content, one of them expired", async () => {
+  await createOwner()
+
+  await runSeedDemo(database, schema, {
+    countOverrides: {},
+    dryRun: false,
+    help: false,
+    reseed: false,
+    seed: 42,
+    size: "medium",
+    yes: true
+  })
+
+  const rows = await database.select().from(contracts).orderBy(asc(contracts.number))
+  const now = new Date("2026-02-12T12:00:00.000Z")
+
+  expect(rows.map((row) => row.status)).toEqual(["sent", "draft", "signed", "sent"])
+  expect(
+    rows.map((row) => resolveContractDisplayStatus(row.status, row.effectiveUntil, now))
+  ).toEqual(["sent", "draft", "signed", "expired"])
+
+  for (const row of rows) expect(blocksSchema.parse(row.blocks).length).toBeGreaterThan(0)
 })
 
 // The first two active schedules of the medium seed are due on 26 February and 27 April 2026.

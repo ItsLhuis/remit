@@ -1,9 +1,20 @@
-import { expect, test } from "vitest"
+import { expect, test, vi } from "vitest"
+
+import { escapeHtml } from "@remit/core"
+
+import { resolveContractDisplayStatus } from "@/features/contracts/services"
+
+import { blocksSchema } from "@/features/templates"
+import { DEFAULT_PAGE_SETTINGS, validateLayout } from "@/features/templates/services"
 
 import { parseSeedDemoArgs } from "../args"
 import { DEFAULT_DEMO_SEED, DEFAULT_DEMO_SEED_SIZE } from "../inventory"
 import { buildDemoSeedPlan } from "../plan"
 import { formatSamplePreview } from "../runSeedDemo"
+
+// Only `blocksSchema` is read from the barrel, which also re-exports the editor components and with
+// them the server auth config. The feature's own schema module keeps the real schema without them.
+vi.mock("@/features/templates", async () => await vi.importActual("@/features/templates/schemas"))
 
 const OWNER_ID = "3fdd6b4f-71b8-4dbb-b5e2-5b626c08348c"
 
@@ -87,6 +98,64 @@ test("shows amounts in the format of the client's locale", () => {
 
   expect(formatSamplePreview(plan)).toContain("$4,500.00 budget")
   expect(formatSamplePreview(plan)).toContain("$1,113.88 due")
+})
+
+test("gives every contract blocks the app reads, inside the page of a contract", () => {
+  const plan = buildDemoSeedPlan(42, OWNER_ID, "large")
+
+  expect(plan.contracts).toHaveLength(8)
+
+  for (const contract of plan.contracts) {
+    const blocks = blocksSchema.parse(contract.blocks)
+
+    expect(blocks).toEqual(contract.blocks)
+    expect(blocks.length).toBeGreaterThan(0)
+    expect(new Set(blocks.map((block) => block.id)).size).toBe(blocks.length)
+    expect(validateLayout(blocks, DEFAULT_PAGE_SETTINGS, "contract")).toEqual({ valid: true })
+  }
+})
+
+test("escapes the title a contract prints when the client name has an apostrophe", () => {
+  const plan = buildDemoSeedPlan(42, OWNER_ID, "small", { clients: 300 })
+  const contract = plan.contracts.find(({ title }) => title.includes("'"))
+
+  if (!contract) throw new Error("Expected a seeded client name with an apostrophe")
+
+  expect(contract.blocks[0]).toMatchObject({ content: { html: escapeHtml(contract.title) } })
+})
+
+test("shows one contract as expired without storing the status", () => {
+  const plan = buildDemoSeedPlan(42, OWNER_ID, "medium")
+
+  const displayed = plan.contracts.map((contract) =>
+    resolveContractDisplayStatus(contract.status, contract.effectiveUntil, plan.baseDate)
+  )
+
+  expect(plan.contracts.map((contract) => contract.status)).toEqual([
+    "sent",
+    "draft",
+    "signed",
+    "sent"
+  ])
+  expect(displayed).toEqual(["sent", "draft", "signed", "expired"])
+})
+
+test("closes the window of every expired contract after its issue and before the base date", () => {
+  const plan = buildDemoSeedPlan(42, OWNER_ID, "small", { clients: 300 })
+
+  const expired = plan.contracts.filter(
+    (contract) =>
+      resolveContractDisplayStatus(contract.status, contract.effectiveUntil, plan.baseDate) ===
+      "expired"
+  )
+
+  expect(expired).toHaveLength(25)
+
+  for (const { issuedAt, effectiveFrom, effectiveUntil } of expired) {
+    expect(issuedAt?.getTime()).toBeLessThan(effectiveFrom.getTime())
+    expect(effectiveFrom.getTime()).toBeLessThan(effectiveUntil?.getTime() ?? 0)
+    expect(effectiveUntil?.getTime()).toBeLessThan(plan.baseDate.getTime())
+  }
 })
 
 test("scales deterministic plans when a larger seed size is used", () => {

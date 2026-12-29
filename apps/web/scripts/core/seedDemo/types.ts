@@ -1,5 +1,7 @@
 import { type RecurringInvoiceBlueprintLine } from "@/features/recurringInvoices"
 
+import { type Blocks } from "@/features/templates"
+
 import { type ReseedCheckTableName, type SeededTableName } from "../domainData/inventory"
 
 import { type DEMO_SEED_SIZES } from "./inventory"
@@ -282,8 +284,8 @@ export type DemoContractRow = {
   proposalId: string | null
   number: string
   title: string
-  status: "draft" | "sent" | "signed" | "expired" | "terminated"
-  blocks: { type: string; text: string }[]
+  status: "draft" | "sent" | "signed"
+  blocks: Blocks
   publicToken: string
   issuedAt: Date | null
   effectiveFrom: Date
