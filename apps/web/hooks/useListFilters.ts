@@ -7,8 +7,7 @@ import { debounce, parseAsInteger, parseAsString, parseAsStringLiteral, useQuery
 export function useListFilters<TStatus extends string>(
   statusValues: readonly TStatus[],
   defaultStatus: TStatus,
-  startTransition: TransitionStartFunction,
-  statusKey = "status"
+  startTransition: TransitionStartFunction
 ) {
   // `shallow: false` on purpose: these filters narrow a server-paginated list, so the URL change
   // has to re-run the server component that fetches it. It is the deliberate opposite of the task
@@ -27,7 +26,7 @@ export function useListFilters<TStatus extends string>(
   )
 
   const [status, setStatusValue] = useQueryState(
-    statusKey,
+    "status",
     parseAsStringLiteral(statusValues).withDefault(defaultStatus).withOptions(sharedOptions)
   )
 

@@ -63,7 +63,6 @@ export async function getTemplatesSummary(): Promise<TemplatesSummary> {
   const rows = await database
     .select({
       type: templates.type,
-      isSystem: templates.isSystem,
       isDefault: templates.isDefault
     })
     .from(templates)
@@ -167,9 +166,6 @@ function getTemplateListWhereClause(query: TemplateListQuery): SQL | undefined {
 
   if (query.types.length > 0) conditions.push(inArray(templates.type, query.types))
 
-  if (query.origin === "system") conditions.push(eq(templates.isSystem, true))
-  if (query.origin === "custom") conditions.push(eq(templates.isSystem, false))
-
   return and(...conditions)
 }
 
@@ -201,7 +197,6 @@ function toTemplateListItem(
     type: row.type,
     subject: row.subject,
     isDefault: row.isDefault,
-    isSystem: row.isSystem,
     updatedAt: row.updatedAt,
     thumbnail: toTemplateThumbnail(editorData, assets)
   }

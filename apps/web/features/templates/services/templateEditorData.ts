@@ -27,7 +27,6 @@ export type StoredTemplateRow = {
   blocks: unknown
   pageSettings: unknown
   isDefault: boolean
-  isSystem: boolean
 }
 
 export function toTemplateEditorData(row: StoredTemplateRow): TemplateEditorData {
@@ -46,7 +45,6 @@ export function toTemplateEditorData(row: StoredTemplateRow): TemplateEditorData
     blocks: parsed.success ? normalizeBlocks(parsed.data, row.type, pageSettings) : [],
     pageSettings,
     assets: {},
-    isDefault: row.isDefault,
-    isSystem: row.isSystem
+    isDefault: row.isDefault
   }
 }

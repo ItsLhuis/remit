@@ -52,11 +52,6 @@ const TemplatesSummaryBand = ({ summary, locale }: TemplatesSummaryBandProps) =>
 
   const emptyLabel = t("templates.summary.breakdownEmpty")
 
-  const originItems: TemplateBreakdownItem[] = [
-    { key: "custom", label: t("templates.origin.custom"), value: summary.custom },
-    { key: "system", label: t("templates.origin.system"), value: summary.system }
-  ]
-
   const documentItems: TemplateBreakdownItem[] = DOCUMENT_TYPES.map((type) => ({
     key: type,
     label: t(TEMPLATE_TYPE_LABEL_KEYS[type]),
@@ -74,13 +69,8 @@ const TemplatesSummaryBand = ({ summary, locale }: TemplatesSummaryBandProps) =>
         <StatValue
           value={formatCompactNumber(summary.total, locale)}
           title={summary.total.toString()}
-          hint={
-            summary.custom > 0
-              ? t("templates.summary.customDelta", { count: summary.custom })
-              : t("templates.summary.totalHint")
-          }
+          hint={t("templates.summary.totalHint")}
         />
-        <TemplateBreakdown items={originItems} emptyLabel={emptyLabel} />
       </StatCard>
       <StatCard icon="FileText" label={t("templates.summary.documents")}>
         <StatValue

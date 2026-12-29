@@ -22,7 +22,6 @@ export const templatesDataClasses = {
       },
       pageSettings: { sensitivity: "normal", freeText: false },
       isDefault: { sensitivity: "normal", freeText: false },
-      isSystem: { sensitivity: "normal", freeText: false },
       deletedAt: { sensitivity: "normal", freeText: false },
       createdAt: { sensitivity: "normal", freeText: false },
       updatedAt: { sensitivity: "normal", freeText: false }

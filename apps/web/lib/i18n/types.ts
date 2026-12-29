@@ -3395,7 +3395,6 @@ export type Translations = {
     summary: {
       total: string
       totalHint: string
-      customDelta: string
       documents: string
       documentsHint: string
       emails: string
@@ -3414,13 +3413,7 @@ export type Translations = {
       title: string
       search: string
       searchPlaceholder: string
-      origin: string
       reset: string
-    }
-    origin: {
-      all: string
-      custom: string
-      system: string
     }
     preview: {
       frameTitle: string
@@ -3449,7 +3442,6 @@ export type Translations = {
     }
     badges: {
       default: string
-      system: string
     }
     empty: {
       title: string
@@ -3810,7 +3802,6 @@ export type Translations = {
     }
     errors: {
       notFound: string
-      systemProtected: string
       unknownMergeVariable: string
       saveFailed: string
       deleteFailed: string

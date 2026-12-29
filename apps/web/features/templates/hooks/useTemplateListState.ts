@@ -2,10 +2,29 @@
 
 import { type TransitionStartFunction } from "react"
 
-import { useListFilters } from "@/hooks"
+import { debounce, parseAsInteger, parseAsString, useQueryState } from "nuqs"
 
-import { TEMPLATE_ORIGIN_FILTERS } from "../schemas"
-
+// The list has no population toggle of its own, so it cannot use the shared `useListFilters`: that
+// hook always owns a status parameter, and inventing a single-value one here would put a dead
+// parameter in every URL. Only the free-text search is synced, and it resets the page so a narrowed
+// result set never lands out of range. The type filter is a column filter owned by `useDataTable`.
 export function useTemplateListState(startTransition: TransitionStartFunction) {
-  return useListFilters(TEMPLATE_ORIGIN_FILTERS, "all", startTransition, "origin")
+  const sharedOptions = { shallow: false as const, startTransition }
+
+  const [, setPage] = useQueryState(
+    "page",
+    parseAsInteger.withOptions(sharedOptions).withDefault(1)
+  )
+
+  const [search, setSearchValue] = useQueryState(
+    "search",
+    parseAsString.withDefault("").withOptions({ ...sharedOptions, limitUrlUpdates: debounce(300) })
+  )
+
+  const setSearch = (next: string) => {
+    void setPage(1)
+    void setSearchValue(next)
+  }
+
+  return { search, setSearch }
 }

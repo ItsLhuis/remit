@@ -522,13 +522,9 @@ export const confirmTemplateImageUploadSchema = z.object({
     .positive(i18n.t("templates.validation.imageSizeInvalid"))
 })
 
-export const TEMPLATE_ORIGIN_FILTERS = ["all", "custom", "system"] as const
 export const TEMPLATE_SORT_FIELDS = ["name", "type", "updated"] as const
 
-export type TemplateOriginFilter = (typeof TEMPLATE_ORIGIN_FILTERS)[number]
 export type TemplateSortField = (typeof TEMPLATE_SORT_FIELDS)[number]
-
-const templateOriginFilterSchema = z.enum(TEMPLATE_ORIGIN_FILTERS).catch("all")
 
 const templateSortItemSchema = z.object({
   id: z.enum(TEMPLATE_SORT_FIELDS),
@@ -537,7 +533,6 @@ const templateSortItemSchema = z.object({
 
 export const templateListQuerySchema = z.object({
   search: z.string().trim().default(""),
-  origin: templateOriginFilterSchema.default("all"),
   types: z.array(templateTypeSchema).default([]),
   page: z.number().int().positive().catch(1),
   perPage: z.number().int().positive().max(MAX_PAGE_SIZE).catch(DEFAULT_PAGE_SIZE),
@@ -549,7 +544,6 @@ export type TemplateListQuery = z.infer<typeof templateListQuerySchema>
 export function parseTemplateListQuery(input: unknown): TemplateListQuery {
   return templateListQuerySchema.parse({
     search: readStringParam(input, "search"),
-    origin: readStringParam(input, "origin") || "all",
     types: readArrayParam(input, "type").filter((value): value is TemplateType =>
       (TEMPLATE_TYPES as readonly string[]).includes(value)
     ),

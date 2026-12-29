@@ -144,7 +144,7 @@ export async function updateTemplate(input: unknown): Promise<TemplateMutationRe
 
     if (missingUploadId) return { error: t("templates.validation.imageUploadMissing") }
 
-    const name = existing.isSystem ? existing.name : parsed.data.name
+    const name = parsed.data.name
     const subject = emptyToNull(parsed.data.subject)
 
     const [updated] = await database
@@ -233,8 +233,6 @@ export async function softDeleteTemplate(input: unknown): Promise<DeleteTemplate
     })
 
     if (!existing) throw new ExpectedTemplateError(t("templates.errors.notFound"))
-
-    if (existing.isSystem) return { error: t("templates.errors.systemProtected") }
 
     const [deleted] = await database
       .update(templates)

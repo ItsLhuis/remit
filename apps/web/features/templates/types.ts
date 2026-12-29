@@ -21,7 +21,6 @@ export type TemplateListItem = {
   type: TemplateType
   subject: string | null
   isDefault: boolean
-  isSystem: boolean
   updatedAt: Date
   thumbnail: TemplateThumbnail | null
 }
@@ -47,5 +46,4 @@ export type TemplateEditorData = {
   pageSettings: TemplatePageSettings
   assets: Record<string, string>
   isDefault: boolean
-  isSystem: boolean
 }

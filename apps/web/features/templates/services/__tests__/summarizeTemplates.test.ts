@@ -4,7 +4,7 @@ import { TEMPLATE_TYPES } from "../../schemas"
 import { summarizeTemplates, type TemplateSummaryRow } from "../summarizeTemplates"
 
 function makeRow(overrides: Partial<TemplateSummaryRow> = {}): TemplateSummaryRow {
-  return { type: "invoice", isSystem: false, isDefault: false, ...overrides }
+  return { type: "invoice", isDefault: false, ...overrides }
 }
 
 describe("summarizeTemplates", () => {
@@ -15,16 +15,6 @@ describe("summarizeTemplates", () => {
     expect(summary.coveredTypes).toBe(0)
     expect(summary.totalTypes).toBe(TEMPLATE_TYPES.length)
     expect(Object.values(summary.byType).every((count) => count === 0)).toBe(true)
-  })
-
-  test("splits templates into custom and system counts", () => {
-    const rows = [makeRow(), makeRow({ isSystem: true }), makeRow({ isSystem: true })]
-
-    const summary = summarizeTemplates(rows)
-
-    expect(summary.total).toBe(3)
-    expect(summary.custom).toBe(1)
-    expect(summary.system).toBe(2)
   })
 
   test("splits templates into document and email counts by category", () => {

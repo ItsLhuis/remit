@@ -26,12 +26,6 @@ import {
   Icon,
   Input,
   ScrollArea,
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
   SidebarTrigger,
   Typography,
   toast
@@ -60,12 +54,7 @@ const TemplatesListPage = ({ data }: TemplatesListPageProps) => {
 
   const [isPending, startTransition] = useTransition()
 
-  const {
-    search,
-    setSearch,
-    status: origin,
-    setStatus: setOrigin
-  } = useTemplateListState(startTransition)
+  const { search, setSearch } = useTemplateListState(startTransition)
 
   const [createOpen, setCreateOpen] = useState(false)
   const [previewTarget, setPreviewTarget] = useState<TemplateListItem | null>(null)
@@ -94,15 +83,13 @@ const TemplatesListPage = ({ data }: TemplatesListPageProps) => {
   const typeColumn = table.getColumn("type")
 
   const columnFiltersActive = table.state.columnFilters.length > 0
-  const hasActiveFilters = search !== "" || origin !== "all" || columnFiltersActive
+  const hasActiveFilters = search !== "" || columnFiltersActive
   const hasNoTemplates = data.rowCount === 0 && !hasActiveFilters
 
-  const activeFilterCount = table.state.columnFilters.length + (origin !== "all" ? 1 : 0)
+  const activeFilterCount = table.state.columnFilters.length
 
   const reset = () => {
     void setSearch("")
-
-    setOrigin("all")
 
     table.resetColumnFilters()
   }
@@ -239,22 +226,6 @@ const TemplatesListPage = ({ data }: TemplatesListPageProps) => {
             </div>
             <CollapsibleContent className="overflow-hidden">
               <div className="flex w-full flex-wrap items-center justify-end gap-2 border-t pt-3">
-                <Select value={origin} onValueChange={setOrigin}>
-                  <SelectTrigger
-                    size="sm"
-                    className="w-36"
-                    aria-label={t("templates.filters.origin")}
-                  >
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectGroup>
-                      <SelectItem value="all">{t("templates.origin.all")}</SelectItem>
-                      <SelectItem value="custom">{t("templates.origin.custom")}</SelectItem>
-                      <SelectItem value="system">{t("templates.origin.system")}</SelectItem>
-                    </SelectGroup>
-                  </SelectContent>
-                </Select>
                 {typeColumn ? (
                   <DataTableFacetedFilter column={typeColumn} title={t("templates.fields.type")} />
                 ) : null}

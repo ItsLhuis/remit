@@ -21,7 +21,6 @@ function makeRow(overrides: Partial<StoredTemplateRow> = {}): StoredTemplateRow 
     ],
     pageSettings: { margins: { top: 48, right: 48, bottom: 48, left: 48 } },
     isDefault: true,
-    isSystem: false,
     ...overrides
   }
 }

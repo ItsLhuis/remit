@@ -1,7 +1,5 @@
 "use client"
 
-import { Fragment } from "react"
-
 import Link from "next/link"
 
 import { formatDay } from "@remit/core"
@@ -74,12 +72,6 @@ export function getTemplateColumns(
                   {t("templates.badges.default")}
                 </Badge>
               ) : null}
-              {template.isSystem ? (
-                <Badge variant="outline" className="shrink-0">
-                  <Icon name="Lock" aria-hidden="true" />
-                  {t("templates.badges.system")}
-                </Badge>
-              ) : null}
             </div>
             {template.subject ? (
               <span className="text-muted-foreground truncate text-xs">{template.subject}</span>
@@ -149,15 +141,11 @@ export function getTemplateColumns(
                 <Icon name="Eye" aria-hidden="true" />
                 {t("templates.actions.preview")}
               </DropdownMenuItem>
-              {template.isSystem ? null : (
-                <Fragment>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem variant="destructive" onSelect={() => onDelete(template)}>
-                    <Icon name="Trash2" aria-hidden="true" />
-                    {t("templates.actions.delete")}
-                  </DropdownMenuItem>
-                </Fragment>
-              )}
+              <DropdownMenuSeparator />
+              <DropdownMenuItem variant="destructive" onSelect={() => onDelete(template)}>
+                <Icon name="Trash2" aria-hidden="true" />
+                {t("templates.actions.delete")}
+              </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
         )

@@ -361,7 +361,7 @@ describe("template mutations", () => {
     })
   })
 
-  test("soft deletes a non-system template and hides it from the list", async () => {
+  test("soft deletes a template and hides it from the list", async () => {
     const { softDeleteTemplate } = await import("../mutations")
     const { getTemplatesPageData } = await import("../queries")
 
@@ -383,18 +383,6 @@ describe("template mutations", () => {
       sessionId: ownerSessionId,
       actorRoles: ["owner"]
     })
-  })
-
-  test("refuses to delete a system template", async () => {
-    const { softDeleteTemplate } = await import("../mutations")
-
-    const template = await makeTemplate({ name: "Built-in", isSystem: true })
-
-    const result = await softDeleteTemplate({ id: template.id })
-    const active = await database.select().from(templates).where(isNull(templates.deletedAt))
-
-    expect(result).toEqual({ error: "System templates cannot be deleted" })
-    expect(active).toHaveLength(1)
   })
 
   test("confirms a template image upload by inserting the uploads row", async () => {

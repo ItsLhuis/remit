@@ -109,7 +109,6 @@ export const EXPORT_INSTANCE_TABLES: readonly ExportTableManifest[] = [
       "blocks",
       "pageSettings",
       "isDefault",
-      "isSystem",
       "deletedAt",
       "createdAt",
       "updatedAt"

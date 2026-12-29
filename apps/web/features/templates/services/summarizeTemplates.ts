@@ -4,14 +4,11 @@ import { getTemplateCategory } from "./templateCategories"
 
 export type TemplateSummaryRow = {
   type: TemplateType
-  isSystem: boolean
   isDefault: boolean
 }
 
 export type TemplatesSummary = {
   total: number
-  custom: number
-  system: number
   documents: number
   emails: number
   byType: Record<TemplateType, number>
@@ -48,8 +45,6 @@ export function summarizeTemplates(rows: TemplateSummaryRow[]): TemplatesSummary
 
   const summary: TemplatesSummary = {
     total: 0,
-    custom: 0,
-    system: 0,
     documents: 0,
     emails: 0,
     byType,
@@ -62,9 +57,6 @@ export function summarizeTemplates(rows: TemplateSummaryRow[]): TemplatesSummary
     summary.total += 1
 
     byType[row.type] += 1
-
-    if (row.isSystem) summary.system += 1
-    else summary.custom += 1
 
     if (getTemplateCategory(row.type) === "email") summary.emails += 1
     else summary.documents += 1

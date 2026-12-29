@@ -126,27 +126,19 @@ const EditorTopBar = ({
         <Typography affects={["small", "medium"]} className="truncate">
           {name}
         </Typography>
-        {template.isSystem ? null : (
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            aria-label={t("templates.editor.renameTemplate")}
-            onClick={onRenameOpen}
-          >
-            <Icon name="Pencil" aria-hidden="true" />
-          </Button>
-        )}
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          aria-label={t("templates.editor.renameTemplate")}
+          onClick={onRenameOpen}
+        >
+          <Icon name="Pencil" aria-hidden="true" />
+        </Button>
         {template.isDefault ? (
           <Badge>
             <Icon name="Star" aria-hidden="true" />
             {t("templates.badges.default")}
-          </Badge>
-        ) : null}
-        {template.isSystem ? (
-          <Badge variant="outline">
-            <Icon name="Lock" aria-hidden="true" />
-            {t("templates.badges.system")}
           </Badge>
         ) : null}
         {save.isDirty ? (

@@ -3530,7 +3530,6 @@ export const english: Language = {
       summary: {
         total: "Templates",
         totalHint: "Across every document and email type",
-        customDelta: "{count, plural, one {# custom template} other {# custom templates}}",
         documents: "Documents",
         documentsHint: "Invoices, proposals, contracts and credit notes",
         emails: "Emails",
@@ -3551,13 +3550,7 @@ export const english: Language = {
         title: "Filters",
         search: "Search templates",
         searchPlaceholder: "Search by name or subject",
-        origin: "Source",
         reset: "Reset"
-      },
-      origin: {
-        all: "All sources",
-        custom: "Custom",
-        system: "System"
       },
       preview: {
         frameTitle: "{name} preview",
@@ -3585,8 +3578,7 @@ export const english: Language = {
         backToList: "Back to templates"
       },
       badges: {
-        default: "Default",
-        system: "System"
+        default: "Default"
       },
       empty: {
         title: "No templates yet",
@@ -3951,7 +3943,6 @@ export const english: Language = {
       },
       errors: {
         notFound: "Template not found",
-        systemProtected: "System templates cannot be deleted",
         unknownMergeVariable: "Template uses an unknown merge variable",
         saveFailed: "Failed to save template",
         deleteFailed: "Failed to delete template",

@@ -29,7 +29,7 @@ Integration tests use the test services only (`docker-compose.test.yml`).
     `services/canvasLayout.ts`, with their tests.
   - Done when: no code names an overlap refusal, and `validateLayout` still refuses what it refused.
   - Verify: `pnpm exec vitest run apps/web/features/templates` and `pnpm typecheck`
-- [ ] 3. Drop `templates.is_system` and its controls (D1)
+- [x] 3. Drop `templates.is_system` and its controls (D1)
   - Do: remove the column from `database/schema/templates.ts` and generate the migration with
     `pnpm database:generate`. Remove the rename lock, the delete refusal, the badges, the origin
     filter and its URL parameter, the custom/system summary count and breakdown, their messages, the
