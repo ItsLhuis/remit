@@ -16,6 +16,7 @@ import { runAuditSealingPass } from "@/features/auditChain/systemWrites"
 
 import { client, database } from "@/tests/integration/database"
 
+import { ARCHIVE_FORMAT_VERSION } from "../../archive/header"
 import { buildBackupManifest, serializeBackupManifest, sha256Hex } from "../../backup/manifest"
 import { writeEncryptedTar } from "../../backup/writeArchive"
 import { type AuditVerifyOptions } from "../args"
@@ -195,6 +196,29 @@ test("an anchor that cannot be read exits 2, naming it, and the run is still aud
   })
 })
 
+test("an archive of a format version this build does not read exits 2, naming it", async () => {
+  await sealEntries(1)
+  const archive = path.join(directory, "other-version.remitbak")
+
+  await writeArchive(archive)
+  await replaceFormatVersion(archive, ARCHIVE_FORMAT_VERSION - 1)
+
+  const report = await run({ anchors: [archive] })
+
+  expect(report).toMatchObject({
+    outcome: "unverifiable",
+    exitCode: 2,
+    checkpoint: { taken: false, reason: "not_verified" },
+    findings: [
+      expect.objectContaining({
+        code: "anchor_unreadable",
+        severity: "unverifiable",
+        anchor: archive
+      })
+    ]
+  })
+})
+
 test("a run that fails while reading rethrows its error and is still audited while the database answers", async () => {
   await sealEntries(1)
 
@@ -256,6 +280,15 @@ async function writeArchive(archivePath: string): Promise<void> {
     outputPath: archivePath,
     store: noObjects
   })
+}
+
+// Offset 10 of the plaintext header (`archive/header.ts`). The key fingerprint, the ciphertext and
+// the checksums stay valid, so the version is the only reason to refuse the archive.
+async function replaceFormatVersion(archivePath: string, version: number): Promise<void> {
+  const archive = await readFile(archivePath)
+
+  archive.writeUInt16BE(version, 10)
+  await writeFile(archivePath, archive)
 }
 
 function refuse(): never {

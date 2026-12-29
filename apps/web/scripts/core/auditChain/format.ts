@@ -36,7 +36,7 @@ const FINDING_TEXT: Record<VerifyFindingCode, string> = {
   anchor_log_torn: "The anchor ends in an incomplete line.",
   anchor_unanchored: "This archive carries no checkpoint to verify against.",
   anchor_unreadable:
-    "This --anchor cannot be read: it is missing or unreadable, or an archive that does not decrypt with REMIT_ENCRYPTION_KEY or fails its checksums. Nothing else was checked.",
+    "This --anchor cannot be read: it is missing or unreadable, or an archive that has a format version this build does not read, does not decrypt with REMIT_ENCRYPTION_KEY or fails its checksums. Nothing else was checked.",
   sealer_stalled: "Audit rows have waited more than five minutes to be sealed.",
   row_unencodable: "An unsealed row cannot be encoded, so the sealer stops at it.",
   anchor_key_reset: "The signing key was reset by a key_reset line.",
