@@ -82,7 +82,7 @@ Integration tests use the test services only (`docker-compose.test.yml`).
     `features/api/resources.ts` included. `clients.currency` stays as it is.
   - Done when: no reader replaces the currency of a column that is NOT NULL.
   - Verify: `pnpm typecheck` and the tests of those features and of `features/api`
-- [ ] 10. Type the dashboard's lead statuses and cadences as their enums (N3)
+- [x] 10. Type the dashboard's lead statuses and cadences as their enums (N3)
   - Do: type `LeadStatusCount.status` and the upcoming schedule's `cadence` as their enum values,
     and remove `toCadenceKey`, `String(row.cadence)` and the test of an unknown status.
   - Done when: an unknown value is a type error, not a fallback.

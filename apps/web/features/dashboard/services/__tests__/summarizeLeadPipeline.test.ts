@@ -49,11 +49,4 @@ describe("summarizeLeadPipeline", () => {
 
     expect(pipeline.stages.find((stage) => stage.id === "won")?.sharePercentage).toBe(75)
   })
-
-  test("ignores a status the enum no longer carries rather than failing on it", () => {
-    const pipeline = summarizeLeadPipeline([{ status: "archived", count: 5 }])
-
-    expect(pipeline.totalCount).toBe(5)
-    expect(pipeline.stages.every((stage) => stage.count === 0)).toBe(true)
-  })
 })

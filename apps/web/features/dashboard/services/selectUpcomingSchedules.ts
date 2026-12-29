@@ -1,3 +1,5 @@
+import { type RecurringInvoiceCadence } from "@/features/recurringInvoices"
+
 const MILLISECONDS_PER_DAY = 86_400_000
 const SCHEDULE_WINDOW_DAYS = 60
 const SCHEDULE_LIMIT = 5
@@ -6,7 +8,7 @@ export type UpcomingScheduleRow = {
   id: string
   name: string
   clientName: string
-  cadence: string
+  cadence: RecurringInvoiceCadence
   nextRunAt: Date
 }
 

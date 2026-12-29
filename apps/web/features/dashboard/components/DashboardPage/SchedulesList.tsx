@@ -27,12 +27,6 @@ type SchedulesListProps = {
   locale: string
 }
 
-function toCadenceKey(cadence: string): "weekly" | "monthly" | "quarterly" | "yearly" {
-  if (cadence === "weekly" || cadence === "quarterly" || cadence === "yearly") return cadence
-
-  return "monthly"
-}
-
 const SchedulesList = ({ schedules, locale }: SchedulesListProps) => {
   const { t } = useTranslation()
 
@@ -66,7 +60,7 @@ const SchedulesList = ({ schedules, locale }: SchedulesListProps) => {
               {schedule.clientName}
             </TableCell>
             <TableCell className="text-muted-foreground">
-              {t(`dashboard.schedules.cadence.${toCadenceKey(schedule.cadence)}`)}
+              {t(`dashboard.schedules.cadence.${schedule.cadence}`)}
             </TableCell>
             <TableCell className="text-right">
               <Tooltip>

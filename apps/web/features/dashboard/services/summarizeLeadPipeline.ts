@@ -1,6 +1,7 @@
 // The lead lifecycle in the order it is worked, matching the `lead_status` enum in
 // database/schema/enums.ts. Declared here rather than imported so this file stays free of the
-// database module (architecture.md, purity rule); the query is what maps a row onto one of these.
+// database module (architecture.md, purity rule); `listLeadStatusCounts` in signalQueries.ts passes
+// the column's own type into `LeadStatusCount`, so an enum value missing here fails the typecheck.
 export const PIPELINE_STAGE_IDS = [
   "new",
   "contacted",
@@ -13,7 +14,7 @@ export const PIPELINE_STAGE_IDS = [
 export type PipelineStageId = (typeof PIPELINE_STAGE_IDS)[number]
 
 export type LeadStatusCount = {
-  status: string
+  status: PipelineStageId
   count: number
 }
 
@@ -41,7 +42,7 @@ const OPEN_STAGE_IDS: readonly PipelineStageId[] = [
 ]
 
 export function summarizeLeadPipeline(rows: readonly LeadStatusCount[]): LeadPipeline {
-  const counts = new Map<string, number>()
+  const counts = new Map<PipelineStageId, number>()
 
   let totalCount = 0
 

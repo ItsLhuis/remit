@@ -122,7 +122,7 @@ export async function listActiveSchedules(): Promise<UpcomingScheduleRow[]> {
     id: row.id,
     name: row.name,
     clientName: row.clientName,
-    cadence: String(row.cadence),
+    cadence: row.cadence,
     nextRunAt: row.nextRunAt
   }))
 }
