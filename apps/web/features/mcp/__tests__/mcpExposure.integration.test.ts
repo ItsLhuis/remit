@@ -172,9 +172,7 @@ describe("MCP audit trail", () => {
       metadata: { tool: "get_client", outcome: "returned" }
     })
     expect(entries[2]?.metadata).toMatchObject({ outcome: "not_found", resultCount: 0 })
-    expect(entries.map((entry) => entry.metadata)).not.toContainEqual(
-      expect.objectContaining({ apiTokenId: expect.anything() })
-    )
+    expect(JSON.stringify(entries.map((entry) => entry.metadata))).not.toContain(token.id)
     expect(JSON.stringify(entries)).not.toContain("Acme")
     expect(JSON.stringify(entries)).not.toContain(client.email)
 

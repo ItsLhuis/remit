@@ -77,19 +77,13 @@ Enforced by: `apps/web/features/proposals/__tests__/publicResponseAudit.integrat
 
 The system SHALL write `mcp.tool.called` as the `api_token` actor acting for the user who created
 the token, with no token id in the metadata, and the MCP settings page SHALL list each call under
-the token named by its actor, or, for an entry written before the token was its actor, under the
-token its metadata names.
+the token named by its actor.
 
 #### Scenario: An assistant calls a tool
 
 - WHEN an assistant calls a tool with a token
 - THEN the entry names the token as the actor, its creator as the on-behalf-of user and the
   creator's role, and the owner sees the call under that token's name and prefix
-
-#### Scenario: A call recorded before the token was the actor
-
-- WHEN an entry names its token only in `metadata.apiTokenId`
-- THEN the owner still sees the call under that token
 
 <!-- prettier-ignore -->
 Enforced by: `apps/web/features/mcp/__tests__/mcpExposure.integration.test.ts` `apps/web/features/settings/mcp/__tests__/queries.integration.test.ts`

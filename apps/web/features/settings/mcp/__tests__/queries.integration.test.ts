@@ -1,9 +1,6 @@
 import { expect, test } from "vitest"
 
-import { buildAuditRow, writeAuditEntry } from "@/lib/audit"
-import { insertAuditRowWithDrizzle } from "@/lib/audit/drizzleInsert"
-
-import { auditLogs } from "@/database/schema"
+import { writeAuditEntry } from "@/lib/audit"
 
 import { makeApiToken, makeSettings, makeUser } from "@/tests/factories"
 import { database } from "@/tests/integration/database"
@@ -41,27 +38,22 @@ test("shows a tool call under the token that made it", async () => {
   ])
 })
 
-// Entries written before the token was the actor name it only in their metadata, and an insert-only
-// table keeps them that way: `0015_reshape_audit_logs.sql` copied them as their creator's `user`
-// actor. The writer no longer builds that metadata, so the row is built and then given it.
-test("shows a tool call recorded before the token was its actor under that token", async () => {
+test("lists a tool call without a token name when its actor matches no token", async () => {
   await makeSettings({ mcpEnabled: true })
 
   const user = await makeUser()
-  const token = await makeApiToken({ createdByUserId: user.id, name: "Desk assistant" })
-  const row = buildAuditRow("mcp.tool.called", {
-    actor: { type: "user", userId: user.id, sessionId: null, roles: ["owner"], authMethod: null },
-    metadata: toolCall
-  })
 
-  await insertAuditRowWithDrizzle(database, auditLogs, {
-    ...row,
-    metadata: { apiTokenId: token.id, ...toolCall }
-  })
+  for (const tokenId of [crypto.randomUUID(), "not-a-uuid"]) {
+    await writeAuditEntry(database, "mcp.tool.called", {
+      actor: { type: "api_token", tokenId, createdByUserId: user.id, roles: ["owner"] },
+      metadata: toolCall
+    })
+  }
 
   const page = await getMcpSettingsPageData()
 
   expect(page.toolCalls).toEqual([
-    expect.objectContaining({ tool: "list_clients", tokenName: "Desk assistant" })
+    expect.objectContaining({ tool: "list_clients", tokenName: null, tokenPrefix: null }),
+    expect.objectContaining({ tool: "list_clients", tokenName: null, tokenPrefix: null })
   ])
 })

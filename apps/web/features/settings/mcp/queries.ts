@@ -1,4 +1,4 @@
-import { desc, eq, sql } from "drizzle-orm"
+import { and, desc, eq, sql } from "drizzle-orm"
 
 import { env } from "@/lib/config/env"
 
@@ -39,10 +39,9 @@ export async function getMcpSettingsPageData(): Promise<McpSettingsPageData> {
   }
 }
 
-// The token is the entry's `api_token` actor. An entry written before the token became the actor
-// names it only in `metadata.apiTokenId`, and the table is insert-only, so that key is read for an
-// entry with no such actor. The id is joined as text rather than cast to a uuid, so a row written
-// by something else can never fail the whole read.
+// `audit_logs.actor_id` is free text with no foreign key, so the token's id is compared as text: a
+// cast to uuid would fail the whole read on one actor id that is not a uuid. The left join keeps a
+// call whose actor matches no token, listed without a token name.
 async function listRecentMcpToolCalls(): Promise<McpToolCallRow[]> {
   return database
     .select({
@@ -55,7 +54,7 @@ async function listRecentMcpToolCalls(): Promise<McpToolCallRow[]> {
     .from(auditLogs)
     .leftJoin(
       apiTokens,
-      sql`${apiTokens.id}::text = CASE WHEN ${auditLogs.actorType} = 'api_token' THEN ${auditLogs.actorId} ELSE ${auditLogs.metadata} ->> 'apiTokenId' END`
+      and(eq(auditLogs.actorType, "api_token"), eq(auditLogs.actorId, sql`${apiTokens.id}::text`))
     )
     .where(eq(auditLogs.event, MCP_TOOL_CALLED_EVENT))
     .orderBy(desc(auditLogs.createdAt))

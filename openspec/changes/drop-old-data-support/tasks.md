@@ -54,7 +54,7 @@ Integration tests use the test services only (`docker-compose.test.yml`).
     `apps/web/scripts/core/restore/auditTrail.ts`.
   - Done when: the pre-restore trail is replayed with no table check, and the restore tests pass.
   - Verify: the restore unit and integration tests
-- [ ] 6. Name a tool call's token only by its actor (F3)
+- [x] 6. Name a tool call's token only by its actor (F3)
   - Do: in `apps/web/features/settings/mcp/queries.ts` join `api_tokens` on the `api_token` actor
     only. Remove the test of the metadata branch, the `apiTokenId` assertion in
     `mcp/__tests__/mcpExposure.integration.test.ts`, and the sentence and scenario of the
