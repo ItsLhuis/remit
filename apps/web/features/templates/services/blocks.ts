@@ -61,9 +61,8 @@ export function flattenBlocks(blocks: readonly Block[]): Block[] {
   )
 }
 
-// Every block spawns at the minimum size its content needs, never full width. Exported for
-// normalizeBlocks.ts, whose migrators fall back to these same defaults.
-export const NATURAL_HEIGHTS: Record<AddableBlockType, number> = {
+// Every block spawns at the minimum size its content needs, never full width.
+const NATURAL_HEIGHTS: Record<AddableBlockType, number> = {
   text: 32,
   image: 160,
   table: 160,
@@ -71,7 +70,7 @@ export const NATURAL_HEIGHTS: Record<AddableBlockType, number> = {
   shape: 96
 }
 
-export const NATURAL_WIDTHS: Record<AddableBlockType, number> = {
+const NATURAL_WIDTHS: Record<AddableBlockType, number> = {
   text: 240,
   image: 160,
   table: 480,
@@ -79,7 +78,7 @@ export const NATURAL_WIDTHS: Record<AddableBlockType, number> = {
   shape: 160
 }
 
-export const CHILD_NATURAL_SIZES: Record<FrameChildType, Size> = {
+const CHILD_NATURAL_SIZES: Record<FrameChildType, Size> = {
   text: { width: 160, height: 32 },
   image: { width: 96, height: 96 },
   shape: { width: 120, height: 96 },

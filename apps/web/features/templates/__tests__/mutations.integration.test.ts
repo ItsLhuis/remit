@@ -323,7 +323,7 @@ describe("template mutations", () => {
     expect("data" in result).toBe(true)
   })
 
-  test("rejects a legacy block type on the strict write path", async () => {
+  test("rejects a save with a block type outside the write schema", async () => {
     const { updateTemplate } = await import("../mutations")
 
     const template = await makeTemplate({ type: "invoice", name: "Draft" })
@@ -468,89 +468,20 @@ describe("template mutations", () => {
     expect(row?.blocks).toEqual([])
   })
 
-  test("normalizes a legacy frameless row (original list model) into stacked rectangles on read", async () => {
+  test("opens a stored template as saved, and one whose blocks do not parse as an empty canvas", async () => {
     const { getTemplateForEdit } = await import("../queries")
 
-    const template = await makeTemplate({
-      type: "invoice",
-      blocks: [
-        { id: "h", type: "heading", content: { text: "Hi", level: 1 } },
-        { id: "t", type: "text", content: { html: "<p>Body</p>" } }
-      ]
-    })
+    const block = { id: "t", type: "text", content: { html: "<p>Body</p>" }, ...flags }
+    const saved = { ...block, layout: rect(32, 40) }
 
-    const editorData = await getTemplateForEdit({ id: template.id })
+    const readable = await makeTemplate({ type: "invoice", blocks: [saved] })
+    const unreadable = await makeTemplate({ type: "invoice", blocks: [block] })
 
-    expect(editorData?.blocks.map((block) => block.id)).toEqual(["h", "t"])
-    expect(editorData?.blocks[0]?.type).toBe("text")
-    expect(editorData?.blocks[0]?.layout).toMatchObject({ x: 0, y: 0 })
-    expect(editorData?.blocks[1]?.layout.y).toBeGreaterThan(0)
-    expect(editorData?.pageSettings).toEqual(DEFAULT_PAGE_SETTINGS)
-  })
+    const readableData = await getTemplateForEdit({ id: readable.id })
+    const unreadableData = await getTemplateForEdit({ id: unreadable.id })
 
-  test("rewrites stored structured blocks into primitives on read", async () => {
-    const { getTemplateForEdit } = await import("../queries")
-
-    const template = await makeTemplate({
-      type: "invoice",
-      blocks: [
-        {
-          id: "head",
-          type: "header",
-          layout: { slot: "header", row: 0, column: 0, width: null, height: null },
-          content: { title: "Invoice" }
-        },
-        {
-          id: "items",
-          type: "line_items",
-          layout: { slot: "body", row: 0, column: 0, width: null, height: null },
-          content: { showTax: true }
-        },
-        {
-          id: "notes",
-          type: "notes",
-          layout: { slot: "body", row: 1, column: 0, width: null, height: null },
-          content: { text: "Thank you" }
-        }
-      ]
-    })
-
-    const editorData = await getTemplateForEdit({ id: template.id })
-
-    expect(editorData?.blocks.map((block) => ({ id: block.id, type: block.type }))).toEqual([
-      { id: "head", type: "text" },
-      { id: "notes", type: "text" }
-    ])
-  })
-
-  test("normalizes a legacy freeform-canvas row to its frame rectangle on read", async () => {
-    const { getTemplateForEdit } = await import("../queries")
-
-    const template = await makeTemplate({
-      type: "invoice",
-      blocks: [
-        {
-          id: "lower",
-          type: "text",
-          content: { html: "<p>Body</p>" },
-          frame: { x: 32, y: 400, width: 400, height: 96 }
-        },
-        {
-          id: "upper",
-          type: "heading",
-          content: { text: "Hi", level: 1 },
-          frame: { x: 32, y: 40, width: 400, height: 48 }
-        }
-      ]
-    })
-
-    const editorData = await getTemplateForEdit({ id: template.id })
-
-    const upper = editorData?.blocks.find((block) => block.id === "upper")
-    const lower = editorData?.blocks.find((block) => block.id === "lower")
-
-    expect(upper?.type).toBe("text")
-    expect(upper?.layout).toEqual({ x: 32, y: 40, width: 400, height: 48 })
-    expect(lower?.layout).toEqual({ x: 32, y: 400, width: 400, height: 96 })
+    expect(readableData?.blocks).toEqual([saved])
+    expect(readableData?.pageSettings).toEqual(DEFAULT_PAGE_SETTINGS)
+    expect(unreadableData?.blocks).toEqual([])
   })
 })

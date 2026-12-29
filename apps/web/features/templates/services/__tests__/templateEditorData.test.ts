@@ -14,6 +14,8 @@ function makeRow(overrides: Partial<StoredTemplateRow> = {}): StoredTemplateRow 
         id: "a",
         type: "text",
         layout: { x: 0, y: 0, width: 240, height: 32 },
+        hidden: false,
+        locked: false,
         content: { html: "Thanks for your business" }
       }
     ],
@@ -35,13 +37,13 @@ describe("toTemplateEditorData", () => {
     expect(data.isDefault).toBe(true)
   })
 
-  test("opens as an empty canvas when the stored blocks no longer parse", () => {
+  test("opens as an empty canvas when the stored blocks do not parse", () => {
     const data = toTemplateEditorData(makeRow({ blocks: [{ id: "a", type: "hologram" }] }))
 
     expect(data.blocks).toEqual([])
   })
 
-  test("falls back to the default page settings when the stored ones no longer parse", () => {
+  test("falls back to the default page settings when the stored ones do not parse", () => {
     const data = toTemplateEditorData(makeRow({ pageSettings: { margins: "wide" } }))
 
     expect(data.pageSettings).toEqual(DEFAULT_PAGE_SETTINGS)

@@ -229,10 +229,6 @@ const imageContentSchema = z.object({
     })
 })
 
-export const spacerContentSchema = z.object({
-  size: z.enum(["sm", "md", "lg"])
-})
-
 export const shapeContentSchema = z.object({
   variant: z.enum(["rectangle", "ellipse", "line"])
 })

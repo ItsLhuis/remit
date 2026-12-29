@@ -9,7 +9,7 @@ itself do not count), and says how in its report. If something does produce it, 
 Migrations `0011` and `0015`, the `audit.log.reshaped` event and the replay tests are not touched.
 Integration tests use the test services only (`docker-compose.test.yml`).
 
-- [ ] 1. Read only today's template blocks (F1)
+- [x] 1. Read only today's template blocks (F1)
   - Do: in `apps/web/features/templates/`, cut `storedBlockSchemas.ts` and
     `services/normalizeBlocks.ts` to the block types and the absolute layout `blocksSchema` writes.
     The flow and legacy generations, the `heading`, `divider`, `spacer`, `box`, `header`, `footer`,
