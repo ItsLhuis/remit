@@ -7,7 +7,7 @@ organization route over HTTP.
 
 ## Status
 
-draft
+verified
 
 ## Requirements
 
@@ -63,6 +63,24 @@ server-side `auth.api.deleteOrganization` is refused with the code `ORGANIZATION
   kept
 
 Enforced by: `apps/web/lib/auth/__tests__/organizationRoutesClosed.integration.test.ts`
+
+### Requirement: Setup is a singleton enforced in the database
+
+The system SHALL hold at most one organization row and at most one settings row, each enforced by a
+one-row unique index, so two simultaneous first setups resolve to one and the outcome never depends
+on an application read.
+
+#### Scenario: A second organization cannot be stored
+
+- WHEN a second `organizations` row is inserted
+- THEN the insert is refused by the `uq_single_organization` unique index
+
+#### Scenario: A second settings row cannot be stored
+
+- WHEN a second `settings` row is inserted
+- THEN the insert is refused by the `uq_single_settings` unique index
+
+Enforced by: `apps/web/database/__tests__/instanceSingletons.integration.test.ts`
 
 ### Requirement: Registration is admitted only for the first owner or a proven invitation
 
@@ -248,7 +266,7 @@ a guard the database already makes.
 
 ## Known limits
 
-If the first registration claims the `instance` row but the user creation that follows it fails, the
-row persists with no owner, so the next visit shows the login page and no one can sign in. The
-remedy is to reinstall, per `docs/operations/INSTALL.md`; this is accepted operational behaviour,
-not a tracked gap.
+- GAP-188: if the first registration claims the `instance` row but the user creation that follows it
+  fails, the row persists with no owner, so the next visit shows the login page and no one can sign
+  in; the remedy is to reinstall, per `docs/operations/INSTALL.md` (owner: see
+  `openspec/backlog.md`).

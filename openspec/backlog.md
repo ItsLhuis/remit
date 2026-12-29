@@ -7,44 +7,41 @@ The single register of what comes next and of every known gap. `next-step` reads
 
 Ordered; the first entry is next. Each entry is a change name and one line.
 
-1. `close-instance-ownership` - sign-up only for the first user or a pending invitation, one
-   organization per instance created only by setup, roles read from that organization only, all
-   enforced on the server.
-2. `drop-old-data-support` - remove everything that supports data or versions from before the first
+1. `drop-old-data-support` - remove everything that supports data or versions from before the first
    release, the Unreleased upgrade notes included.
-3. `audit-amount-currency` - every audit entry that holds an amount also records its currency.
-4. `billed-work-integrity` - an expense cannot change while it is being billed, removing billed work
+2. `audit-amount-currency` - every audit entry that holds an amount also records its currency.
+3. `billed-work-integrity` - an expense cannot change while it is being billed, removing billed work
    from a draft invoice makes it billable again, and a time entry keeps its rate unless its project,
    task or own rate changes.
-5. `small-money-fixes` - retainers take fractions of an hour, amount hints follow the currency, a
+4. `small-money-fixes` - retainers take fractions of an hour, amount hints follow the currency, a
    client billed only in other currencies is not shown as inactive, a zero discount has no minus
    sign, an empty discount value says why Save is disabled, and a new document takes the currency of
    its project, then of its client, then the default.
-6. `small-list-fixes` - the sort of a project's invoice and proposal tables works, a list with an
+5. `small-list-fixes` - the sort of a project's invoice and proposal tables works, a list with an
    amount filter opens on the page asked for, a running time entry can be deleted from its row menu,
    and a duplicate value shows its own message.
-7. `complete-agent-rules` - the rules say from when a breaking API change needs `/api/v2`, name the
+6. `complete-agent-rules` - the rules say from when a breaking API change needs `/api/v2`, name the
    test helpers for stored amounts and interleaved transactions, and require named columns in reads
    of `settings` and `clients`.
-8. `legal-entities` - entities with settings split from the singleton, `entity_id` with composite
+7. `legal-entities` - entities with settings split from the singleton, `entity_id` with composite
    keys that include the future partition key, a mandatory entity predicate (X1, R9-4, C7-9).
-9. `parties` - parties, roles, contact points, addresses, tax identifiers, party accounts and
+8. `parties` - parties, roles, contact points, addresses, tax identifiers, party accounts and
    relationships replace clients, contacts and leads, with deals on pipelines (D4, R2-1 to R2-3,
    R2-10 steps 1-7).
-10. `issuance-series` - series per entity and document type, numbers claimed at issuance, immutable
-    issued snapshots behind triggers no migration may disable (D6, R5-2, R12-10).
-11. `ledger-books` - first ledger schema: accounts, roles, journals, entries and lines carrying the
+9. `issuance-series` - series per entity and document type, numbers claimed at issuance, immutable
+   issued snapshots behind triggers no migration may disable (D6, R5-2, R12-10).
+10. `ledger-books` - first ledger schema: accounts, roles, journals, entries and lines carrying the
     book column, with `ledger_books` primary, tax and IFRS (D2, R7-1, R7-Q4).
-12. `audit-chain-hardening` - key retirement on rotation, every rotated key kept across a restore,
+11. `audit-chain-hardening` - key retirement on rotation, every rotated key kept across a restore,
     an atomic `rotate-key` that works on a read-only key mount, anchor-line ordering across dropped
     connections, fork lines across anchor sources, an operator-set stall threshold, recovery from a
     restore stopped by an unverified chain, and archive manifests signed whole, content digests
     included, with the audit key. Restore must then refuse unsigned manifests and unknown keys
     unless the operator explicitly overrides, or a holder of the encryption key could strip the
     signature or sign with a key of their own. The proposal settles how a move to a new host works.
-13. `rename-minor-units` - rename `*Cents` identifiers and `*_cents` columns, which hold ISO 4217
+12. `rename-minor-units` - rename `*Cents` identifiers and `*_cents` columns, which hold ISO 4217
     minor units and not always cents, before the baseline fixes the names.
-14. `migration-squash` - fresh baseline after every one-way door, hand-written schema SQL appended
+13. `migration-squash` - fresh baseline after every one-way door, hand-written schema SQL appended
     unchanged, data corrections dropped, CI schema-equivalence check, every database rebuilt;
     scheduled by the owner (D11, R12-9, C12-4). It drops `0011_settle_credited_invoices.sql` and
     `0015_reshape_audit_logs.sql`, the `audit.log.reshaped` event (`apps/web/lib/audit/events.ts`),
@@ -59,187 +56,187 @@ Ordered; the first entry is next. Each entry is a change name and one line.
     the `audit-trail` requirement "The audit log is ordered and cannot be rewritten" keeps a
     live-schema test before `contractMigration.integration.test.ts` goes. A restore of a pre-squash
     archive is then refused as an unknown schema, which is right only before the first release.
-15. `spike-pdf-rendering` - P1 Chromium plus an in-worker conformance step against P2 Gotenberg 9 on
+14. `spike-pdf-rendering` - P1 Chromium plus an in-worker conformance step against P2 Gotenberg 9 on
     real templates, scored by veraPDF for PDF/A-3 and PDF/UA-1 (FR5, R4-8, R4-Q8).
-16. `spike-fiscal-issuer` - provider-neutral fiscal-issuer adapter with InvoiceXpress as its first
+15. `spike-fiscal-issuer` - provider-neutral fiscal-issuer adapter with InvoiceXpress as its first
     instance: pending issue, idempotency, provider number, ATCUD, QR and PDF (D13, N4, R14-1,
     R14-2).
-17. `scope-text-amendments` - apply the accepted text amendments to rules, AGENTS.md and the
+16. `scope-text-amendments` - apply the accepted text amendments to rules, AGENTS.md and the
     architecture docs: C5-1, C5-2, C5-5, C6-1, C6-3, C6-6, C7-1, C7-3, C7-4, C11-1, C11-2, C12-1,
     C12-2, C12-7, C4-2, C4-5, C3-6, the Group 1 and 4 repo conflicts, D1's meaning of instance on
     shared fleet services (C9-1, FR3), the bulk email stream rule (C10-4, R10-5), the 7.8 EAA text
     (C13-2), the MFA policy wording (C9-2 to C9-4, R9-3) and the licence (AGPL-3.0, MIT for
     `packages/sdk`) in the docs.
-18. `country-neutrality-check` - CI fails on a country code or country rule in `packages/core` (N2).
-19. `contract-signing-sessions` - one link per signer, emailed code, document hash and consent
+17. `country-neutrality-check` - CI fails on a country code or country rule in `packages/core` (N2).
+18. `contract-signing-sessions` - one link per signer, emailed code, document hash and consent
     version on the signature row, replacing the shared signing link (R4-3, R4-Q1).
-20. `migration-discipline` - expand and contract, `lock_timeout`, a lint on generated SQL and
+19. `migration-discipline` - expand and contract, `lock_timeout`, a lint on generated SQL and
     concurrent index builds, written into the database rule (R13-6).
-21. `accessibility-gate` - axe in Playwright on every route and dialog state, keyboard E2E for
+20. `accessibility-gate` - axe in Playwright on every route and dialog state, keyboard E2E for
     primary flows, the current findings fixed, the house standard of WCAG 2.2 AA plus 2.4.13 Focus
     Appearance and 44 px mobile targets through the design gate (R13-3, R13-Q4).
-22. `job-queues` - pg-boss on Postgres, the queue `spike-job-queue` chose (BullMQ on its Postgres
+21. `job-queues` - pg-boss on Postgres, the queue `spike-job-queue` chose (BullMQ on its Postgres
     backend recorded as the fallback only), with Redis removed from the default instance, a queue
     per workload class, per-queue concurrency, fairness groups and one explicit pool size per
     process (D12, R13-7, R13-8).
-23. `command-layer-outbox` - one typed command registry behind app, API and jobs, each command
+22. `command-layer-outbox` - one typed command registry behind app, API and jobs, each command
     writing its outbox rows and idempotency record in its own transaction (D7, R11-1, R11-2, R11-4).
-24. `observability-tracing` - W3C trace context through requests, jobs and outbox rows, trace ids in
+23. `observability-tracing` - W3C trace context through requests, jobs and outbox rows, trace ids in
     logs, OTLP export off by default, Prometheus kept, example alerts and dashboard documented, no
     bundled observability stack (8.4, R13-9, R13-Q8).
-25. `authorization-catalog` - code-defined permission catalog, custom roles, scoped assignments with
+24. `authorization-catalog` - code-defined permission catalog, custom roles, scoped assignments with
     `can()` and its SQL twin, separation of duties as data (D3, R9-2, R9-3, C6-5).
-26. `mfa-policy` - MFA policy layer, passkeys as a factor, step-up on flagged permissions, SSO trust
+25. `mfa-policy` - MFA policy layer, passkeys as a factor, step-up on flagged permissions, SSO trust
     (Group 5 MFA policy, R9-5).
-27. `enterprise-sso` - OIDC and SAML single sign-on and SCIM provisioning with group-to-role
+26. `enterprise-sso` - OIDC and SAML single sign-on and SCIM provisioning with group-to-role
     projection on the workforce instance, managed only by administrators at instance level (R9-1,
     R9-8, FR4).
-28. `approval-engine` - one approval engine with levels, thresholds, delegation and different
+27. `approval-engine` - one approval engine with levels, thresholds, delegation and different
     principals per level (R6-14, R6-Q7).
-29. `tax-engine` - tax regimes, codes, dated rates, exemption reasons and determination rules as
+28. `tax-engine` - tax regimes, codes, dated rates, exemption reasons and determination rules as
     pack data, withholding and cash-basis VAT, the generic baseline pack (4.5, N1, R8 R-3, R-5 to
     R-7).
-30. `fx-rates` - insert-only rate table, opt-in ECB source, manual override with reason, FX snapshot
+29. `fx-rates` - insert-only rate table, opt-in ECB source, manual override with reason, FX snapshot
     at issuance (R8 R-4).
-31. `document-model` - document types with typed links, line tables per document type and a typed
+30. `document-model` - document types with typed links, line tables per document type and a typed
     template registry replacing the enum (R5-1, C6-7, R4-10).
-32. `invoice-corrections` - credit and debit notes, late fees and interest as separate documents,
+31. `invoice-corrections` - credit and debit notes, late fees and interest as separate documents,
     cancellation only where a pack allows (D6, R5-3, R5-Q11).
-33. `ledger-posting` - posting rules as versioned data inside the issuing command, generic chart,
+32. `ledger-posting` - posting rules as versioned data inside the issuing command, generic chart,
     opening balances, periods, locks and close, the statutory-books setting (R7-2 to R7-4, R7-Q3).
-34. `payments-allocation` - provider-neutral payment layer, allocation across invoices, customer
+33. `payments-allocation` - provider-neutral payment layer, allocation across invoices, customer
     credit, refunds, disputes and payouts (R5-9 to R5-12, R5-Q2, R5-Q3).
-35. `en16931-peppol-base` - issued snapshot satisfying EN 16931 with UBL and CII serializers, the
+34. `en16931-peppol-base` - issued snapshot satisfying EN 16931 with UBL and CII serializers, the
     first curated pack (N3, R8 R-8).
-36. `fiscal-issuer-portugal` - production O2 issuance for Portuguese entities and the PT pack data
+35. `fiscal-issuer-portugal` - production O2 issuance for Portuguese entities and the PT pack data
     (D13, R14-2, R14-3, R4-Q14).
-37. `party-erasure-retention` - pseudonymizing erasure replacing the hard delete, retention rules
+36. `party-erasure-retention` - pseudonymizing erasure replacing the hard delete, retention rules
     and profiles without the 3650-day cap, legal holds (D8, R12-2 to R12-4, R14-5).
-38. `restore-guard` - after a restore close every series, re-enter in recovery series, replay
+37. `restore-guard` - after a restore close every series, re-enter in recovery series, replay
     erasures and count restores (8.3, R14-4, R12-6).
-39. `i18n-json-catalogs` - catalogs as i18next JSON with ICU in `packages/i18n`, types generated
+38. `i18n-json-catalogs` - catalogs as i18next JSON with ICU in `packages/i18n`, types generated
     from the source locale, Weblate-ready; English and European Portuguese first, then French,
     German and Spanish, plus one right-to-left language through the design gate (7.7, R13-11,
     R13-Q7).
-40. `intake-submissions` - X2 intake endpoints with unconfirmed records and the X2 rule in the
+39. `intake-submissions` - X2 intake endpoints with unconfirmed records and the X2 rule in the
     security and routes rules (X2, R2-7).
-41. `party-dedup-consent` - duplicate queue and merge, consent per person and purpose, suppression
+40. `party-dedup-consent` - duplicate queue and merge, consent per person and purpose, suppression
     per address, tax-ID validation through VIES (R2-4, R2-5, R2-Q6).
-42. `notifications-engine` - notification catalog, layered preferences, per-user read state,
+41. `notifications-engine` - notification catalog, layered preferences, per-user read state,
     delivery from the outbox, localised at delivery (6.5, R10-9 to R10-11).
-43. `outbound-email-streams` - Remit-owned message ids and threads, separate transactional and bulk
+42. `outbound-email-streams` - Remit-owned message ids and threads, separate transactional and bulk
     streams, one suppression list (R10-5).
-44. `projects-time` - projects without a client, members, `own` and `project` scopes, non-project
+43. `projects-time` - projects without a client, members, `own` and `project` scopes, non-project
     time, two durations, cost rates and rounding (R3-16 steps 1-2, R3-Q1, R3-Q2, R3-Q7).
-45. `business-calendar` - one working-time service with work schedules and holidays as data (R3-15).
-46. `timesheets` - timesheets per person and week with approval steps, lock with grace and adjusting
+44. `business-calendar` - one working-time service with work schedules and holidays as data (R3-15).
+45. `timesheets` - timesheets per person and week with approval steps, lock with grace and adjusting
     entries (R3-6, R3-Q5, R3-Q6).
-47. `calendar-model` - iCalendar-compatible events, invitations and ICS feeds in and out, with the
+46. `calendar-model` - iCalendar-compatible events, invitations and ICS feeds in and out, with the
     money-and-dates rule amended (R3-12, R3-13 K1-K3, C3-5).
-48. `booking-pages` - booking pages on intake, slot holds, a per-host lock, emailed-code manage
+47. `booking-pages` - booking pages on intake, slot holds, a per-host lock, emailed-code manage
     links (R3-14, R3-Q10, R3-Q11).
-49. `catalog-pricing` - products, bundles and kits, variants, UoM, price lists with most-specific
+48. `catalog-pricing` - products, bundles and kits, variants, UoM, price lists with most-specific
     rules and snapshots (2.1, R5-6, C6-6).
-50. `block-editor` - one block schema and registry with per-surface allowlists (R10-7).
-51. `proposal-revisions` - immutable revisions sharing the number, option groups and recorded
+49. `block-editor` - one block schema and registry with per-surface allowlists (R10-7).
+50. `proposal-revisions` - immutable revisions sharing the number, option groups and recorded
     selection (R4-1, R4-Q4, R4-Q5).
-52. `signature-requests` - several signers, order, reminders, expiry, counter-signature, evidence
+51. `signature-requests` - several signers, order, reminders, expiry, counter-signature, evidence
     log, assurance A1-A6 and sealing (R4-2, R4-4, R4-5, R4-7, C4-6, C4-7).
-53. `pdf-conformance` - the spike's renderer with conformance stage, pagination, fonts per locale
+52. `pdf-conformance` - the spike's renderer with conformance stage, pagination, fonts per locale
     and veraPDF in CI (R4-8, R4-9, R4-Q9, R4-Q10).
-54. `sales-orders` - orders with versions, fulfilment, returns, deposits and progress billing (R5-4,
+53. `sales-orders` - orders with versions, fulfilment, returns, deposits and progress billing (R5-4,
     R5-5).
-55. `subscriptions` - plans with versions, proration, billed periods, usage metering and revenue
+54. `subscriptions` - plans with versions, proration, billed periods, usage metering and revenue
     schedules (R5-7, R5-8, R5-Q4, R5-Q5).
-56. `dunning` - dunning policies as data with reminders by default (R5-13, R5-Q11).
-57. `sepa-files` - pain.001 and pain.008 with mandates held encrypted for own-bank collection
+55. `dunning` - dunning policies as data with reminders by default (R5-13, R5-Q11).
+56. `sepa-files` - pain.001 and pain.008 with mandates held encrypted for own-bank collection
     (R5-14, C5-1, R5-Q7).
-58. `bank-reconciliation` - bank accounts, camt.053/052/054, CSV, OFX, MT940 and BAI2 import,
+57. `bank-reconciliation` - bank accounts, camt.053/052/054, CSV, OFX, MT940 and BAI2 import,
     reconciliation engine (R7-9, R7-11, C7-3).
-59. `chart-packs-year-end` - chart packs PT SNC and generic then FR, DE, ES, the year-end pack
+58. `chart-packs-year-end` - chart packs PT SNC and generic then FR, DE, ES, the year-end pack
     (R7-5, R7-6, R7-Q7).
-60. `procurement` - purchase requests and orders, receipts, vendor bills frozen at posting, matching
+59. `procurement` - purchase requests and orders, receipts, vendor bills frozen at posting, matching
     and holds, payables (R6-1 to R6-5).
-61. `expenses` - expense items as the unit of approval, mileage and per-diem packs, opt-in OCR (R6-6
+60. `expenses` - expense items as the unit of approval, mileage and per-diem packs, opt-in OCR (R6-6
     to R6-8).
-62. `inventory` - insert-only stock moves, valuation layer, reservations, lots and serials, reorder
+61. `inventory` - insert-only stock moves, valuation layer, reservations, lots and serials, reorder
     rules, kits (R6-9 to R6-12, R6-16).
-63. `file-library` - document library on per-type link tables, grants with expiry, malware scanning
+62. `file-library` - document library on per-type link tables, grants with expiry, malware scanning
     state machine (6.1, R10-2, R10-3).
-64. `inbound-email` - one inbound pipeline with aliases per consumer and verified provider
+63. `inbound-email` - one inbound pipeline with aliases per consumer and verified provider
     signatures (X4, R10-4).
-65. `portal-accounts` - external principals, access rows and assurance tiers for client and supplier
+64. `portal-accounts` - external principals, access rows and assurance tiers for client and supplier
     portals (D5, R10-1, R6-15).
-66. `hosted-checkout` - catalog and checkout with webhook-confirmed completion in a separate process
+65. `hosted-checkout` - catalog and checkout with webhook-confirmed completion in a separate process
     (2.4, R5-16, C5-2).
-67. `support-ticketing` - tickets, queues, SLAs on the business calendar, ticket time drawn from
+66. `support-ticketing` - tickets, queues, SLAs on the business calendar, ticket time drawn from
     retainers (6.4, R10-6, R10-8).
-68. `knowledge-base` - internal wiki and public help center on the block editor (6.2).
-69. `marketing-campaigns` - segments, campaigns and sequences on the party model and the bulk stream
+67. `knowledge-base` - internal wiki and public help center on the block editor (6.2).
+68. `marketing-campaigns` - segments, campaigns and sequences on the party model and the bulk stream
     (6.6, R2-8).
-70. `public-api-v2` - OAuth provider, scope grammar, cursor pagination, deprecation headers, OpenAPI
+69. `public-api-v2` - OAuth provider, scope grammar, cursor pagination, deprecation headers, OpenAPI
     (R11-5, R11-6, C11-5).
-71. `webhooks-v2` - outbox-driven webhooks with a 27-hour retry schedule and subscription API
+70. `webhooks-v2` - outbox-driven webhooks with a 27-hour retry schedule and subscription API
     (R11-7, R11-Q3).
-72. `mcp-write-tools` - MCP tools generated from commands, tier 3 off and confirmed per call
+71. `mcp-write-tools` - MCP tools generated from commands, tier 3 off and confirmed per call
     (R11-Q6).
-73. `custom-fields` - typed custom fields with data classes and custom objects (R11-9).
-74. `search-read-model` - one permission-filtered Postgres search read model and command palette
+72. `custom-fields` - typed custom fields with data classes and custom objects (R11-9).
+73. `search-read-model` - one permission-filtered Postgres search read model and command palette
     (7.3, R11-10).
-75. `reporting-bi` - saved and scheduled reports, the privileged `reporting` schema and Parquet
+74. `reporting-bi` - saved and scheduled reports, the privileged `reporting` schema and Parquet
     (7.2, R11-11, C11-1).
-76. `import-export` - importers with dry run and batch undo, versioned export schema, round-trip CI
+75. `import-export` - importers with dry run and batch undo, versioned export schema, round-trip CI
     test (R11-12, R12-7, R1-5, R1-6, R12-Q9).
-77. `workflows` - declarative workflows as service principals with versions and waitpoints (7.1,
+76. `workflows` - declarative workflows as service principals with versions and waitpoints (7.1,
     R11-8).
-78. `dsr-workflow` - data-subject request cases with deadlines and subject packages, GDPR and UK
+77. `dsr-workflow` - data-subject request cases with deadlines and subject packages, GDPR and UK
     first (R12-5, R12-Q10).
-79. `ai-assistance` - AI adapter with data-class gate, proposals only and an `ai_calls` log (7.10,
+78. `ai-assistance` - AI adapter with data-class gate, proposals only and an `ai_calls` log (7.10,
     R11-13, C11-4).
-80. `people-leave` - people as party roles with employments and a leave ledger with privacy layers
+79. `people-leave` - people as party roles with employments and a leave ledger with privacy layers
     (R3-8, R3-9).
-81. `capacity` - work schedules, allocations, tentative states and a daily read model (R3-7).
-82. `project-planning` - dependencies, milestones, recurrence, templates and timeline (R3-2, R3-3).
-83. `calendar-provider-sync` - CalDAV, Google and Microsoft sync with setup guides (X3, R3-13
+80. `capacity` - work schedules, allocations, tentative states and a daily read model (R3-7).
+81. `project-planning` - dependencies, milestones, recurrence, templates and timeline (R3-2, R3-3).
+82. `calendar-provider-sync` - CalDAV, Google and Microsoft sync with setup guides (X3, R3-13
     K4-K6).
-84. `payroll-export` - generic payroll export with mapping and journal import (5.2, R3-11).
-85. `recruitment` - openings, applications on the pipeline engine, scorecards and offers (R3-10,
+83. `payroll-export` - generic payroll export with mapping and journal import (5.2, R3-11).
+84. `recruitment` - openings, applications on the pipeline engine, scorecards and offers (R3-10,
     R2-9).
-86. `performance-reviews` - reviews and goals (5.1).
-87. `fixed-assets` - asset register per book with schedules, disposals and revaluation (4.3, R7-12).
-88. `budgets-forecast` - versioned budgets, controls at approval points and cash-flow forecast (4.4,
+85. `performance-reviews` - reviews and goals (5.1).
+86. `fixed-assets` - asset register per book with schedules, disposals and revaluation (4.3, R7-12).
+87. `budgets-forecast` - versioned budgets, controls at approval points and cash-flow forecast (4.4,
     R7-14).
-89. `fx-revaluation` - revaluation runs and a reporting currency computed at report time (R7-8,
+88. `fx-revaluation` - revaluation runs and a reporting currency computed at report time (R7-8,
     R7-Q11).
-90. `intercompany-consolidation` - mirrored intercompany documents and consolidation runs (4.6,
+89. `intercompany-consolidation` - mirrored intercompany documents and consolidation runs (4.6,
     R7-15).
-91. `bank-feeds` - provider-neutral feed adapter, EBICS first (R7-10, C7-2, C7-11).
-92. `leases` - lease register, IFRS 16 engine when an IFRS reporter needs it (R7-13, R7-Q13).
-93. `country-packs-fr-de-es-it` - curated packs for France, Germany, Spain and Italy in N3 order
+90. `bank-feeds` - provider-neutral feed adapter, EBICS first (R7-10, C7-2, C7-11).
+91. `leases` - lease register, IFRS 16 engine when an IFRS reporter needs it (R7-13, R7-Q13).
+92. `country-packs-fr-de-es-it` - curated packs for France, Germany, Spain and Italy in N3 order
     (N3, R1-7).
-94. `e-invoicing-transmission` - one transmission adapter for Peppol access points and national
+93. `e-invoicing-transmission` - one transmission adapter for Peppol access points and national
     platforms (R5-18).
-95. `pwa-shell` - manifest, service worker and push, with the read cache of the offline set (7.9,
+94. `pwa-shell` - manifest, service worker and push, with the read cache of the offline set (7.9,
     R13-10 step 1, R13-Q5).
-96. `offline-sync` - offline operation queue for time, expenses and receipts on the API; operations
+95. `offline-sync` - offline operation queue for time, expenses and receipts on the API; operations
     the server rejects go to a needs-attention list (R13-10 step 2, R13-Q5).
-97. `backup-pitr` - WAL archiving behind a tool-neutral adapter with monthly drills, on
+96. `backup-pitr` - WAL archiving behind a tool-neutral adapter with monthly drills, on
     automatically when a remote destination is configured in the agency and large-company presets,
     an option in the freelancer preset (8.3, R13-5, R13-Q2).
-98. `high-availability` - two app containers for rolling restarts and a read-replica path; hosted
+97. `high-availability` - two app containers for rolling restarts and a read-replica path; hosted
     availability published as monthly objectives (99.5 % freelancer, 99.9 % agency, 99.95 %
     dedicated large-company), not a contractual SLA with credits until hosted customers exist (8.3,
     R13-6, L15, R13-Q1).
-99. `control-plane` - `apps/control-plane` provisioning instances on shared fleet services (5.4,
+98. `control-plane` - `apps/control-plane` provisioning instances on shared fleet services (5.4,
     R9-7, R9-8).
-100. `hosted-billing` - hosted plans and meters billed from a Remit instance (5.5, R9-9).
-101. `hosted-offboarding` - Data Act notice, transition, retrieval and the legal archive package
+99. `hosted-billing` - hosted plans and meters billed from a Remit instance (5.5, R9-9).
+100. `hosted-offboarding` - Data Act notice, transition, retrieval and the legal archive package
      (R12-8, R12-Q7).
-102. `docs-site` - documentation site on Fumadocs (8.8, R13-12).
-103. `storefront-connectors` - Shopify, WooCommerce and Amazon order connectors (R5-17).
-104. `native-apps` - Expo (React Native) `apps/mobile` signing in to any instance by URL, after the
+101. `docs-site` - documentation site on Fumadocs (8.8, R13-12).
+102. `storefront-connectors` - Shopify, WooCommerce and Amazon order connectors (R5-17).
+103. `native-apps` - Expo (React Native) `apps/mobile` signing in to any instance by URL, after the
      PWA and the writable API, through the design gate (7.9, R13-10 step 3, R13-Q6).
-105. `resource-booking` - rooms and equipment booking and automatic scheduling by dependencies (1.6,
+104. `resource-booking` - rooms and equipment booking and automatic scheduling by dependencies (1.6,
      R3-16 step 14).
 
 ## Gaps
@@ -358,8 +355,6 @@ owner decision), or `accepted` (a known limit kept on purpose).
 | GAP-144 | `remit:audit rotate-key` needs write access to the key file's directory: on a read-only mount it fails or names a staged seed to move by hand, and under Compose an anchor log it creates is root's until `_create-audit-signing-key.sh` gives it back (`docs/operations/UPGRADE.md`)      | `audit-chain-hardening`     |
 | GAP-146 | `_create-audit-signing-key.sh` reports success but misses a key under Windows' Temp folder: Git Bash names it `/tmp/...`, which Docker Desktop resolves inside its own VM, so after `remit:audit rotate-key` the key stays root's and the worker restarts in a loop                        | `audit-chain-hardening`     |
 | GAP-147 | A holder of `REMIT_ENCRYPTION_KEY`, as `app` is, can alter a backup's invoices or files: its checkpoint covers only the audit log. Signing the manifest is not enough: restore accepts unsigned archives and only warns of an unknown key, so it must refuse both unless overridden        | `audit-chain-hardening`     |
-| GAP-148 | Anyone who reaches an instance can sign up, create an organization and become its `owner`: sign-up is open, organization creation has no limit (`apps/web/lib/auth/index.ts`), and `getCurrentRole` trusts the active organization's role (`apps/web/lib/auth/session.ts`)                 | `close-instance-ownership`  |
-| GAP-149 | Two first setups at the same time leave two settings rows and two organizations: neither has a one-row constraint (`apps/web/features/setup/mutations.ts`, `apps/web/features/setup/defaultCurrency.ts`, `apps/web/database/schema/settings.ts`)                                           | `close-instance-ownership`  |
 | GAP-150 | Invoice, late-fee, recurring-invoice and card-payment audit entries hold an amount and no currency, so a sealed 500 may be 5.00 EUR or 500 JPY and cannot be corrected later (`apps/web/lib/audit/events.ts`)                                                                              | `audit-amount-currency`     |
 | GAP-151 | The export of one client gives its default hourly rate with an empty currency when the client follows the instance default, which only the whole-instance export names (`apps/web/features/dataExport/services/exportSubgraphTables.ts`)                                                   | `import-export`             |
 | GAP-152 | An expense edited or deleted while it is being billed is stamped with other figures than its invoice line: neither side locks it (`apps/web/features/expenses/mutations.ts`, `apps/web/features/invoices/billing.ts`)                                                                      | `billed-work-integrity`     |
@@ -398,3 +393,4 @@ owner decision), or `accepted` (a known limit kept on purpose).
 | GAP-185 | With no settings row the SMTP form offers port 587 with secure on, a pairing that usually fails the TLS handshake; unverified against the transport (`apps/web/features/settings/email/queries.ts`)                                                                                        | owner                       |
 | GAP-186 | A missing merge value prints blank on a document, while `mergeFields.ts` says it shows its raw token (`apps/web/features/templates/services/mergeFields.ts`)                                                                                                                               | owner                       |
 | GAP-187 | Unverified: a lead reads as converted from `convertedAt` but converts again by `convertedToClientId`, and `updateTaskStatus` takes a column position outside a transaction (`apps/web/features/leads/`, `apps/web/features/tasks/`)                                                        | owner                       |
+| GAP-188 | A failed first registration leaves the `instance` claim with no owner, so the next visit shows the login page and no one can sign in; the operator reinstalls per `docs/operations/INSTALL.md` (`apps/web/lib/auth/registrationGate.ts`)                                                   | accepted                    |
