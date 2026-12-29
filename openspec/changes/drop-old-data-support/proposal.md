@@ -24,8 +24,9 @@ on) are that audit's, and each is described where it is used, so they read on th
     the `frame` rectangle, `slot`/`row`/`column`, `spacerContentSchema` and their tests go. The
     absolute path's quantize and clamp stay.
   - **F2** Backup archive format 2: restore reads format 3 only; the format 2 test and the docs and
-    comments that name format 2 go (`archive/README.md`, `header.ts`, `verifyAnchors.ts:24-25`,
-    `audit-verification` spec). Format 3's null checkpoint stays (K3).
+    comments that name format 2 go (`archive/README.md`, `header.ts`, `anchorSources.ts`,
+    `verifyAnchors.ts`, `docs/operations/RESTORE.md`, `audit-verification` spec). Format 3's null
+    checkpoint stays (K3).
   - **F3** The MCP settings page joins a tool call's token only through its `api_token` actor; the
     `metadata.apiTokenId` branch, its test, the `mcpExposure` assertion about it and the
     `audit-actors` spec text and scenario that require it go (N6).
@@ -44,11 +45,11 @@ on) are that audit's, and each is described where it is used, so they read on th
     The changelog gate and the `pnpm version:*` commands stay for that day. GAP-169 closes.
   - **B1** `remit:seed-demo` writes contract blocks in today's block shape (`text` blocks with
     absolute layouts), and a seed test parses every seeded contract's blocks with `blocksSchema`.
-  - **N1** Invoice and proposal readers stop finding the client through the project
-    (`documentData.ts`, `jobs.ts`, `pdfDocument.ts`, the `projectClients` aliases in the overview
-    queries, the `?? parent.clientId` fallbacks): `chk_*_project_requires_client` and `0002` already
-    make the row carry its project's client. Any other feature found with the same pattern while
-    implementing is included.
+  - **N1** Readers of invoices, proposals, contracts, credit notes, the dashboard and the reports
+    stop finding the client through the project (`getProjectClientId`, the `projectClients` aliases,
+    the coalesced client columns, the `?? parent.clientId` fallbacks):
+    `chk_*_project_requires_client` and `0002` already make the row carry its project's client. Any
+    other feature found with the same pattern while implementing is included.
   - **N2** The currency fallbacks on NOT NULL columns (invoices, proposals, recurring invoices,
     expenses) and the `defaultCurrency` parameters that only feed them go.
   - **N3** The dashboard types lead statuses and cadences as their enums; the unknown-value
@@ -57,6 +58,18 @@ on) are that audit's, and each is described where it is used, so they read on th
     `resolveResize` and helpers) and its tests go.
   - **N5** The documents-email reader takes the bucket from the upload row with no `public`
     fallback.
+  - **D1** `templates.is_system` goes, with a generated migration, and everything that reads it: the
+    rename lock, the delete refusal, the badge, the origin filter and the custom/system summary
+    count. Nothing writes it, so every template is a custom one and these controls can never show
+    anything. The owner approved removing them without a mockup.
+  - **D3** `remit:seed-demo` stores no `expired` contract: it seeds a `sent` contract whose
+    effective window has closed, which the app reads as expired. The comment that names a scheduled
+    job which does not exist says what the code does. The stored status itself stays for
+    `derive-contract-expiry`.
+  - **D4** `features/invoices/mutationContext.ts` stops re-exporting three names from
+    `invoiceWrites.ts`; their importers take them from where they live.
+  - **GAP-186** A missing merge value keeps printing blank; the `mergeFields.ts` comment that says
+    it shows its raw token is corrected.
   - Further findings of the same kind met while implementing, under the same proof: no current
     writer, seed, factory or fixture produces the data.
 - Out:
@@ -64,8 +77,9 @@ on) are that audit's, and each is described where it is used, so they read on th
     tests. Their instructions are in the `migration-squash` backlog entry, including the
     `audit_logs` guards and the live catalog check that must survive.
   - **K1 to K11** and the second pass's keep list: they stay, unchanged in behaviour.
-  - The bugs the audit found that are not old-data support: registered as GAP-183 to GAP-187.
-  - D1 to D4 below, unless the owner moves them in.
+  - The other bugs the audit found: GAP-183 (`small-money-fixes`), GAP-184
+    (`derive-contract-expiry`), GAP-185 and GAP-187 (`small-list-fixes`).
+  - **D2**: `clients.currency` becoming NOT NULL is `require-client-currency`.
 
 ## Capabilities touched
 
@@ -75,6 +89,9 @@ on) are that audit's, and each is described where it is used, so they read on th
 - Templates, backups and restore, the MCP settings page, the dashboard and the demo seed have no
   capability spec yet; their behaviour is stated in the code,
   `apps/web/scripts/core/archive/README.md` and `docs/operations/`.
+
+No design document: each removal stands alone, the three specs change only in wording, and the one
+UI change removes controls the owner approved removing, so there is no Gate 2.
 
 ## Spec impact
 
@@ -97,24 +114,8 @@ on) are that audit's, and each is described where it is used, so they read on th
 
 ## Open questions
 
-1. **D1. `templates.is_system`.** Nothing writes it, yet the rename lock, the delete refusal, the
-   "system" origin filter (which can only show zero), the badge and the summary read it.
-   Recommended: drop the column and its readers before the first release, in a separate change,
-   because it is a schema change with UI behind the design gate.
-2. **D2. `clients.currency` is nullable, and null means "follows the default".** No app writer has
-   ever stored null; only the test factory leaves it null; `currency-inheritance` and
-   `currency-changes` describe the null state. Recommended: make it NOT NULL before the first
-   release in a separate change, dropping the fallbacks, the spec text and about eight tests, rather
-   than adding a "follow default" choice to the form.
-3. **D3. Contracts keep a stored `expired` status that only seed-demo writes**, with an effective
-   window still open, under a comment naming a scheduled job that does not exist. Recommended: in
-   this change fix the comment and make the seed derive expiry as the app does; register stored
-   versus derived expiry as a gap for its own change.
-4. **D4. `features/invoices/mutationContext.ts:25-28` re-exports three names from
-   `invoiceWrites.ts`** for an import path a refactor replaced; five imports use it. It serves no
-   version, only code history. Recommended: remove it in this change and import from
-   `invoiceWrites.ts`.
+None. The owner answered D1 to D4 at Gate 1, and the answers are in the scope above.
 
 ## Gate 1
 
-pending
+approved
