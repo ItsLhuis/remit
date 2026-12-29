@@ -41,7 +41,6 @@ test("sorts the invoice list by the same outstanding amount each row prints", as
 
   const { rows } = await listInvoiceOverview(
     { ...parseInvoiceOverviewQuery({}), sort: [{ id: "outstanding", desc: true }] },
-    "EUR",
     new Date("2026-09-01T12:00:00.000Z")
   )
 

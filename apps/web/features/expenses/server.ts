@@ -11,7 +11,6 @@ export {
 
 export {
   getExpenseForEdit,
-  getExpensesDefaults,
   getExpensesPageData,
   listExpenses,
   listExpensesForExport,

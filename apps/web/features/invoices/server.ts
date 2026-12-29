@@ -19,7 +19,6 @@ export {
 } from "./invoiceWrites"
 
 export {
-  getInvoiceDefaults,
   getInvoiceDetail,
   getInvoiceEditorData,
   getInvoiceForEdit,

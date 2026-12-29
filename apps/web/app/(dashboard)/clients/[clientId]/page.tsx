@@ -46,7 +46,7 @@ const ClientDetailRoute = async ({ params }: ClientDetailRouteProps) => {
 
   const [projects, invoices] = await Promise.all([
     listProjectsByClient(clientId),
-    listInvoicesByClient(clientId, client.currency)
+    listInvoicesByClient(clientId)
   ])
 
   return (

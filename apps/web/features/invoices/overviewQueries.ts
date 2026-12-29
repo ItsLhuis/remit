@@ -100,10 +100,10 @@ type InvoiceOverviewRow = {
 export async function getInvoiceOverviewPageData(input: unknown): Promise<InvoiceOverviewPageData> {
   const query = parseInvoiceOverviewQuery(input)
   const now = new Date()
-  const defaults = await getInvoiceDefaults()
-  const [list, summary, filterOptions] = await Promise.all([
-    listInvoiceOverview(query, defaults.defaultCurrency, now),
-    getInvoiceOverviewSummary(defaults.defaultCurrency, now),
+  const [defaults, list, summary, filterOptions] = await Promise.all([
+    getInvoiceDefaults(),
+    listInvoiceOverview(query, now),
+    getInvoiceOverviewSummary(now),
     getInvoiceOverviewFilterOptions()
   ])
 
@@ -118,7 +118,6 @@ export async function getInvoiceOverviewPageData(input: unknown): Promise<Invoic
 
 export async function listInvoiceOverview(
   query: InvoiceOverviewQuery,
-  defaultCurrency: string,
   now: Date
 ): Promise<{ rows: InvoiceOverviewItem[]; rowCount: number }> {
   const whereClause = getInvoiceOverviewWhereClause(query, now)
@@ -165,15 +164,12 @@ export async function listInvoiceOverview(
   ])
 
   return {
-    rows: rows.map((row) => toInvoiceOverviewItem(row, defaultCurrency, now)),
+    rows: rows.map((row) => toInvoiceOverviewItem(row, now)),
     rowCount: totalRows[0]?.value ?? 0
   }
 }
 
-async function getInvoiceOverviewSummary(
-  defaultCurrency: string,
-  now: Date
-): Promise<InvoicesSummaryResult> {
+async function getInvoiceOverviewSummary(now: Date): Promise<InvoicesSummaryResult> {
   const credited = getInvoiceCreditedTotalsSubquery()
 
   const rows = await database
@@ -193,7 +189,7 @@ async function getInvoiceOverviewSummary(
   return summarizeInvoices(
     rows.map((row) => ({
       status: row.status,
-      currency: row.currency ?? defaultCurrency,
+      currency: row.currency,
       totalCents: row.totalCents,
       amountPaidCents: row.amountPaidCents,
       creditedCents: row.creditedCents,
@@ -279,11 +275,7 @@ function getInvoiceViewStatusCondition(status: InvoiceViewStatus, today: string)
   }
 }
 
-function toInvoiceOverviewItem(
-  row: InvoiceOverviewRow,
-  defaultCurrency: string,
-  now: Date
-): InvoiceOverviewItem {
+function toInvoiceOverviewItem(row: InvoiceOverviewRow, now: Date): InvoiceOverviewItem {
   const { totalCents, amountPaidCents, creditedCents } = row
 
   return {
@@ -294,7 +286,7 @@ function toInvoiceOverviewItem(
       { status: row.status, dueDate: row.dueDate, paidAt: row.paidAt, amountPaidCents, totalCents },
       now
     ),
-    currency: row.currency ?? defaultCurrency,
+    currency: row.currency,
     totalCents,
     amountPaidCents,
     outstandingCents: getInvoiceOutstandingCents({ totalCents, amountPaidCents, creditedCents }),

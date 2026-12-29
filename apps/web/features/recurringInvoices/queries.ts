@@ -93,7 +93,7 @@ export async function getRecurringInvoicesPageData(
   const rowCount = total?.value ?? 0
 
   return {
-    rows: rows.map((row) => toRecurringInvoiceListItem(row, defaults.defaultCurrency)),
+    rows: rows.map((row) => toRecurringInvoiceListItem(row)),
     rowCount,
     pageCount: Math.ceil(rowCount / query.perPage),
     clientOptions,
@@ -221,10 +221,7 @@ type RecurringInvoiceListRow = {
   currency: string
 }
 
-function toRecurringInvoiceListItem(
-  row: RecurringInvoiceListRow,
-  defaultCurrency: string
-): RecurringInvoiceListItem {
+function toRecurringInvoiceListItem(row: RecurringInvoiceListRow): RecurringInvoiceListItem {
   return {
     id: row.id,
     name: row.name,
@@ -240,7 +237,7 @@ function toRecurringInvoiceListItem(
     endByDate: row.endByDate,
     autoSend: row.autoSend,
     isRetainer: row.includedHours !== null,
-    currency: row.currency || defaultCurrency
+    currency: row.currency
   }
 }
 

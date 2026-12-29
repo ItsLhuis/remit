@@ -88,17 +88,14 @@ export async function getProposalDefaults(): Promise<ProposalDefaults> {
   }
 }
 
-export async function listProposalsByProject(
-  projectId: string,
-  defaultCurrency = "EUR"
-): Promise<ProposalListItem[]> {
+export async function listProposalsByProject(projectId: string): Promise<ProposalListItem[]> {
   const rows = await database
     .select(proposalListColumns)
     .from(proposals)
     .where(and(eq(proposals.projectId, projectId), isNull(proposals.deletedAt)))
     .orderBy(desc(proposals.createdAt))
 
-  return rows.map((row) => toProposalListItem(row, defaultCurrency))
+  return rows.map((row) => toProposalListItem(row))
 }
 
 export async function getProposalsPageData(input: unknown): Promise<ProposalListPageData | null> {
@@ -115,7 +112,7 @@ export async function getProposalsPageData(input: unknown): Promise<ProposalList
 
   const [defaults, proposalList] = await Promise.all([
     getProposalDefaults(),
-    listProposalsByProject(project.id, project.currency)
+    listProposalsByProject(project.id)
   ])
 
   return {
@@ -401,13 +398,13 @@ export async function listProposalLineItems(proposalId: string): Promise<LineIte
     .orderBy(asc(lineItems.position))
 }
 
-function toProposalListItem(row: ProposalListRow, defaultCurrency: string): ProposalListItem {
+function toProposalListItem(row: ProposalListRow): ProposalListItem {
   return {
     id: row.id,
     projectId: row.projectId,
     number: row.number,
     status: row.status,
-    currency: row.currency ?? defaultCurrency,
+    currency: row.currency,
     totalCents: row.totalCents,
     validUntil: row.validUntil,
     issuedAt: row.issuedAt,

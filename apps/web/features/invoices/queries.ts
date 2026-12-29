@@ -89,26 +89,20 @@ export async function getInvoiceDefaults(): Promise<InvoiceDefaults> {
 // `mutations.ts` denormalizes `project.clientId` onto every invoice it raises under a project. The
 // clients feature reads the relationship the same way in `queries.ts` (the outstanding balance, the
 // invoice count and the billing trend), so this list and the stat cards above it cannot disagree.
-export async function listInvoicesByClient(
-  clientId: string,
-  defaultCurrency = "EUR"
-): Promise<InvoiceListItem[]> {
+export async function listInvoicesByClient(clientId: string): Promise<InvoiceListItem[]> {
   const rows = await selectInvoiceListRows(
     and(eq(invoices.clientId, clientId), isNull(invoices.deletedAt))
   )
 
-  return rows.map((row) => toInvoiceListItem(row, defaultCurrency))
+  return rows.map((row) => toInvoiceListItem(row))
 }
 
-export async function listInvoicesByProject(
-  projectId: string,
-  defaultCurrency = "EUR"
-): Promise<InvoiceListItem[]> {
+export async function listInvoicesByProject(projectId: string): Promise<InvoiceListItem[]> {
   const rows = await selectInvoiceListRows(
     and(eq(invoices.projectId, projectId), isNull(invoices.deletedAt))
   )
 
-  return rows.map((row) => toInvoiceListItem(row, defaultCurrency))
+  return rows.map((row) => toInvoiceListItem(row))
 }
 
 export async function getInvoicesPageData(input: unknown): Promise<InvoiceListPageData | null> {
@@ -125,7 +119,7 @@ export async function getInvoicesPageData(input: unknown): Promise<InvoiceListPa
 
   const [defaults, invoiceList] = await Promise.all([
     getInvoiceDefaults(),
-    listInvoicesByProject(project.id, project.currency)
+    listInvoicesByProject(project.id)
   ])
 
   return {
@@ -490,13 +484,13 @@ async function selectInvoiceListRows(where: SQL | undefined): Promise<InvoiceLis
     .orderBy(desc(invoices.createdAt))
 }
 
-function toInvoiceListItem(row: InvoiceListItem, defaultCurrency: string): InvoiceListItem {
+function toInvoiceListItem(row: InvoiceListItem): InvoiceListItem {
   return {
     id: row.id,
     projectId: row.projectId,
     number: row.number,
     status: row.status,
-    currency: row.currency ?? defaultCurrency,
+    currency: row.currency,
     totalCents: row.totalCents,
     amountPaidCents: row.amountPaidCents,
     creditedCents: row.creditedCents,

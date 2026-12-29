@@ -76,7 +76,7 @@ Integration tests use the test services only (`docker-compose.test.yml`).
   - Done when: no reader looks for a row's client through its project where the database guarantees
     the row carries it.
   - Verify: the unit and integration tests of the four features
-- [ ] 9. Drop the currency fallbacks on required columns (N2)
+- [x] 9. Drop the currency fallbacks on required columns (N2)
   - Do: use `row.currency` in the invoice, proposal, recurring invoice and expense readers, and
     remove the `defaultCurrency` parameters, arguments and reads that only fed the fallback,
     `features/api/resources.ts` included. `clients.currency` stays as it is.

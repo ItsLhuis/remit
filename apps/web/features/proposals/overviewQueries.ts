@@ -74,10 +74,10 @@ export async function getProposalOverviewPageData(
   input: unknown
 ): Promise<ProposalOverviewPageData> {
   const query = parseProposalListQuery(input)
-  const defaults = await getProposalDefaults()
-  const [list, summary, filterOptions] = await Promise.all([
-    listProposalOverview(query, defaults.defaultCurrency),
-    getProposalOverviewSummary(defaults.defaultCurrency),
+  const [defaults, list, summary, filterOptions] = await Promise.all([
+    getProposalDefaults(),
+    listProposalOverview(query),
+    getProposalOverviewSummary(),
     getProposalOverviewFilterOptions()
   ])
 
@@ -91,8 +91,7 @@ export async function getProposalOverviewPageData(
 }
 
 export async function listProposalOverview(
-  query: ProposalListQuery,
-  defaultCurrency = "EUR"
+  query: ProposalListQuery
 ): Promise<{ rows: ProposalOverviewItem[]; rowCount: number }> {
   const whereClause = getProposalOverviewWhereClause(query)
 
@@ -130,14 +129,12 @@ export async function listProposalOverview(
   ])
 
   return {
-    rows: rows.map((row) => toProposalOverviewItem(row, defaultCurrency)),
+    rows: rows.map((row) => toProposalOverviewItem(row)),
     rowCount: totalRows[0]?.value ?? 0
   }
 }
 
-async function getProposalOverviewSummary(
-  defaultCurrency: string
-): Promise<ProposalsSummaryResult> {
+async function getProposalOverviewSummary(): Promise<ProposalsSummaryResult> {
   const rows = await database
     .select({
       status: proposals.status,
@@ -150,7 +147,7 @@ async function getProposalOverviewSummary(
   return summarizeProposals(
     rows.map((row) => ({
       status: row.status,
-      currency: row.currency ?? defaultCurrency,
+      currency: row.currency,
       totalCents: row.totalCents
     }))
   )
@@ -204,15 +201,12 @@ function getProposalOverviewWhereClause(query: ProposalListQuery): SQL | undefin
   return and(...conditions)
 }
 
-function toProposalOverviewItem(
-  row: ProposalOverviewRow,
-  defaultCurrency: string
-): ProposalOverviewItem {
+function toProposalOverviewItem(row: ProposalOverviewRow): ProposalOverviewItem {
   return {
     id: row.id,
     number: row.number,
     status: row.status,
-    currency: row.currency ?? defaultCurrency,
+    currency: row.currency,
     totalCents: row.totalCents,
     validUntil: row.validUntil,
     issuedAt: row.issuedAt,

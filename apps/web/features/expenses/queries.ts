@@ -101,7 +101,7 @@ export async function getExpensesPageData(input: unknown): Promise<ExpensesPageD
     currencyOptions,
     billableTargets
   ] = await Promise.all([
-    listExpenses(query, defaults.defaultCurrency),
+    listExpenses(query),
     getExpensesSummary(defaults.defaultCurrency),
     listExpenseProjectOptions(),
     listExpenseClientOptions(),
@@ -138,8 +138,7 @@ export async function getExpensesPageData(input: unknown): Promise<ExpensesPageD
 }
 
 export async function listExpenses(
-  query: ExpenseListQuery,
-  defaultCurrency = "EUR"
+  query: ExpenseListQuery
 ): Promise<{ rows: ExpenseListItem[]; rowCount: number }> {
   const whereClause = getExpenseWhereClause(query)
 
@@ -158,22 +157,19 @@ export async function listExpenses(
   ])
 
   return {
-    rows: rows.map((row) => toExpenseListItem(row, defaultCurrency)),
+    rows: rows.map((row) => toExpenseListItem(row)),
     rowCount: totalRows[0]?.value ?? 0
   }
 }
 
 // Deliberately unpaginated: the CSV must contain the set the freelancer is looking at, and a page
 // boundary in an export is a silent omission rather than a visible one.
-export async function listExpensesForExport(
-  query: ExpenseListQuery,
-  defaultCurrency = "EUR"
-): Promise<ExpenseListItem[]> {
+export async function listExpensesForExport(query: ExpenseListQuery): Promise<ExpenseListItem[]> {
   const rows = await selectExpenses(getExpenseWhereClause(query)).orderBy(
     ...getExpenseOrderBy(query)
   )
 
-  return rows.map((row) => toExpenseListItem(row, defaultCurrency))
+  return rows.map((row) => toExpenseListItem(row))
 }
 
 export async function getExpenseForEdit(input: unknown): Promise<ExpenseFormData | null> {
@@ -187,7 +183,7 @@ export async function getExpenseForEdit(input: unknown): Promise<ExpenseFormData
 
   if (!row) return null
 
-  return toExpenseFormData(toExpenseListItem(row, row.currency))
+  return toExpenseFormData(toExpenseListItem(row))
 }
 
 // A rebillable expense with no client has nobody to bill: `expenses.client_id` is nullable on
@@ -241,7 +237,7 @@ export async function listUnbilledExpenses(input: unknown): Promise<UnbilledExpe
   })
 }
 
-export async function getExpensesDefaults(): Promise<ExpensesDefaults> {
+async function getExpensesDefaults(): Promise<ExpensesDefaults> {
   const row = await database.query.settings.findFirst({
     columns: {
       defaultCurrency: true,
@@ -409,10 +405,9 @@ function getInvoicedCondition(values: ExpenseListQuery["invoiced"]): SQL | undef
   return values[0] === "unbilled" ? isNull(expenses.invoicedInId) : isNotNull(expenses.invoicedInId)
 }
 
-function toExpenseListItem(row: ExpenseRow, defaultCurrency: string): ExpenseListItem {
+function toExpenseListItem(row: ExpenseRow): ExpenseListItem {
   const { amountCents } = row
   const markupPercentage = normalizeDecimal(row.markupPercentage)
-  const currency = row.currency || defaultCurrency
 
   return {
     id: row.id,
@@ -424,7 +419,7 @@ function toExpenseListItem(row: ExpenseRow, defaultCurrency: string): ExpenseLis
     clientId: row.clientId,
     clientName: row.clientName,
     amountCents,
-    currency,
+    currency: row.currency,
     rebillable: row.rebillable,
     markupPercentage,
     rebillableCents: calculateRebillableCents({

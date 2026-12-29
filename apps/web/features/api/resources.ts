@@ -6,15 +6,10 @@ import {
 } from "@/features/clients/server"
 
 import { type ExpenseInvoicedValue, type ExpenseRebillableValue } from "@/features/expenses"
-import {
-  getExpensesDefaults,
-  listExpenses,
-  parseExpenseListQuery
-} from "@/features/expenses/server"
+import { listExpenses, parseExpenseListQuery } from "@/features/expenses/server"
 
 import { type InvoiceViewStatus } from "@/features/invoices"
 import {
-  getInvoiceDefaults,
   getInvoiceDetail,
   listInvoiceOverview,
   parseInvoiceOverviewQuery
@@ -136,7 +131,6 @@ export async function listApiInvoices(
   params: ApiListParams,
   filters: ApiInvoiceFilters = {}
 ): Promise<ApiListResult<ApiInvoice>> {
-  const defaults = await getInvoiceDefaults()
   const result = await listInvoiceOverview(
     parseInvoiceOverviewQuery(
       toListSearchParams(params, {
@@ -147,7 +141,6 @@ export async function listApiInvoices(
         dueDate: filters.due
       })
     ),
-    defaults.defaultCurrency,
     new Date()
   )
 
@@ -183,7 +176,6 @@ export async function listApiExpenses(
   params: ApiListParams,
   filters: ApiExpenseFilters = {}
 ): Promise<ApiListResult<ApiExpense>> {
-  const defaults = await getExpensesDefaults()
   const result = await listExpenses(
     parseExpenseListQuery(
       toListSearchParams(params, {
@@ -194,8 +186,7 @@ export async function listApiExpenses(
         invoiced: filters.invoiced,
         spentAt: filters.spent
       })
-    ),
-    defaults.defaultCurrency
+    )
   )
 
   return { rows: result.rows.map(toApiExpense), total: result.rowCount }

@@ -29,7 +29,7 @@ import { clients, expenses, projects, uploads } from "@/database/schema"
 import { resolveRestoreBlocker } from "@/features/trash"
 
 import { emitExpenseCreated } from "./events"
-import { getExpenseForEdit, getExpensesDefaults, listExpensesForExport } from "./queries"
+import { getExpenseForEdit, listExpensesForExport } from "./queries"
 import {
   EXPENSE_RECEIPT_MAX_BYTES,
   expenseFormSchema,
@@ -350,8 +350,7 @@ export async function exportExpensesCsv(input: unknown): Promise<ExportExpensesR
   const { context } = gate
 
   try {
-    const defaults = await getExpensesDefaults()
-    const rows = await listExpensesForExport(query, defaults.defaultCurrency)
+    const rows = await listExpensesForExport(query)
 
     const csv = serializeCsv(
       buildExpenseCsvRows({
