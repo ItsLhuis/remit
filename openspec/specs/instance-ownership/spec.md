@@ -33,6 +33,12 @@ one organization and makes its caller the `owner`.
 - WHEN `auth.api.createOrganization` is called with no session headers and `body.userId`
 - THEN the one organization is created and that user is its `owner` member
 
+#### Scenario: Path variants of a closed route are closed too
+
+- WHEN an organization route is requested over HTTP with a trailing slash, a doubled slash,
+  percent-encoding or a different case
+- THEN it answers `404` like the canonical path and does not reach the handler
+
 #### Scenario: A newly mounted organization route cannot appear open
 
 - WHEN the installed organization plugin mounts an endpoint whose path starts with `/organization/`

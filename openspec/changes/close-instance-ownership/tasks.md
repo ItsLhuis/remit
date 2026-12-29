@@ -178,3 +178,11 @@ tests run.
   - Done when: section 3 states both; `tests/docs` passes.
   - Verify: `pnpm exec prettier --check docs/operations/INSTALL.md` and
     `pnpm exec vitest run tests/docs`.
+
+- [x] 11. Test the closed organization routes with path variants (owner point 5)
+  - Do: in `apps/web/lib/auth/__tests__/organizationRoutesClosed.integration.test.ts`, assert a
+    closed route is still refused under a trailing slash, a doubled slash, percent-encoding and a
+    different case; add the matching spec scenario.
+  - Done when: each variant answers `404` and reaches no handler.
+  - Verify:
+    `pnpm --filter @remit/web exec vitest run --config vitest.integration.config.ts lib/auth/__tests__/organizationRoutesClosed.integration.test.ts`.

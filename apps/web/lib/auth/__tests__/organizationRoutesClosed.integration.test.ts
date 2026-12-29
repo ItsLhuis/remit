@@ -86,6 +86,25 @@ describe("the organization routes are closed over HTTP", () => {
     expect([create.status, remove.status, list.status]).toEqual([404, 404, 404])
   })
 
+  test("path variants of a closed route are refused too", async () => {
+    // Trailing slash, doubled slash, percent-encoding and a different case must not slip past the
+    // closure into the handler: each must answer 404 like the canonical path.
+    const variants = [
+      "/organization/create/",
+      "/organization//create",
+      "//organization/create",
+      "/organization/%63reate",
+      "/Organization/Create"
+    ]
+
+    const statuses = await Promise.all(
+      variants.map((path) => handle(path, "POST", { name: "Variant", slug: "variant" }))
+    ).then((responses) => responses.map((response) => response.status))
+
+    expect(statuses).toEqual(variants.map(() => 404))
+    expect(await database.select().from(organizations)).toEqual([])
+  })
+
   test("a session-bearing server create is refused with 403", async () => {
     const { headers } = await signUp("stranger@example.test")
 
