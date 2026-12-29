@@ -18,19 +18,14 @@ import { enqueueJob } from "@/lib/jobs"
 
 import { isDocumentEmailConfigured } from "@/features/email/server"
 
-import { claimInvoiceNumber, ExpectedInvoiceError, type InvoiceTransaction } from "./invoiceWrites"
+import { ExpectedInvoiceError } from "./invoiceWrites"
 import { getInvoiceForEdit } from "./queries"
 import { type InvoiceMutationResult } from "./types"
 
-// Re-exported rather than moved-and-updated at every call site: these three now live in
-// invoiceWrites.ts so the background worker can reach them without pulling in `next/cache` and
-// `next/headers`, which this module imports and a worker process cannot satisfy.
-export { claimInvoiceNumber, ExpectedInvoiceError, type InvoiceTransaction }
-
-// The session, role, numbering, audit, and revalidation plumbing the invoice write paths share,
-// kept beside mutations.ts and conversion.ts rather than inside either because a "use server" module
-// may export nothing but async functions — the error class, the synchronous helpers, and the
-// write-context types below could not live there.
+// The session, role, audit, and revalidation plumbing the invoice write paths share, kept beside
+// mutations.ts and conversion.ts rather than inside either because a "use server" module may export
+// nothing but async functions — the synchronous helpers and the write-context types below could not
+// live there.
 export type InvoiceWriteContext = {
   userId: string
   sessionId: string

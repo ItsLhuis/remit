@@ -17,12 +17,10 @@ import {
   type InvoiceTotals
 } from "./services"
 
-// The parts of the invoice write path that carry no request context, split out of mutationContext.ts
-// so a background worker can reach them: that module imports `next/cache` and `next/headers` at the
-// top level, and a standalone worker process has neither. Everything session-bound stays there.
-//
-// `mutationContext.ts` re-exports the three shared declarations below, so no action call site had to
-// change when they moved.
+// The parts of the invoice write path that carry no request context, kept apart from
+// mutationContext.ts so a background worker can load them: that module imports `next/cache` and
+// `next/headers` at the top level, and a standalone worker process has neither. Everything
+// session-bound belongs there.
 export type InvoiceTransaction = Parameters<Parameters<typeof database.transaction>[0]>[0]
 
 // A failure the user is meant to read: thrown to unwind whatever the action was midway through and

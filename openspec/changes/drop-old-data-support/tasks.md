@@ -92,7 +92,7 @@ Integration tests use the test services only (`docker-compose.test.yml`).
     no `public` fallback. A PDF that cannot be read still sends the email without it.
   - Done when: a test proves the bucket the attachment is read from.
   - Verify: the email unit and integration tests
-- [ ] 12. Import the invoice write helpers from where they live (D4)
+- [x] 12. Import the invoice write helpers from where they live (D4)
   - Do: remove the re-export in `apps/web/features/invoices/mutationContext.ts`, point its importers
     at `invoiceWrites.ts`, and restate the comment in `invoiceWrites.ts`.
   - Done when: `mutationContext.ts` re-exports nothing.

@@ -12,8 +12,8 @@ import { clients, invoices, projects } from "@/database/schema"
 import { resolveRestoreBlocker } from "@/features/trash"
 
 import { emitInvoiceDeleted } from "./events"
+import { ExpectedInvoiceError } from "./invoiceWrites"
 import {
-  ExpectedInvoiceError,
   handleInvoiceActionError,
   requireInvoiceDelete,
   revalidateInvoicePaths,
