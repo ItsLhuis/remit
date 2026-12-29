@@ -72,7 +72,6 @@ export {
   overlaps,
   quantizeToGrid,
   reflowToBounds,
-  resolveResize,
   validateLayout,
   DEFAULT_PAGE_SETTINGS,
   DOCUMENT_MIN_PAGE_HEIGHT,
@@ -85,9 +84,6 @@ export {
   type Rect,
   type ResizeClampLimits,
   type ResizeEdges,
-  type ResizeLimit,
-  type ResizeLimits,
-  type ResolvedResize,
   type Size
 } from "./canvasLayout"
 

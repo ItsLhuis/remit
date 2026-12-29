@@ -454,8 +454,6 @@ function getUpdatedFields(
 
 function layoutValidationError(reason: CanvasValidationReason): string {
   switch (reason) {
-    case "overlap":
-      return t("templates.validation.blocksOverlap")
     case "outOfBounds":
       return t("templates.validation.blocksOutOfBounds")
     case "collectionUnavailable":

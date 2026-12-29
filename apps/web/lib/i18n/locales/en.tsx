@@ -3945,7 +3945,6 @@ export const english: Language = {
         tableHeaderTooLong: "Table headers must be {count} characters or fewer",
         tableCellTooLong: "Table cells must be {count} characters or fewer",
         tableInvalid: "Table structure is invalid",
-        blocksOverlap: "Blocks cannot overlap",
         blocksOutOfBounds: "Blocks cannot leave the page",
         collectionUnavailable: "This template type has no line items to bind a table to",
         unknownMergeVariable: "Unknown merge variable: {token}"

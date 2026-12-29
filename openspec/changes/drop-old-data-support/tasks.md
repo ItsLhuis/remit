@@ -23,7 +23,7 @@ Integration tests use the test services only (`docker-compose.test.yml`).
   - Done when: a stored block of a removed type or without an absolute layout does not parse, and
     every block the strict schema writes opens exactly as before.
   - Verify: `pnpm exec vitest run apps/web/features/templates` and the templates integration tests
-- [ ] 2. Remove the template editor's overlap path (N4)
+- [x] 2. Remove the template editor's overlap path (N4)
   - Do: remove the `"overlap"` reason, its case in `templates/mutations.ts`, the `blocksOverlap`
     message, and `resolveResize` with the helpers and types only it uses in
     `services/canvasLayout.ts`, with their tests.

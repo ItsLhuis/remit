@@ -44,26 +44,9 @@ export type ResizeEdges = {
   vertical?: "n" | "s"
 }
 
-export type ResizeLimit = {
-  at: number
-  kind: "page" | "block"
-}
-
-export type ResizeLimits = {
-  left?: ResizeLimit
-  right?: ResizeLimit
-  top?: ResizeLimit
-  bottom?: ResizeLimit
-}
-
-export type ResolvedResize = {
-  rect: Rect
-  limits: ResizeLimits
-}
-
 export type CanvasValidation = { valid: true } | { valid: false; reason: CanvasValidationReason }
 
-export type CanvasValidationReason = "overlap" | "outOfBounds" | "collectionUnavailable"
+export type CanvasValidationReason = "outOfBounds" | "collectionUnavailable"
 
 export function getPageWidth(type: TemplateType): number {
   return getTemplateCategory(type) === "email" ? EMAIL_PAGE_WIDTH : DOCUMENT_PAGE_WIDTH
@@ -220,154 +203,6 @@ export function findFreePosition(
   return clampRectToBounds({ x: 0, y, width: size.width, height: size.height }, bounds)
 }
 
-// Reports each limit actually hit, so the canvas can draw its guide line.
-export function resolveResize(
-  blocks: readonly Block[],
-  bounds: ContentBounds,
-  id: string,
-  input: { rect: Rect; edges: ResizeEdges }
-): ResolvedResize {
-  const current = blocks.find((block) => block.id === id)
-
-  if (!current) return { rect: input.rect, limits: {} }
-
-  const original = current.layout
-  // Overlap is legal, so a resize ignores other blocks and clamps to the page bounds alone.
-  const neighbours: Rect[] = []
-
-  const limits: ResizeLimits = {}
-
-  let { x, y, width, height } = {
-    x: quantizeToGrid(input.rect.x),
-    y: quantizeToGrid(input.rect.y),
-    width: Math.max(quantizeToGrid(input.rect.width), MIN_BLOCK_WIDTH),
-    height: Math.max(quantizeToGrid(input.rect.height), MIN_BLOCK_HEIGHT)
-  }
-
-  // The vertical axis clamps against the block's original horizontal span, then the horizontal
-  // axis clamps against the already-clamped vertical span, which keeps corner drags deterministic.
-  const verticalAxis: ResizeAxisInput = {
-    neighbours: neighbours.map((rect) => ({
-      mainStart: rect.y,
-      mainEnd: rect.y + rect.height,
-      crossStart: rect.x,
-      crossEnd: rect.x + rect.width
-    })),
-    crossSpan: { start: original.x, end: original.x + original.width },
-    originalStart: original.y,
-    originalEnd: original.y + original.height,
-    boundEnd: bounds.height
-  }
-
-  if (input.edges.vertical === "s") {
-    const clamped = clampTrailingEdge(verticalAxis, y, height, MIN_BLOCK_HEIGHT)
-
-    height = clamped.size
-
-    if (clamped.limit) limits.bottom = clamped.limit
-  }
-
-  if (input.edges.vertical === "n") {
-    const clamped = clampLeadingEdge(verticalAxis, y, MIN_BLOCK_HEIGHT)
-
-    y = clamped.start
-    height = clamped.size
-
-    if (clamped.limit) limits.top = clamped.limit
-  }
-
-  const horizontalAxis: ResizeAxisInput = {
-    neighbours: neighbours.map((rect) => ({
-      mainStart: rect.x,
-      mainEnd: rect.x + rect.width,
-      crossStart: rect.y,
-      crossEnd: rect.y + rect.height
-    })),
-    crossSpan: { start: y, end: y + height },
-    originalStart: original.x,
-    originalEnd: original.x + original.width,
-    boundEnd: bounds.width
-  }
-
-  if (input.edges.horizontal === "e") {
-    const clamped = clampTrailingEdge(horizontalAxis, x, width, MIN_BLOCK_WIDTH)
-
-    width = clamped.size
-
-    if (clamped.limit) limits.right = clamped.limit
-  }
-
-  if (input.edges.horizontal === "w") {
-    const clamped = clampLeadingEdge(horizontalAxis, x, MIN_BLOCK_WIDTH)
-
-    x = clamped.start
-    width = clamped.size
-
-    if (clamped.limit) limits.left = clamped.limit
-  }
-
-  return { rect: { x, y, width, height }, limits }
-}
-
-type ResizeAxisInput = {
-  neighbours: { mainStart: number; mainEnd: number; crossStart: number; crossEnd: number }[]
-  crossSpan: { start: number; end: number }
-  originalStart: number
-  originalEnd: number
-  boundEnd: number
-}
-
-// Growing the trailing edge (right/bottom): the nearest neighbour start past the block's original
-// end - or the page bound - is the hard stop.
-function clampTrailingEdge(
-  axis: ResizeAxisInput,
-  start: number,
-  size: number,
-  minSize: number
-): { size: number; limit?: ResizeLimit } {
-  const limit = axis.neighbours
-    .filter(
-      (rect) =>
-        spansIntersect(rect.crossStart, rect.crossEnd, axis.crossSpan.start, axis.crossSpan.end) &&
-        rect.mainStart >= axis.originalEnd
-    )
-    .reduce((nearest, rect) => Math.min(nearest, rect.mainStart), axis.boundEnd)
-
-  if (start + size <= limit) return { size }
-
-  return {
-    size: Math.max(limit - start, minSize),
-    limit: { at: limit, kind: limit === axis.boundEnd ? "page" : "block" }
-  }
-}
-
-// Growing the leading edge (left/top): the nearest neighbour end before the block's original start
-// - or the content-box origin - is the hard stop; the trailing edge stays anchored.
-function clampLeadingEdge(
-  axis: ResizeAxisInput,
-  start: number,
-  minSize: number
-): { start: number; size: number; limit?: ResizeLimit } {
-  const anchor = axis.originalEnd
-
-  const limit = axis.neighbours
-    .filter(
-      (rect) =>
-        spansIntersect(rect.crossStart, rect.crossEnd, axis.crossSpan.start, axis.crossSpan.end) &&
-        rect.mainEnd <= axis.originalStart
-    )
-    .reduce((nearest, rect) => Math.max(nearest, rect.mainEnd), 0)
-
-  const clampedStart = Math.max(start, limit)
-  const size = Math.max(anchor - clampedStart, minSize)
-
-  return {
-    start: anchor - size,
-    size,
-    ...(start < limit ? { limit: { at: limit, kind: limit === 0 ? "page" : "block" } } : {})
-  }
-}
-
 // The save gate, run by updateTemplate after the schema parse: every block in bounds, and a
 // line-items-bound table only on template types that carry the collection.
 export function validateLayout(
@@ -396,10 +231,6 @@ export function validateLayout(
   }
 
   return { valid: true }
-}
-
-function spansIntersect(aStart: number, aEnd: number, bStart: number, bEnd: number): boolean {
-  return aStart < bEnd && bStart < aEnd
 }
 
 function rectsEqual(a: Rect, b: Rect): boolean {

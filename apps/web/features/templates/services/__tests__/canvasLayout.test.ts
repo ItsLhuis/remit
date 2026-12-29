@@ -11,7 +11,6 @@ import {
   overlaps,
   quantizeToGrid,
   reflowToBounds,
-  resolveResize,
   validateLayout,
   DEFAULT_PAGE_SETTINGS,
   DOCUMENT_MIN_PAGE_HEIGHT
@@ -124,70 +123,6 @@ describe("clampResizeRectToBounds", () => {
 
     expect(rect).toEqual({ x: 70, y: 10, width: 101, height: 33 })
     expect(limits).toEqual({})
-  })
-})
-
-describe("resolveResize", () => {
-  test("clamps growth at the page content bound", () => {
-    const block = makeText("a", { x: 640, y: 0, width: 80, height: 32 })
-
-    const resolved = resolveResize([block], bounds, "a", {
-      rect: { x: 640, y: 0, width: 200, height: 32 },
-      edges: { horizontal: "e" }
-    })
-
-    expect(resolved.rect.width).toBe(bounds.width - 640)
-    expect(resolved.limits.right).toEqual({ at: bounds.width, kind: "page" })
-  })
-
-  test("ignores other blocks because overlap is legal", () => {
-    const block = makeText("a", { x: 0, y: 0, width: 96, height: 64 })
-    const neighbour = makeText("b", { x: 200, y: 0, width: 96, height: 64 })
-
-    const resolved = resolveResize([block, neighbour], bounds, "a", {
-      rect: { x: 0, y: 0, width: 400, height: 64 },
-      edges: { horizontal: "e" }
-    })
-
-    expect(resolved.rect.width).toBe(400)
-    expect(resolved.limits.right).toBeUndefined()
-  })
-
-  test("clamps a leading-edge resize at the page origin", () => {
-    const block = makeText("a", { x: 200, y: 0, width: 96, height: 64 })
-
-    const resolved = resolveResize([block], bounds, "a", {
-      rect: { x: -40, y: 0, width: 336, height: 64 },
-      edges: { horizontal: "w" }
-    })
-
-    expect(resolved.rect.x).toBe(0)
-    expect(resolved.rect.x + resolved.rect.width).toBe(296)
-    expect(resolved.limits.left).toEqual({ at: 0, kind: "page" })
-  })
-
-  test("clamps downward growth at the page bottom", () => {
-    const block = makeText("a", { x: 0, y: bounds.height - 64, width: 96, height: 64 })
-
-    const resolved = resolveResize([block], bounds, "a", {
-      rect: { x: 0, y: bounds.height - 64, width: 96, height: 400 },
-      edges: { vertical: "s" }
-    })
-
-    expect(resolved.rect.height).toBe(64)
-    expect(resolved.limits.bottom).toEqual({ at: bounds.height, kind: "page" })
-  })
-
-  test("never shrinks below the minimum block size", () => {
-    const block = makeText("a", { x: 0, y: 0, width: 96, height: 64 })
-
-    const resolved = resolveResize([block], bounds, "a", {
-      rect: { x: 0, y: 0, width: 0, height: 0 },
-      edges: { horizontal: "e", vertical: "s" }
-    })
-
-    expect(resolved.rect.width).toBeGreaterThanOrEqual(48)
-    expect(resolved.rect.height).toBeGreaterThanOrEqual(16)
   })
 })
 

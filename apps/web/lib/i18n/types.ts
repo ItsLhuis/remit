@@ -3804,7 +3804,6 @@ export type Translations = {
       tableHeaderTooLong: string
       tableCellTooLong: string
       tableInvalid: string
-      blocksOverlap: string
       blocksOutOfBounds: string
       collectionUnavailable: string
       unknownMergeVariable: string
