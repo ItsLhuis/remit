@@ -277,8 +277,8 @@ type ClientSubgraph = {
 }
 
 // The id sets a client-scoped export is built from. Read in three waves because each wave's `where`
-// needs the previous one's ids: projects come from the client, their proposals, tasks and time from
-// the projects, and the per-document children from the documents.
+// needs the previous one's ids: projects, documents and expenses come from the client, tasks and time
+// from the projects, and the per-document children from the documents.
 async function readClientSubgraph(clientId: string): Promise<ClientSubgraph> {
   const projectIds = await selectIds(
     database.select({ id: projects.id }).from(projects).where(eq(projects.clientId, clientId))
@@ -293,7 +293,7 @@ async function readClientSubgraph(clientId: string): Promise<ClientSubgraph> {
         database
           .select({ id: proposals.id })
           .from(proposals)
-          .where(withinIdSet(proposals.projectId, projectIds))
+          .where(eq(proposals.clientId, clientId))
       ),
       selectIds(
         database
@@ -412,7 +412,7 @@ function buildClientScope(
     case "expenses":
       return eq(expenses.clientId, clientId)
     case "proposals":
-      return withinIdSet(proposals.projectId, subgraph.projectIds)
+      return eq(proposals.clientId, clientId)
     case "contracts":
       return eq(contracts.clientId, clientId)
     case "contract_signatures":

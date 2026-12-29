@@ -7,12 +7,15 @@ import { beforeEach, describe, expect, test, vi } from "vitest"
 import { auditLogs, clients, dataExports } from "@/database/schema"
 
 import {
+  makeActivityLog,
   makeClient,
   makeContract,
   makeDataExport,
   makeExpense,
   makeInvoice,
+  makeLineItem,
   makeProject,
+  makeProposal,
   makeRecurringInvoice,
   makeSettings,
   makeUpload,
@@ -336,6 +339,46 @@ describe("client export", () => {
     await makeExpense()
     await makeInvoice({ projectId: otherProject.id })
     await makeRecurringInvoice({ projectId: otherProject.id })
+
+    await runExport({ scope: "client", clientId: client.id })
+
+    const archive = readUploadedArchive()
+
+    for (const [name, ids] of Object.entries(expected)) {
+      const rows = readZipJson(archive, `data/${name}.json`) as { id: string }[]
+
+      expect(rows.map((row) => row.id).toSorted()).toEqual(ids.toSorted())
+    }
+  })
+
+  test("carries the client's proposals and their children with or without a project", async () => {
+    const client = await makeClient({ name: "Acme" })
+    const other = await makeClient({ name: "Globex" })
+    const project = await makeProject({ clientId: client.id })
+    const otherProject = await makeProject({ clientId: other.id })
+
+    const expected = {
+      "activity-logs": [] as string[],
+      "line-items": [] as string[],
+      proposals: [] as string[]
+    }
+
+    for (const parent of [{ projectId: project.id }, { clientId: client.id }]) {
+      const proposal = await makeProposal(parent)
+      const lineItem = await makeLineItem({ proposalId: proposal.id })
+      const activityLog = await makeActivityLog({ entityType: "proposal", entityId: proposal.id })
+
+      expected.proposals.push(proposal.id)
+      expected["line-items"].push(lineItem.id)
+      expected["activity-logs"].push(activityLog.id)
+    }
+
+    for (const parent of [{ projectId: otherProject.id }, { clientId: other.id }]) {
+      const proposal = await makeProposal(parent)
+
+      await makeLineItem({ proposalId: proposal.id })
+      await makeActivityLog({ entityType: "proposal", entityId: proposal.id })
+    }
 
     await runExport({ scope: "client", clientId: client.id })
 
