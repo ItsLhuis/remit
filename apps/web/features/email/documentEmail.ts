@@ -7,7 +7,7 @@ import { logger } from "@/lib/logger"
 import { getStorageObjectBytes } from "@/lib/storage/s3"
 
 import { database } from "@/database"
-import { auditLogs, emailLogs, uploads } from "@/database/schema"
+import { auditLogs, emailLogs } from "@/database/schema"
 
 import { isEmailConfigured } from "./services/isEmailConfigured"
 import { sendTransactionalEmail, type EmailAttachment } from "./transactional"
@@ -192,16 +192,8 @@ function toIdempotencyKey(input: DocumentEmailInput): string {
 async function loadAttachment(input: DocumentEmailInput): Promise<EmailAttachment | null> {
   if (!input.attachment) return null
 
-  const upload = await database.query.uploads.findFirst({
-    columns: { bucket: true },
-    where: eq(uploads.path, input.attachment.storageKey)
-  })
-
   try {
-    const content = await getStorageObjectBytes(
-      input.attachment.storageKey,
-      upload?.bucket === "documents" ? "documents" : "public"
-    )
+    const content = await getStorageObjectBytes(input.attachment.storageKey, "documents")
 
     return { filename: input.attachment.filename, content, contentType: "application/pdf" }
   } catch (error) {

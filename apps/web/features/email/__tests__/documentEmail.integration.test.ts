@@ -93,6 +93,26 @@ describe("sendDocumentEmail", () => {
     )
   })
 
+  test("attaches the PDF stored in the private documents bucket", async () => {
+    const pdf = Buffer.from("%PDF-1.4 stored", "latin1")
+
+    mocks.getStorageObjectBytes.mockImplementation(async (_objectKey: string, bucket?: string) => {
+      if (bucket !== "documents") throw new Error("NoSuchKey")
+
+      return pdf
+    })
+
+    const { sendDocumentEmail } = await import("../documentEmail")
+
+    await sendDocumentEmail(
+      makeInput({ attachment: { filename: "INV-0001.pdf", storageKey: "documents/x.pdf" } })
+    )
+
+    expect(mocks.sendTransactionalEmail).toHaveBeenCalledWith(
+      expect.objectContaining({ attachments: [expect.objectContaining({ content: pdf })] })
+    )
+  })
+
   // The column must describe what was sent, not what was asked for. An unreadable object still
   // produces a mail — chasing payment matters more than the attachment — but it must not claim one.
   test("sends without the attachment and reports it truthfully when the object cannot be read", async () => {

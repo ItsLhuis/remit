@@ -87,7 +87,7 @@ Integration tests use the test services only (`docker-compose.test.yml`).
     and remove `toCadenceKey`, `String(row.cadence)` and the test of an unknown status.
   - Done when: an unknown value is a type error, not a fallback.
   - Verify: `pnpm typecheck` and `pnpm exec vitest run apps/web/features/dashboard`
-- [ ] 11. Read an emailed document from the documents bucket (N5)
+- [x] 11. Read an emailed document from the documents bucket (N5)
   - Do: in `apps/web/features/email/documentEmail.ts` read the attachment from its own bucket with
     no `public` fallback. A PDF that cannot be read still sends the email without it.
   - Done when: a test proves the bucket the attachment is read from.
