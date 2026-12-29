@@ -155,7 +155,7 @@ export async function getProposalDetail(input: unknown): Promise<ProposalDetail 
     id: proposal.id,
     projectId: proposal.projectId,
     projectName: parent.projectName,
-    clientId: proposal.clientId ?? parent.clientId,
+    clientId: proposal.clientId,
     clientName: parent.clientName,
     number: proposal.number,
     status: proposal.status,
@@ -286,7 +286,7 @@ export async function getAcceptedProposalForContract(
   return {
     id: proposal.id,
     projectId: proposal.projectId,
-    clientId: proposal.clientId ?? parent.clientId,
+    clientId: proposal.clientId,
     templateId: proposal.templateId,
     blocks: blocks.success ? blocks.data : [],
     title: parentName ? `${proposal.number} - ${parentName}` : proposal.number
@@ -324,34 +324,26 @@ export async function getProposalEditorData(input: unknown): Promise<ProposalEdi
   }
 }
 
-// The label pair a read model shows for whichever parent the proposal has. A project-level
-// proposal reaches its client through the project rather than through `proposals.client_id`; the
-// two agree by `fk_proposals_project_client`, so either source answers the same question.
 async function findProposalParent(
   projectId: string | null,
   clientId: string | null
-): Promise<{ projectName: string | null; clientId: string | null; clientName: string | null }> {
-  if (projectId) {
-    const rows = await database
-      .select({ projectName: projects.name, clientId: clients.id, clientName: clients.name })
-      .from(projects)
-      .leftJoin(clients, eq(clients.id, projects.clientId))
-      .where(eq(projects.id, projectId))
-      .limit(1)
+): Promise<{ projectName: string | null; clientName: string | null }> {
+  const [project, client] = await Promise.all([
+    projectId
+      ? database.query.projects.findFirst({
+          where: eq(projects.id, projectId),
+          columns: { name: true }
+        })
+      : Promise.resolve(undefined),
+    clientId
+      ? database.query.clients.findFirst({
+          where: eq(clients.id, clientId),
+          columns: { name: true }
+        })
+      : Promise.resolve(undefined)
+  ])
 
-    const row = rows[0]
-
-    if (row) return row
-  }
-
-  if (!clientId) return { projectName: null, clientId: null, clientName: null }
-
-  const client = await database.query.clients.findFirst({
-    where: eq(clients.id, clientId),
-    columns: { id: true, name: true }
-  })
-
-  return { projectName: null, clientId: client?.id ?? null, clientName: client?.name ?? null }
+  return { projectName: project?.name ?? null, clientName: client?.name ?? null }
 }
 
 async function getProposalParentOptions(): Promise<ProposalParentOptions> {

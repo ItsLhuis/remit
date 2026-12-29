@@ -1,8 +1,16 @@
 import { beforeEach, expect, test } from "vitest"
 
-import { makeClient, makeClientContact, makeProposal, makeSettings } from "@/tests/factories"
+import {
+  makeClient,
+  makeClientContact,
+  makeProject,
+  makeProposal,
+  makeSettings
+} from "@/tests/factories"
 
 import { buildProposalDocumentData } from "../documentData"
+import { buildProposalPdfDocument } from "../pdfDocument"
+import { getProposalDetail } from "../queries"
 
 beforeEach(async () => {
   await makeSettings({ businessName: "Studio Remit" })
@@ -37,4 +45,23 @@ test("falls back to the client's own address when no contact holds the slot", as
   const document = await buildProposalDocumentData(proposal.id)
 
   expect(document?.recipientEmail).toBe("billing@acme.test")
+})
+
+test("names the client of a proposal under a project on the page, the email and the PDF", async () => {
+  const client = await makeClient({ name: "Acme Studio", email: "billing@acme.test" })
+  const project = await makeProject({ clientId: client.id, name: "Rebrand" })
+  const proposal = await makeProposal({ projectId: project.id })
+
+  const detail = await getProposalDetail({ id: proposal.id })
+  const document = await buildProposalDocumentData(proposal.id)
+  const pdf = await buildProposalPdfDocument(proposal.id)
+
+  expect(detail).toMatchObject({
+    projectName: "Rebrand",
+    clientId: client.id,
+    clientName: "Acme Studio"
+  })
+  expect(document?.recipientEmail).toBe("billing@acme.test")
+  expect(document?.renderData.values["client.name"]).toBe("Acme Studio")
+  expect(JSON.stringify(pdf)).toContain("Acme Studio")
 })

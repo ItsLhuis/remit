@@ -10,11 +10,9 @@ import {
   isNull,
   lte,
   or,
-  sql,
   type AnyColumn,
   type SQL
 } from "drizzle-orm"
-import { alias } from "drizzle-orm/pg-core"
 
 import { database } from "@/database"
 import { toMajorUnitsSql } from "@/database/majorUnits"
@@ -53,14 +51,7 @@ type ProposalOverviewRow = {
   projectName: string | null
   clientId: string | null
   clientName: string | null
-  projectClientId: string | null
-  projectClientName: string | null
 }
-
-// The client a project-level proposal belongs to, reached through its project. Aliased because the
-// same `clients` table is also joined directly for a client-level proposal, and a row has one shape
-// or the other, never both.
-const projectClients = alias(clients, "project_clients")
 
 const totalMajorUnits = toMajorUnitsSql(proposals.totalCents, proposals.currency)
 
@@ -76,9 +67,7 @@ const proposalOverviewColumns = {
   projectId: proposals.projectId,
   projectName: projects.name,
   clientId: proposals.clientId,
-  clientName: clients.name,
-  projectClientId: projects.clientId,
-  projectClientName: projectClients.name
+  clientName: clients.name
 }
 
 export async function getProposalOverviewPageData(
@@ -110,9 +99,7 @@ export async function listProposalOverview(
   const sortColumns: Record<ProposalSortField, AnyColumn | SQL> = {
     number: proposals.number,
     project: projects.name,
-    // Coalesced, unlike the project column: the client of a project-level proposal is reached
-    // through the project, so sorting on the direct join alone would sort every such row as null.
-    client: sql`coalesce(${clients.name}, ${projectClients.name})`,
+    client: clients.name,
     validUntil: proposals.validUntil,
     total: totalMajorUnits,
     created: proposals.createdAt
@@ -130,7 +117,6 @@ export async function listProposalOverview(
       .from(proposals)
       .leftJoin(projects, eq(projects.id, proposals.projectId))
       .leftJoin(clients, eq(clients.id, proposals.clientId))
-      .leftJoin(projectClients, eq(projectClients.id, projects.clientId))
       .where(whereClause)
       .orderBy(...orderBy)
       .limit(query.perPage)
@@ -140,7 +126,6 @@ export async function listProposalOverview(
       .from(proposals)
       .leftJoin(projects, eq(projects.id, proposals.projectId))
       .leftJoin(clients, eq(clients.id, proposals.clientId))
-      .leftJoin(projectClients, eq(projectClients.id, projects.clientId))
       .where(whereClause)
   ])
 
@@ -172,23 +157,13 @@ async function getProposalOverviewSummary(
 }
 
 async function getProposalOverviewFilterOptions(): Promise<ProposalOverviewFilterOptions> {
-  const [directRows, projectRows] = await Promise.all([
-    database
-      .selectDistinct({ id: clients.id, name: clients.name })
-      .from(proposals)
-      .innerJoin(clients, eq(clients.id, proposals.clientId))
-      .where(getProposalOverviewBaseCondition()),
-    database
-      .selectDistinct({ id: projectClients.id, name: projectClients.name })
-      .from(proposals)
-      .innerJoin(projects, eq(projects.id, proposals.projectId))
-      .innerJoin(projectClients, eq(projectClients.id, projects.clientId))
-      .where(getProposalOverviewBaseCondition())
-  ])
+  const rows = await database
+    .selectDistinct({ id: clients.id, name: clients.name })
+    .from(proposals)
+    .innerJoin(clients, eq(clients.id, proposals.clientId))
+    .where(getProposalOverviewBaseCondition())
 
-  const byId = new Map([...directRows, ...projectRows].map((row) => [row.id, row]))
-
-  return { clients: Array.from(byId.values()).sort((a, b) => a.name.localeCompare(b.name)) }
+  return { clients: rows.sort((first, second) => first.name.localeCompare(second.name)) }
 }
 
 // A proposal outlives its parents: both parent columns are nullable, both are nulled rather than
@@ -210,8 +185,7 @@ function getProposalOverviewWhereClause(query: ProposalListQuery): SQL | undefin
     const searchCondition = or(
       ilike(proposals.number, searchPattern),
       ilike(projects.name, searchPattern),
-      ilike(clients.name, searchPattern),
-      ilike(projectClients.name, searchPattern)
+      ilike(clients.name, searchPattern)
     )
 
     if (searchCondition) conditions.push(searchCondition)
@@ -219,14 +193,7 @@ function getProposalOverviewWhereClause(query: ProposalListQuery): SQL | undefin
 
   if (query.statuses.length > 0) conditions.push(inArray(proposals.status, query.statuses))
 
-  if (query.clientIds.length > 0) {
-    const clientCondition = or(
-      inArray(proposals.clientId, query.clientIds),
-      inArray(projects.clientId, query.clientIds)
-    )
-
-    if (clientCondition) conditions.push(clientCondition)
-  }
+  if (query.clientIds.length > 0) conditions.push(inArray(proposals.clientId, query.clientIds))
 
   if (query.totalMin !== null) conditions.push(gte(totalMajorUnits, query.totalMin))
   if (query.totalMax !== null) conditions.push(lte(totalMajorUnits, query.totalMax))
@@ -252,7 +219,7 @@ function toProposalOverviewItem(
     createdAt: row.createdAt,
     projectId: row.projectId,
     projectName: row.projectName,
-    clientId: row.clientId ?? row.projectClientId,
-    clientName: row.clientName ?? row.projectClientName
+    clientId: row.clientId,
+    clientName: row.clientName
   }
 }

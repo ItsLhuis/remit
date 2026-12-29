@@ -84,14 +84,14 @@ describe("getProposalOverviewPageData", () => {
     expect(data.summary.draft).toBe(3)
   })
 
-  test("offers a filter option for every client a listed proposal resolves to", async () => {
+  test("offers each client of a listed proposal once, by name, as a filter option", async () => {
     const { liveClient, deletedClient } = await makeOverviewFixture()
 
     const { getProposalOverviewPageData } = await import("../overviewQueries")
 
     const data = await getProposalOverviewPageData({})
 
-    expect(data.filterOptions.clients.toSorted((a, b) => a.name.localeCompare(b.name))).toEqual([
+    expect(data.filterOptions.clients).toEqual([
       { id: deletedClient.id, name: deletedClient.name },
       { id: liveClient.id, name: liveClient.name }
     ])
@@ -162,6 +162,51 @@ describe("getProposalOverviewPageData", () => {
 
     expect(data.proposals.map((proposal) => proposal.number)).toEqual(["PROP-WANTED"])
     expect(data.rowCount).toBe(1)
+  })
+
+  test("narrows to the requested client with or without a project", async () => {
+    const { liveClient } = await makeOverviewFixture()
+
+    const { getProposalOverviewPageData } = await import("../overviewQueries")
+
+    const data = await getProposalOverviewPageData({ client: liveClient.id })
+
+    expect(data.proposals.map((proposal) => proposal.number).toSorted()).toEqual([
+      "PROP-CLIENT-LEVEL",
+      "PROP-DEAD-PROJECT",
+      "PROP-LIVE"
+    ])
+    expect(data.rowCount).toBe(3)
+  })
+
+  test("sorts by the client's name with or without a project", async () => {
+    await makeSettings()
+
+    const firstClient = await makeClient({ name: "Alder" })
+    const secondClient = await makeClient({ name: "Birch" })
+    const thirdClient = await makeClient({ name: "Cedar" })
+    const firstProject = await makeProject({ clientId: firstClient.id, name: "Zenith" })
+    const thirdProject = await makeProject({ clientId: thirdClient.id, name: "Apex" })
+
+    await makeProposal({ projectId: thirdProject.id, number: "PROP-CEDAR" })
+    await makeProposal({ projectId: firstProject.id, number: "PROP-ALDER" })
+    await makeProposal({ clientId: secondClient.id, number: "PROP-BIRCH" })
+
+    const { getProposalOverviewPageData } = await import("../overviewQueries")
+
+    const ascending = await getProposalOverviewPageData({ sort: '[{"id":"client","desc":false}]' })
+    const descending = await getProposalOverviewPageData({ sort: '[{"id":"client","desc":true}]' })
+
+    expect(ascending.proposals.map((proposal) => proposal.number)).toEqual([
+      "PROP-ALDER",
+      "PROP-BIRCH",
+      "PROP-CEDAR"
+    ])
+    expect(descending.proposals.map((proposal) => proposal.number)).toEqual([
+      "PROP-CEDAR",
+      "PROP-BIRCH",
+      "PROP-ALDER"
+    ])
   })
 
   test("matches the search term against the number, the project, and the client", async () => {

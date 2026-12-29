@@ -46,7 +46,7 @@ test("keeps naming the client in the rendered document", async () => {
   expect(document?.renderData.values["client.name"]).toBe("Acme Studio")
 })
 
-test("falls back to the client's own address through a project parent", async () => {
+test("falls back to the client's own address for an invoice raised under a project", async () => {
   const client = await makeClient({ name: "Acme Studio", email: "billing@acme.test" })
   const project = await makeProject({ clientId: client.id })
   const invoice = await makeInvoice({ projectId: project.id })

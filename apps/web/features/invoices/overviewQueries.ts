@@ -18,7 +18,6 @@ import {
   type AnyColumn,
   type SQL
 } from "drizzle-orm"
-import { alias } from "drizzle-orm/pg-core"
 
 import { database } from "@/database"
 import { toMajorUnitsSql } from "@/database/majorUnits"
@@ -51,11 +50,6 @@ import {
 // that file is already at the max-lines ceiling — the same reason `features/proposals
 // /publicQueries.ts` stands apart. Everything here obeys the ordinary query rules.
 
-// The client of a project-level invoice, reached through its project. Aliased because the same
-// `clients` table is also joined directly for an invoice raised straight against a client, and a row
-// may have either link, or both.
-const projectClients = alias(clients, "project_clients")
-
 const totalMajorUnits = toMajorUnitsSql(invoices.totalCents, invoices.currency)
 
 const invoiceOverviewColumns = {
@@ -71,8 +65,6 @@ const invoiceOverviewColumns = {
   createdAt: invoices.createdAt,
   projectId: invoices.projectId,
   projectName: projects.name,
-  projectClientId: projects.clientId,
-  projectClientName: projectClients.name,
   clientId: invoices.clientId,
   clientName: clients.name
 }
@@ -91,8 +83,6 @@ type InvoiceOverviewRow = {
   createdAt: Date
   projectId: string | null
   projectName: string | null
-  projectClientId: string | null
-  projectClientName: string | null
   clientId: string | null
   clientName: string | null
 }
@@ -161,7 +151,6 @@ export async function listInvoiceOverview(
       .from(invoices)
       .leftJoin(projects, eq(projects.id, invoices.projectId))
       .leftJoin(clients, eq(clients.id, invoices.clientId))
-      .leftJoin(projectClients, eq(projectClients.id, projects.clientId))
       .leftJoin(credited, eq(credited.invoiceId, invoices.id))
       .where(whereClause)
       .orderBy(...orderBy)
@@ -172,7 +161,6 @@ export async function listInvoiceOverview(
       .from(invoices)
       .leftJoin(projects, eq(projects.id, invoices.projectId))
       .leftJoin(clients, eq(clients.id, invoices.clientId))
-      .leftJoin(projectClients, eq(projectClients.id, projects.clientId))
       .where(whereClause)
   ])
 
@@ -217,27 +205,13 @@ async function getInvoiceOverviewSummary(
 }
 
 async function getInvoiceOverviewFilterOptions(): Promise<InvoiceOverviewFilterOptions> {
-  const [directRows, projectRows] = await Promise.all([
-    database
-      .selectDistinct({ id: clients.id, name: clients.name })
-      .from(invoices)
-      .innerJoin(clients, eq(clients.id, invoices.clientId))
-      .where(isNull(invoices.deletedAt)),
-    database
-      .selectDistinct({ id: projectClients.id, name: projectClients.name })
-      .from(invoices)
-      .innerJoin(projects, eq(projects.id, invoices.projectId))
-      .innerJoin(projectClients, eq(projectClients.id, projects.clientId))
-      .where(isNull(invoices.deletedAt))
-  ])
+  const rows = await database
+    .selectDistinct({ id: clients.id, name: clients.name })
+    .from(invoices)
+    .innerJoin(clients, eq(clients.id, invoices.clientId))
+    .where(isNull(invoices.deletedAt))
 
-  const byId = new Map([...directRows, ...projectRows].map((row) => [row.id, row]))
-
-  return {
-    clients: Array.from(byId.values()).sort((first, second) =>
-      first.name.localeCompare(second.name)
-    )
-  }
+  return { clients: rows.sort((first, second) => first.name.localeCompare(second.name)) }
 }
 
 function getInvoiceOverviewWhereClause(query: InvoiceOverviewQuery, now: Date): SQL | undefined {
@@ -248,8 +222,7 @@ function getInvoiceOverviewWhereClause(query: InvoiceOverviewQuery, now: Date): 
     const searchCondition = or(
       ilike(invoices.number, searchPattern),
       ilike(projects.name, searchPattern),
-      ilike(clients.name, searchPattern),
-      ilike(projectClients.name, searchPattern)
+      ilike(clients.name, searchPattern)
     )
 
     if (searchCondition) conditions.push(searchCondition)
@@ -264,14 +237,7 @@ function getInvoiceOverviewWhereClause(query: InvoiceOverviewQuery, now: Date): 
     if (statusCondition) conditions.push(statusCondition)
   }
 
-  if (query.clientIds.length > 0) {
-    const clientCondition = or(
-      inArray(invoices.clientId, query.clientIds),
-      inArray(projects.clientId, query.clientIds)
-    )
-
-    if (clientCondition) conditions.push(clientCondition)
-  }
+  if (query.clientIds.length > 0) conditions.push(inArray(invoices.clientId, query.clientIds))
 
   if (query.totalMin !== null) conditions.push(gte(totalMajorUnits, query.totalMin))
   if (query.totalMax !== null) conditions.push(lte(totalMajorUnits, query.totalMax))
@@ -338,8 +304,8 @@ function toInvoiceOverviewItem(
     createdAt: row.createdAt,
     parentLabel: row.projectName ?? row.clientName ?? "",
     projectId: row.projectId,
-    clientId: row.clientId ?? row.projectClientId,
-    clientName: row.clientName ?? row.projectClientName ?? ""
+    clientId: row.clientId,
+    clientName: row.clientName ?? ""
   }
 }
 

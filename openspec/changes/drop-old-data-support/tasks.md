@@ -62,7 +62,7 @@ Integration tests use the test services only (`docker-compose.test.yml`).
   - Done when: a tool call shows under its actor's token, and no reader looks for
     `metadata.apiTokenId`.
   - Verify: the settings/mcp and mcp integration tests, `pnpm exec vitest run tests/docs`
-- [ ] 7. Read the client of an invoice and a proposal from the document (N1)
+- [x] 7. Read the client of an invoice and a proposal from the document (N1)
   - Do: remove `getProjectClientId`, the `projectClients` aliases, joins, coalesces, second filter
     queries and `?? parent.clientId` fallbacks in `apps/web/features/invoices/` and
     `apps/web/features/proposals/`, and restate the comments and test titles that describe a

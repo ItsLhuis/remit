@@ -3,7 +3,7 @@ import { and, asc, eq, isNull } from "drizzle-orm"
 import { t } from "@/lib/i18n/server"
 
 import { database } from "@/database"
-import { clients, lineItems, projects, proposals } from "@/database/schema"
+import { clients, lineItems, proposals } from "@/database/schema"
 
 import { getClientDocumentRecipient } from "@/features/clients/server"
 
@@ -43,8 +43,6 @@ export async function buildProposalDocumentData(
 
   if (!proposal) return null
 
-  const clientId = proposal.clientId ?? (await getProjectClientId(proposal.projectId))
-
   const [instance, client, recipient, items] = await Promise.all([
     database.query.settings.findFirst({
       columns: {
@@ -62,8 +60,8 @@ export async function buildProposalDocumentData(
         defaultLocale: true
       }
     }),
-    getProposalClient(clientId),
-    getClientDocumentRecipient(clientId),
+    getProposalClient(proposal.clientId),
+    getClientDocumentRecipient(proposal.clientId),
     getProposalLineItems(proposalId)
   ])
 
@@ -140,21 +138,6 @@ async function getProposalClient(clientId: string | null): Promise<ProposalRende
     country: client.country,
     currency: client.currency
   }
-}
-
-// Either parent resolves to the same client — `fk_proposals_project_client` keeps the pair in
-// agreement — so the stored `client_id` answers directly. The project lookup is a fallback for a row
-// with no `client_id`, which `chk_proposals_project_requires_client` only admits when the project is
-// absent too.
-async function getProjectClientId(projectId: string | null): Promise<string | null> {
-  if (!projectId) return null
-
-  const project = await database.query.projects.findFirst({
-    columns: { clientId: true },
-    where: eq(projects.id, projectId)
-  })
-
-  return project?.clientId ?? null
 }
 
 async function getProposalLineItems(proposalId: string): Promise<ProposalRenderLineItem[]> {

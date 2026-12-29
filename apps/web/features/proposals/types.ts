@@ -59,8 +59,6 @@ export type ProposalOverviewItem = {
   createdAt: Date
   projectId: string | null
   projectName: string | null
-  // For a project-level proposal this is the project's client, resolved through the project rather
-  // than read from `proposals.client_id`; the two agree by `fk_proposals_project_client`.
   clientId: string | null
   clientName: string | null
 }

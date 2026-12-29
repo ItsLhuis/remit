@@ -3,7 +3,7 @@ import { and, asc, eq, isNull } from "drizzle-orm"
 import { t } from "@/lib/i18n/server"
 
 import { database } from "@/database"
-import { clients, invoices, lineItems, projects } from "@/database/schema"
+import { clients, invoices, lineItems } from "@/database/schema"
 
 import { getClientDocumentRecipient } from "@/features/clients/server"
 
@@ -52,8 +52,6 @@ export async function buildInvoiceDocumentData(
 
   if (!invoice) return null
 
-  const clientId = invoice.clientId ?? (await getProjectClientId(invoice.projectId))
-
   const [instance, client, recipient, items, creditedCents] = await Promise.all([
     database.query.settings.findFirst({
       columns: {
@@ -75,8 +73,8 @@ export async function buildInvoiceDocumentData(
         paymentTermsDays: true
       }
     }),
-    getInvoiceClient(clientId),
-    getClientDocumentRecipient(clientId),
+    getInvoiceClient(invoice.clientId),
+    getClientDocumentRecipient(invoice.clientId),
     getInvoiceLineItems(invoiceId),
     readInvoiceCreditedCents(invoiceId)
   ])
@@ -177,19 +175,6 @@ async function getInvoiceClient(clientId: string | null): Promise<InvoiceRenderC
     country: client.country,
     currency: client.currency
   }
-}
-
-// The client is reached either directly or through the invoice's project, in the same either-or
-// shape `chk_invoices_parent` allows.
-async function getProjectClientId(projectId: string | null): Promise<string | null> {
-  if (!projectId) return null
-
-  const project = await database.query.projects.findFirst({
-    columns: { clientId: true },
-    where: eq(projects.id, projectId)
-  })
-
-  return project?.clientId ?? null
 }
 
 async function getInvoiceLineItems(invoiceId: string): Promise<InvoiceRenderLineItem[]> {

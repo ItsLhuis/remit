@@ -12,7 +12,7 @@ import { env } from "@/lib/config/env"
 import { enqueueJob, registerJobHandler } from "@/lib/jobs"
 
 import { database } from "@/database"
-import { auditLogs, invoices, projects, uploads } from "@/database/schema"
+import { auditLogs, invoices, uploads } from "@/database/schema"
 
 import { getClientDocumentRecipient } from "@/features/clients/server"
 
@@ -326,10 +326,9 @@ async function getReminderSchedule(): Promise<ReminderSchedule | null> {
   return { beforeDueDays: row.reminderBeforeDueDays, afterDueDays: row.reminderAfterDueDays }
 }
 
-// The client is reached either directly or through the invoice's project, in the same either-or
-// shape `chk_invoices_parent` allows, and the address is then resolved the way every other send
-// path resolves it: the primary contact when there is one, `clients.email` otherwise. An
-// invoice whose client is gone yields nothing, and the caller skips it rather than failing.
+// The address is resolved the way every other send path resolves it: the primary contact when there
+// is one, `clients.email` otherwise. An invoice whose client is gone yields nothing, and the caller
+// skips it rather than failing.
 async function getReminderTarget(invoiceId: string): Promise<ReminderTarget | null> {
   const [row] = await database
     .select({
@@ -341,11 +340,9 @@ async function getReminderTarget(invoiceId: string): Promise<ReminderTarget | nu
       currency: invoices.currency,
       dueDate: invoices.dueDate,
       publicToken: invoices.publicToken,
-      directClientId: invoices.clientId,
-      projectClientId: projects.clientId
+      clientId: invoices.clientId
     })
     .from(invoices)
-    .leftJoin(projects, eq(invoices.projectId, projects.id))
     .where(eq(invoices.id, invoiceId))
     .limit(1)
 
@@ -355,7 +352,7 @@ async function getReminderTarget(invoiceId: string): Promise<ReminderTarget | nu
   // a background job would silently undo a withdrawal the owner asked for.
   if (row.publicToken == null) return null
 
-  const recipient = await getClientDocumentRecipient(row.directClientId ?? row.projectClientId)
+  const recipient = await getClientDocumentRecipient(row.clientId)
 
   if (!recipient) return null
 

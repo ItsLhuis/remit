@@ -140,26 +140,6 @@ async function findProposalByPublicToken(token: string): Promise<ProposalRow | n
 async function findLiveRecipientContext(
   proposal: ProposalRow
 ): Promise<ProposalRecipientContext | null> {
-  if (proposal.projectId) {
-    const rows = await database
-      .select({
-        preparedForLabel: projects.name,
-        clientId: clients.id
-      })
-      .from(projects)
-      .innerJoin(clients, eq(clients.id, projects.clientId))
-      .where(
-        and(
-          eq(projects.id, proposal.projectId),
-          isNull(projects.deletedAt),
-          isNull(clients.deletedAt)
-        )
-      )
-      .limit(1)
-
-    return rows[0] ?? null
-  }
-
   if (!proposal.clientId) return null
 
   const client = await database.query.clients.findFirst({
@@ -168,8 +148,16 @@ async function findLiveRecipientContext(
   })
 
   if (!client) return null
+  if (!proposal.projectId) return { preparedForLabel: client.name, clientId: client.id }
 
-  return { preparedForLabel: client.name, clientId: client.id }
+  const project = await database.query.projects.findFirst({
+    where: and(eq(projects.id, proposal.projectId), isNull(projects.deletedAt)),
+    columns: { name: true }
+  })
+
+  if (!project) return null
+
+  return { preparedForLabel: project.name, clientId: client.id }
 }
 
 async function getProposalIssuer(): Promise<ProposalIssuerContext> {

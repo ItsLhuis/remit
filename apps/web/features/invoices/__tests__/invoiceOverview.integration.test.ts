@@ -73,7 +73,7 @@ describe("getInvoiceOverviewPageData", () => {
     expect(data.summary.draft).toBe(0)
   })
 
-  test("carries parent context for an invoice that has only a project", async () => {
+  test("carries parent context for an invoice raised under a project", async () => {
     const { liveClient, liveProject } = await makeOverviewFixture()
 
     const { getInvoiceOverviewPageData } = await import("../overviewQueries")
@@ -88,7 +88,7 @@ describe("getInvoiceOverviewPageData", () => {
     })
   })
 
-  test("carries parent context for an invoice that has only a client", async () => {
+  test("carries parent context for an invoice raised straight against a client", async () => {
     const { liveClient } = await makeOverviewFixture()
 
     const { getInvoiceOverviewPageData } = await import("../overviewQueries")
@@ -103,7 +103,7 @@ describe("getInvoiceOverviewPageData", () => {
     })
   })
 
-  test("prefers the project when an invoice carries both parents", async () => {
+  test("labels an invoice with its project rather than its client when it has both", async () => {
     await makeSettings()
 
     const client = await makeClient({ name: "Both client" })
@@ -246,7 +246,7 @@ describe("getInvoiceOverviewPageData", () => {
     ])
   })
 
-  test("narrows to the requested client through either parent link", async () => {
+  test("narrows to the requested client with or without a project", async () => {
     await makeSettings()
 
     const targetClient = await makeClient({ name: "Target" })
@@ -254,7 +254,7 @@ describe("getInvoiceOverviewPageData", () => {
     const targetProject = await makeProject({ clientId: targetClient.id })
     const otherProject = await makeProject({ clientId: otherClient.id })
 
-    await makeInvoice({ projectId: targetProject.id, number: "INV-VIA-PROJECT" })
+    await makeInvoice({ projectId: targetProject.id, number: "INV-WITH-PROJECT" })
     await makeInvoice({ clientId: targetClient.id, number: "INV-DIRECT" })
     await makeInvoice({ projectId: otherProject.id, number: "INV-OTHER" })
 
@@ -264,7 +264,7 @@ describe("getInvoiceOverviewPageData", () => {
 
     expect(data.invoices.map((invoice) => invoice.number).sort()).toEqual([
       "INV-DIRECT",
-      "INV-VIA-PROJECT"
+      "INV-WITH-PROJECT"
     ])
     expect(data.rowCount).toBe(2)
   })
@@ -290,7 +290,7 @@ describe("getInvoiceOverviewPageData", () => {
     expect(byNothing.rowCount).toBe(0)
   })
 
-  test("offers a filter option for every client reachable from a listed invoice", async () => {
+  test("offers each client of a listed invoice once, by name, as a filter option", async () => {
     const { liveClient } = await makeOverviewFixture()
 
     const { getInvoiceOverviewPageData } = await import("../overviewQueries")
