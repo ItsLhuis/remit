@@ -186,3 +186,14 @@ tests run.
   - Done when: each variant answers `404` and reaches no handler.
   - Verify:
     `pnpm --filter @remit/web exec vitest run --config vitest.integration.config.ts lib/auth/__tests__/organizationRoutesClosed.integration.test.ts`.
+
+- [x] 12. Add the refused second registration and the invitation flow to the e2e suite (owner
+      point 6)
+  - Do: in `apps/web/tests/e2e/auth.spec.ts`, add a test that `/register` is refused to the login
+    page once an owner exists, and a test that drives an invitee through the invited sign-up,
+    acceptance and TOTP enrolment to the dashboard, with
+    `apps/web/tests/e2e/support/invitationFixture.ts` seeding the owner's invitation. The owner runs
+    the GitHub E2E workflow before finish-change; these specs are not run locally (no local e2e
+    stack).
+  - Done when: the specs are in the `auth` project and compile; they exercise test-plan items 13-14.
+  - Verify: `pnpm lint` and `pnpm typecheck` (Playwright execution runs in CI, not locally).

@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test"
 
+import { seedInvitation, removeInvitee } from "./support/invitationFixture"
 import { E2E_OWNER_PASSWORD } from "./support/ownerCredentials"
 import { generateTotpCode } from "./support/totp"
 
@@ -69,6 +70,66 @@ test.describe("canonical auth flow", () => {
     await continueButton.click()
 
     await expect(page.getByRole("heading", { name: "You're all set" })).toBeVisible()
+  })
+
+  test("refuses a second registration once the instance has an owner", async ({ page }) => {
+    await page.goto("/register")
+
+    // By this point the first test (or a pre-existing owner) has claimed the instance, so the proxy
+    // sends /register to the login page and the registration form is never shown.
+    await expect(page).toHaveURL(/\/login/)
+    await expect(page.getByRole("heading", { name: /create your account/i })).not.toBeVisible()
+  })
+
+  test("lets an invitee sign up through their link, accept, and enrol TOTP", async ({
+    browser,
+    baseURL
+  }) => {
+    if (!baseURL) throw new Error("Playwright baseURL is required for the invitation flow")
+
+    const inviteeEmail = "invitee@test.example"
+
+    // Idempotent across re-runs on an instance that already has an owner: clear any prior invitee so
+    // the unique email does not reject the sign-up, then seed the invitation the owner would create.
+    await removeInvitee(inviteeEmail)
+    const { invitationId } = await seedInvitation(inviteeEmail)
+
+    const context = await browser.newContext()
+    const invitee = await context.newPage()
+
+    try {
+      await invitee.goto(`/invite/${invitationId}`)
+
+      // The email is the invitation's and is read-only; the invitee sets a name and password.
+      await invitee.getByLabel("Name").fill("Invited Teammate")
+      await invitee.getByLabel("Password", { exact: true }).fill(E2E_OWNER_PASSWORD)
+      await invitee.getByLabel(/confirm password/i).fill(E2E_OWNER_PASSWORD)
+      await invitee.getByRole("button", { name: /create account/i }).click()
+
+      // Accepting routes through "/", which the proxy sends to /setup because the invitee has not
+      // enrolled TOTP yet; the business profile is already done, so /setup opens on the TOTP step.
+      await invitee.waitForURL("**/setup")
+      await invitee.getByLabel("Password").fill(E2E_OWNER_PASSWORD)
+      await invitee.getByRole("button", { name: /set up authenticator/i }).click()
+
+      await expect(invitee.getByRole("heading", { name: /scan qr code/i })).toBeVisible()
+
+      const secret = await invitee.getByTitle(/^[A-Z2-7]+=*$/).innerText()
+
+      await invitee.getByLabel("Verification code").fill(generateTotpCode(secret))
+      await invitee.getByRole("button", { name: "Verify code" }).click()
+
+      await expect(invitee.getByRole("heading", { name: "Save your recovery codes" })).toBeVisible()
+
+      await invitee
+        .getByRole("checkbox", { name: "I have saved my recovery codes in a safe place." })
+        .check()
+      await invitee.getByRole("button", { name: "Continue" }).click()
+
+      await expect(invitee.getByRole("heading", { name: "You're all set" })).toBeVisible()
+    } finally {
+      await context.close()
+    }
   })
 
   test("login page shows CLI reset help when SMTP is not configured", async ({ page }) => {
