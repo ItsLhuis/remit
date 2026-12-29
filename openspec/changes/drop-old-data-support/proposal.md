@@ -11,9 +11,9 @@ upgrade text for an upgrade nobody can make, and a changelog written as if a pre
 existed. Each costs reading time, tests and wrong reasoning in comments, and some of it is subtly
 wrong when it fires. This change removes it before the first release fixes it in place.
 
-The source is the read-only audit at `docs/ai/results/old-data-support-audit.md` (local, under the
-git-ignored `docs/ai/`), first pass at `220dd50e` and a second pass that read every feature folder,
-every spec and the host scripts in full. Finding ids below are that report's.
+The source is a read-only audit of the codebase: a first pass at `220dd50e` and a second that read
+every feature folder, every spec and the host scripts in full. The finding ids below (F1, F2, and so
+on) are that audit's, and each is described where it is used, so they read on their own.
 
 ## Scope
 
