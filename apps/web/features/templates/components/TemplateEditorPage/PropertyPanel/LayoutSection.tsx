@@ -30,10 +30,8 @@ type LayoutSectionProps = {
   onRotate: (id: string, degrees: number, tag?: string | null) => void
 }
 
-// Typed values are clamped by the editor's commit paths, so they stay inside the bounds a drag
-// obeys. They step by the grid but are not snapped to it. A container child exposes no position:
-// its x and y are local to its parent, while these fields and `moveBlockTo` are bounded by the
-// page.
+// A container child exposes no position: its x and y are local to its parent, while the position
+// fields and `moveBlockTo` are bounded by the page.
 const LayoutSection = ({
   block,
   isChild,

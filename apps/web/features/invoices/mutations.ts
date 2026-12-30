@@ -128,9 +128,8 @@ export async function createInvoice(input: unknown): Promise<InvoiceMutationResu
           dueDate: parsed.data.dueDate,
           notes: emptyToNull(parsed.data.notes),
           // Minted here because send mints none, and a null token on an issued invoice means its
-          // link was revoked (`publicLink.ts`). Nothing reads it back until `issueDate` is set —
-          // see the read model in queries.ts, which withholds the client path for an unissued
-          // invoice.
+          // link was revoked (`publicLink.ts`). While the status is `draft`, queries.ts withholds
+          // the client path and publicQueries.ts refuses the token.
           publicToken: mintPublicToken()
         })
         .returning({ id: invoices.id })

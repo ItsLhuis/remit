@@ -62,8 +62,8 @@ export function reparentBlock(input: {
     return { x: absoluteX - targetOrigin.x, y: absoluteY - targetOrigin.y }
   })
 
-  // A drop never starts a block before its frame's origin, where a move also stops it
-  // (`moveMath.ts`). It is refused rather than floored, which would silently teleport the block.
+  // A drop whose unrotated rect starts before the frame's origin is refused rather than floored,
+  // which would silently teleport the block.
   if (targetFrameId !== null && localPositions.some((point) => point.x < 0 || point.y < 0)) {
     return null
   }
