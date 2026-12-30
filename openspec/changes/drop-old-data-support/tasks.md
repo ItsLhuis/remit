@@ -132,7 +132,7 @@ Integration tests use the test services only (`docker-compose.test.yml`).
     `pnpm version:*` commands do not change.
   - Done when: the section is empty, and `AGENTS.md` says when it gets its first entry.
   - Verify: `pnpm exec vitest run tests/docs scripts/core/release`
-- [ ] 17. Say when GAP-110 is real (F10)
+- [x] 17. Say when GAP-110 is real (F10)
   - Do: reword GAP-110 in `openspec/backlog.md`: it is void if the `auth_method` stamp lands before
     the first release, because development sessions go with their database, and real only if it
     lands after.
