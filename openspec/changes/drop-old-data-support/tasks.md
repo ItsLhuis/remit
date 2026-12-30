@@ -124,7 +124,7 @@ Integration tests use the test services only (`docker-compose.test.yml`).
   - Done when: no comment or test name outside those migrations' text explains current code by data
     or builds from before the first release, and no behaviour changed.
   - Verify: `pnpm lint`, `pnpm typecheck` and the tests of the files touched
-- [ ] 16. Empty the changelog until the first release (F6)
+- [x] 16. Empty the changelog until the first release (F6)
   - Do: remove every entry and subheading under `## [Unreleased]` in `CHANGELOG.md`, keeping the
     heading, the preamble, the vocabulary and "History before this file". State in owner decision 2
     of `AGENTS.md` that the changelog gets no entries until the first release, whose entry is

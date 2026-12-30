@@ -81,7 +81,8 @@ Standing decisions of the owner. Only the owner changes them.
    and pushes. Procedure: `.agents/skills/git-commit/SKILL.md`.
 2. Remit is unreleased until the owner declares the first release. Until then a change is made the
    way it should be from the start, drastic or not: no data conversion, backwards compatibility,
-   upgrade step or upgrade note, and development databases are recreated and reseeded. From the
+   upgrade step or upgrade note, and development databases are recreated and reseeded. The changelog
+   gets no entries until the first release, whose entry is written then from the specs. From the
    first release on, every change assumes people are using Remit.
 3. The database migration history will be squashed before schema freeze; the owner schedules it.
 4. Skills, agents and rules are general, never tied to one feature.
