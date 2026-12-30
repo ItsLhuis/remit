@@ -158,6 +158,32 @@ test("closes the window of every expired contract after its issue and before the
   }
 })
 
+test.each([
+  ["medium", {}],
+  ["large", {}],
+  ["small", { clients: 300 }]
+] as const)(
+  "issues no contract before its creation or its proposal when the plan is %s %o",
+  (size, overrides) => {
+    const plan = buildDemoSeedPlan(42, OWNER_ID, size, overrides)
+
+    const proposalIssueDates = new Map(
+      plan.proposals.map((proposal) => [proposal.id, proposal.issuedAt])
+    )
+    const incoherent = plan.contracts.filter(({ proposalId, createdAt, issuedAt }) => {
+      const proposalIssuedAt = proposalId ? proposalIssueDates.get(proposalId) : null
+
+      return (
+        issuedAt !== null &&
+        (createdAt > issuedAt || (proposalIssuedAt != null && proposalIssuedAt > issuedAt))
+      )
+    })
+
+    expect(plan.contracts.length).toBeGreaterThan(0)
+    expect(incoherent.map((contract) => contract.number)).toEqual([])
+  }
+)
+
 test("scales deterministic plans when a larger seed size is used", () => {
   const medium = buildDemoSeedPlan(42, OWNER_ID, "medium")
   const large = buildDemoSeedPlan(42, OWNER_ID, "large")

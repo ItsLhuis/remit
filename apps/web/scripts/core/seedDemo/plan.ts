@@ -857,11 +857,13 @@ function buildPayments(
 type DemoContractState = Pick<
   DemoContractRow,
   "status" | "issuedAt" | "effectiveFrom" | "effectiveUntil"
->
+> &
+  Partial<Pick<DemoContractRow, "proposalId" | "createdAt">>
 
 // One of each state in turn. The last is the expired contract: `expired` is derived from a `sent`
 // contract whose window has closed (`features/contracts/services/contractExpiry.ts`). Its dates do
-// not move with the index, which would push the window of a large seed past the base date.
+// not move with the index, which would push the window of a large seed past the base date. It names
+// no proposal because the seeded ones are issued after it.
 function contractStateAt(baseDate: Date, index: number): DemoContractState {
   const issuedAt = timestamp(baseDate, -8 + index)
   const openWindow = {
@@ -879,6 +881,8 @@ function contractStateAt(baseDate: Date, index: number): DemoContractState {
     default:
       return {
         status: "sent",
+        proposalId: null,
+        createdAt: timestamp(baseDate, -31),
         issuedAt: timestamp(baseDate, -30),
         effectiveFrom: dateOnly(baseDate, -28),
         effectiveUntil: dateOnly(baseDate, -7)
@@ -910,8 +914,8 @@ function buildContracts(
       title,
       blocks: buildDemoContractBlocks(title),
       publicToken: mintPublicToken(),
-      ...contractStateAt(baseDate, index),
       createdAt: timestamp(createdAt, index),
+      ...contractStateAt(baseDate, index),
       updatedAt
     }
   })
