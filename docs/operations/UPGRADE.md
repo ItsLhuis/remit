@@ -102,12 +102,12 @@ starts the server, during `docker compose up -d`; the upgrade script does not ru
 
 What to do depends on whether the instance ever had a key. If you are not sure, treat it as lost.
 
-**The worker has run before, so the key is lost.** If you have a copy of the key file, put it back
-at its path and run the commands below, which keep it. Otherwise follow
-[Resetting A Lost Key](#resetting-a-lost-key). Do not run the key script or the upgrade with no key
-in place: they would create a key that nothing endorses, `remit:audit verify` would report tampering
-once the worker signs with it, and `rotate-key --lost` would then refuse, because the file holds a
-key.
+**The worker has run before, so the key is lost.** If you have a copy of the key file, first remove
+the directory Docker Desktop may have left at its path, then put the copy there and run the commands
+below, which keep it. Otherwise follow [Resetting A Lost Key](#resetting-a-lost-key). Do not run the
+key script or the upgrade with no key in place: they would create a key that nothing endorses,
+`remit:audit verify` would report tampering once the worker signs with it, and `rotate-key --lost`
+would then refuse, because the file holds a key.
 
 **The instance never had a key**, as on a host put together by hand whose worker never started.
 Create it and start the stack. On Docker Desktop, first remove the directory it left at the key's
