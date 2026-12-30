@@ -281,7 +281,7 @@ describe("reparentTargetAt", () => {
     expect(reparentTargetAt(index, { x: 600, y: 600 }, new Set())).toBeNull()
   })
 
-  test("still targets a locked frame, matching the legacy drop behavior", () => {
+  test("still targets a locked frame, whose lock protects only its own geometry", () => {
     const index = buildIndex([
       makeFrameBlock({ id: "locked", layout: { x: 0, y: 0 }, locked: true })
     ])

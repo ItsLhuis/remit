@@ -225,8 +225,8 @@ export function useTemplateEditor(
     commitBlocks(next, `style:${[...edits.keys()].join("+")}`)
   }
 
-  // Top-level blocks only: a container child has no canvas position, so its "move" is the reorder
-  // moveFrameChild performs.
+  // Top-level blocks only: x and y are clamped to the page's content box, while a container child's
+  // are local to its parent. A child moves through moveBlocks, which resolves page coordinates.
   const moveBlockTo = (id: string, x: number, y: number, tag: string | null = null) => {
     const lookup = findBlock(blocks, id)
 
@@ -609,8 +609,9 @@ export function useTemplateEditor(
 
   // Raises height to the measured content floor, never shrinks below what the user set. Bypasses
   // the undo history on purpose: the floor re-derives after any undo/redo anyway, so recording it
-  // would create undo steps that instantly re-apply themselves. Re-baselines the saved snapshot
-  // while the document is pristine, so a legacy row below its floor does not open dirty.
+  // would create undo steps that instantly re-apply themselves. Only the browser can measure text,
+  // so a saved height can sit below its floor: re-baselining the saved snapshot while the document
+  // is pristine keeps such a template from opening dirty.
   const syncBlockMinHeight = (id: string, minHeight: number) => {
     const lookup = findBlock(blocks, id)
 

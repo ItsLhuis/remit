@@ -26,7 +26,7 @@ async function setWindows(trashDays: number, financialDays: number): Promise<voi
 }
 
 describe("the trash", () => {
-  test("pages past what used to be its 200-row ceiling", async () => {
+  test("reaches the last page of a trash that spans several", async () => {
     await database.insert(leads).values(
       Array.from({ length: 205 }, (_, index) => ({
         firstName: "Lead",

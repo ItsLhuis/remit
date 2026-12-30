@@ -22,9 +22,9 @@ export function formatBackupLockLabel(holder: BackupLockHolder, since: Date): st
   return `${LABEL_PREFIX}:${holder}:${since.toISOString()}`
 }
 
-// Returns null for anything this build did not write — a session that took the lock under an older
-// build, or one whose name was changed since — so the caller falls back to a message that names no
-// holder rather than guessing one.
+// Returns null for anything `formatBackupLockLabel` did not write: an application name is free text
+// any session can set, so the caller falls back to a message that names no holder rather than
+// guessing one.
 export function parseBackupLockLabel(label: string | null): BackupLockHolderInfo | null {
   if (!label?.startsWith(`${LABEL_PREFIX}:`)) return null
 

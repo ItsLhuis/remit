@@ -20,10 +20,10 @@ type DashboardPageProps = {
 }
 
 // Five tiers, and the tiers are the design. Every grid here carries `items-start` on purpose: a
-// card's height must be governed by its own content, and the previous version's `xl:grid-cols-3`
-// stretched an empty list to match a full activity feed beside it, which read as a rendering fault
-// rather than as a state. Column spans are deliberately uneven (2/1, 3/2, 1/1) so the eye reads a
-// hierarchy down the page instead of a wall of equal boxes.
+// card's height must be governed by its own content, and a stretched row would pull an empty list
+// to the height of the full activity feed beside it, which reads as a rendering fault rather than
+// as a state. Column spans are deliberately uneven (2/1, 3/2, 1/1) so the eye reads a hierarchy
+// down the page instead of a wall of equal boxes.
 //
 // Every grid child is wrapped in `min-w-0`. A grid item defaults to `min-width: auto`, which is the
 // intrinsic width of its contents, so a chart or a table inside a column can push that column wider

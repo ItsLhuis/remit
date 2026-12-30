@@ -119,9 +119,9 @@ export async function createProposal(input: unknown): Promise<ProposalMutationRe
           totalCents: totals.totalCents,
           validUntil: parsed.data.validUntil,
           notes: emptyToNull(parsed.data.notes),
-          // Minted here rather than at send so `proposals.public_token` can stay NOT NULL and
-          // uniquely indexed. Nothing reads it back until `issuedAt` is set — see the read model in
-          // queries.ts, which withholds the client path for an unissued proposal.
+          // Minted here because send mints none, and a null token on an issued proposal means its
+          // link was revoked (`publicLink.ts`). Nothing reads it back until `issuedAt` is set — see
+          // the read model in queries.ts, which withholds the client path for an unissued proposal.
           publicToken: mintPublicToken()
         })
         .returning({ id: proposals.id })

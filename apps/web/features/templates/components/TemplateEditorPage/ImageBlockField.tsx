@@ -18,11 +18,11 @@ type ImageBlockFieldProps = {
 
 // Template images are upload-only: the block stores an uploads.id, never a URL.
 //
-// The one deliberate difference from the other three migrated call sites is that this field shows no
-// `FileUploadProgressList`. It lives in the canvas editor's inspector panel, a fixed-width column
-// beside the canvas, where a growing list would push the rest of the block's controls out of view
-// mid-upload. A single image at the 5 MB ceiling finishes fast enough that the dropzone's disabled
-// state is the whole feedback it needs; failures still arrive as a toast.
+// It deliberately shows no `FileUploadProgressList`. It lives in the canvas editor's inspector
+// panel, a fixed-width column beside the canvas, where a growing list would push the rest of the
+// block's controls out of view mid-upload. A single image at the 5 MB ceiling finishes fast enough
+// that the dropzone's disabled state is the whole feedback it needs; failures still arrive as a
+// toast.
 const ImageBlockField = ({
   hasUpload,
   imageUrl,

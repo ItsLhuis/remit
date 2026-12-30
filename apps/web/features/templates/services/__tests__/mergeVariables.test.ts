@@ -132,7 +132,7 @@ describe("findUnknownTokens", () => {
     expect(findUnknownTokens(blocks, "invoice")).toEqual(["proposal.total"])
   })
 
-  test("flags removed identifiers that no longer resolve to a column", () => {
+  test("flags an unknown identifier inside a known group", () => {
     const blocks = [textBlock("{{payment.accountName}} {{client.address}}")]
 
     expect(findUnknownTokens(blocks, "invoice").toSorted()).toEqual([

@@ -33,8 +33,8 @@ export const lateFeeType = pgEnum("late_fee_type", ["percentage", "fixed"])
 
 // Every value here has a writer under `features/activityLog/events/`, and the feed's type filter is
 // built from this list — a value nothing writes is a filter option that can never match, which is
-// why `task` was removed rather than left permitted. Tasks stay out of the feed deliberately: they
-// are the highest-volume record in the product and Remit is not a project management platform.
+// why `task` is not one of them. Tasks stay out of the feed deliberately: they are the
+// highest-volume record in the product and Remit is not a project management platform.
 export const entityType = pgEnum("entity_type", [
   "client",
   "lead",

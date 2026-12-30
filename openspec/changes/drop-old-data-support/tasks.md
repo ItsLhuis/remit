@@ -113,7 +113,7 @@ Integration tests use the test services only (`docker-compose.test.yml`).
   - Done when: nothing speaks of upgrading onto the release that adds the key, and the script does
     what it did.
   - Verify: `pnpm exec vitest run scripts/host tests/docs`
-- [ ] 15. State the present reason in comments and test names (F8, N7, GAP-186)
+- [x] 15. State the present reason in comments and test names (F8, N7, GAP-186)
   - Do: restate the comments and test names that justify current code by older rows, builds or
     models: in templates (`schemas.ts`, `styleCss.ts`, `useTemplateEditor.ts`, `LayoutSection.tsx`,
     `mergeFields.ts`, `reparent.ts`, the gestures, mergeVariables and write-path tests),

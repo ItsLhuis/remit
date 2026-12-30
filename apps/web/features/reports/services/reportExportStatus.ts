@@ -13,7 +13,7 @@ export type ReportExportFailureReason = "renderFailed" | "storageFailed"
 
 const FAILURE_REASONS: readonly ReportExportFailureReason[] = ["renderFailed", "storageFailed"]
 
-// The column is nullable text, so a row written by an older build can hold anything. The caller
+// The column is nullable text with no check constraint, so its type admits any string. The caller
 // turns the result into a translated message, so an unrecognised value has to collapse to null
 // rather than reach `t()` as a key.
 export function toReportExportFailureReason(

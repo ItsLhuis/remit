@@ -29,12 +29,9 @@ export async function deleteStorageObject(objectKey: string): Promise<void> {
   await storage.deleteObject("public", objectKey)
 }
 
-// Defaults to the public bucket so every existing caller keeps its meaning: every `uploads` row that
-// predates generated PDFs is an avatar or a template image, which is exactly what the column's own
-// default encodes. A caller reading a document PDF has to say so.
 export async function getStorageObjectBytes(
   objectKey: string,
-  bucket: StorageBucketName = "public"
+  bucket: StorageBucketName
 ): Promise<Buffer> {
   const object = await storage.getObject(bucket, objectKey)
 

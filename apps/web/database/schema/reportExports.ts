@@ -14,8 +14,7 @@ import { timestamps } from "./helpers"
 //
 // `report` is `text` rather than a Postgres enum. The report vocabulary is owned by
 // `features/reports/schemas.ts`, which validates every value written here, and an enum would put a
-// migration in front of adding a report — the rigidity that already left `entity_type` unable to
-// name four domain values.
+// migration in front of adding a report.
 export const reportExports = pgTable("report_exports", {
   id: uuid("id").primaryKey().defaultRandom(),
   report: text("report").notNull(),

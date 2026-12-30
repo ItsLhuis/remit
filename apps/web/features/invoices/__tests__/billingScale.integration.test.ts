@@ -93,9 +93,9 @@ describe("billing at scale", () => {
     mocks.getCurrentRole.mockResolvedValue("owner")
   })
 
-  // Both sizes sit past the 65,535 parameters Postgres allows one statement, which is the bound these
-  // two paths used to break at: a VALUES list of four per line on append, sixteen per line on insert.
-  test("appends to an invoice longer than one statement could once recompute", async () => {
+  // Both sizes would pass the 65,535 parameters Postgres allows one statement if every line went
+  // into one VALUES list: four parameters per line on append, about sixteen on insert.
+  test("appends to an invoice with more lines than one VALUES list can recompute", async () => {
     const { convertBillableWork } = await import("../billing")
 
     const project = await makeProject({ currency: "EUR" })
@@ -140,7 +140,7 @@ describe("billing at scale", () => {
     expect(await listInvoiceLines(invoiceId)).toHaveLength(17_002)
   }, 120_000)
 
-  test("bills a selection longer than one insert could once hold", async () => {
+  test("bills a selection with more lines than one insert can hold", async () => {
     const { convertBillableWork } = await import("../billing")
 
     const project = await makeProject({ currency: "EUR" })

@@ -62,8 +62,8 @@ export function reparentBlock(input: {
     return { x: absoluteX - targetOrigin.x, y: absoluteY - targetOrigin.y }
   })
 
-  // A frame child's local coordinate can't be negative (coordinateSchema is .min(0)), so a drop
-  // that would require one is refused rather than floored, which would silently teleport the block.
+  // A drop never starts a block before its frame's origin, where a move also stops it
+  // (`moveMath.ts`). It is refused rather than floored, which would silently teleport the block.
   if (targetFrameId !== null && localPositions.some((point) => point.x < 0 || point.y < 0)) {
     return null
   }

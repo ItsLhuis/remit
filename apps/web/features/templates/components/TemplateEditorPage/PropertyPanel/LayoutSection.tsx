@@ -30,9 +30,10 @@ type LayoutSectionProps = {
   onRotate: (id: string, degrees: number, tag?: string | null) => void
 }
 
-// The block's rectangle, editable in whole grid cells: position moves through the displacement
-// resolver, size through the hard-clamp resolver, so typed values obey the same invariants as
-// drags. Box children have no canvas position (the box arranges them), so they expose size only.
+// Typed values are clamped by the editor's commit paths, so they stay inside the bounds a drag
+// obeys. They step by the grid but are not snapped to it. A container child exposes no position:
+// its x and y are local to its parent, while these fields and `moveBlockTo` are bounded by the
+// page.
 const LayoutSection = ({
   block,
   isChild,

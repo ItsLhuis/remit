@@ -99,10 +99,9 @@ export async function createContract(input: unknown): Promise<ContractMutationRe
           blocks: parsed.data.blocks,
           effectiveFrom: parsed.data.effectiveFrom,
           effectiveUntil: parsed.data.effectiveUntil,
-          // Minted here rather than at send so `contracts.public_token` can stay NOT NULL and
-          // uniquely indexed, and so a failed send can never consume a contract number. Nothing
-          // reads the token back until `issuedAt` is set - the public signing route is what finally
-          // resolves it.
+          // Minted here because send mints none, and a null token on an issued contract means its
+          // link was revoked (`publicLink.ts`). Nothing reads the token back until `issuedAt` is
+          // set - the public signing route is what finally resolves it.
           publicToken: mintPublicToken()
         })
         .returning({ id: contracts.id })

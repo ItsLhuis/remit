@@ -108,8 +108,8 @@ async function setStripeSettings(overrides: {
   await makeSettings(overrides)
 }
 
-// `invoices.public_token` is nullable since revocation started clearing it, and the factory mints
-// one on every row, so the narrowing here is a type concern rather than a case under test.
+// `invoices.public_token` is nullable because revoking a link clears it, and the factory mints one
+// on every row, so the narrowing here is a type concern rather than a case under test.
 function publicTokenOf(invoice: { publicToken: string | null }): string {
   if (!invoice.publicToken) throw new Error("publicTokenOf: the factory minted no token")
 

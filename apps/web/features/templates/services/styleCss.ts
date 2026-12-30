@@ -17,9 +17,9 @@ export const TEMPLATE_FONT_STACKS = {
   mono: "'JetBrains Mono', 'Courier New', monospace"
 } as const satisfies Record<TemplateFontKey, string>
 
-// Zero emits nothing at all, so a rotation-free document renders byte-identically to one produced
-// before rotation existed. Nonzero emits exactly `transform:rotate(<n>deg)`, the only form the
-// sanitizer whitelists. CSS's default transform-origin already matches the stored convention.
+// Zero emits nothing at all: an absent rotation means 0, so both render the same markup. Nonzero
+// emits exactly `transform:rotate(<n>deg)`, the only form the sanitizer whitelists. CSS's default
+// transform-origin already matches the stored convention.
 export function rotationToCss(rotation: number | undefined): string {
   if (rotation === undefined || rotation === 0) return ""
 

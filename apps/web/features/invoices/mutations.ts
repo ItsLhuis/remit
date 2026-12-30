@@ -127,9 +127,10 @@ export async function createInvoice(input: unknown): Promise<InvoiceMutationResu
           issueDate: parsed.data.issueDate,
           dueDate: parsed.data.dueDate,
           notes: emptyToNull(parsed.data.notes),
-          // Minted here rather than at send so `invoices.public_token` can stay NOT NULL and
-          // uniquely indexed. Nothing reads it back until `issueDate` is set — see the read model in
-          // queries.ts, which withholds the client path for an unissued invoice.
+          // Minted here because send mints none, and a null token on an issued invoice means its
+          // link was revoked (`publicLink.ts`). Nothing reads it back until `issueDate` is set —
+          // see the read model in queries.ts, which withholds the client path for an unissued
+          // invoice.
           publicToken: mintPublicToken()
         })
         .returning({ id: invoices.id })

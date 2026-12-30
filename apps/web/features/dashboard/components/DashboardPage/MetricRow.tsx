@@ -18,12 +18,11 @@ type MetricRowProps = {
   locale: string
 }
 
-// Four tiles rather than five, because the row now reads as one band at every breakpoint: one up on
-// a phone, two on a tablet, four on a desktop, never an orphan. One up below 640px rather than two:
-// a money figure, a delta badge and a comparison sentence do not fit in half a phone width without
-// wrapping into three ragged lines. "Ready to invoice" replaced the old profit tile at
-// the fourth slot — profit moved into "Net estimate" beside the two figures it is derived from, and
-// unbilled work is the only tier-two figure that names something the reader can act on today.
+// Four tiles rather than five, so the row reads as one band at every breakpoint: one up on a phone,
+// two on a tablet, four on a desktop, never an orphan. One up below 640px rather than two: a money
+// figure, a delta badge and a comparison sentence do not fit in half a phone width without wrapping
+// into three ragged lines. "Ready to invoice" takes the fourth slot because unbilled work is the
+// only tier-two figure that names something the reader can act on today.
 const MetricRow = ({ metrics, unbilled, currency, locale }: MetricRowProps) => {
   const { t } = useTranslation()
 

@@ -105,9 +105,10 @@ export const renameBlockSchema = z.object({ name: blockNameSchema })
 export type RenameBlockValues = z.infer<typeof renameBlockSchema>
 
 // Grid snapping is an editor default, not a persistence rule, so a whole pixel is the only floor
-// here: Alt-drag places off-grid legitimately. The floor stays symmetric rather than
-// per-position-in-tree because a container child may sit at a negative offset, having been dragged
-// partially outside its frame.
+// here: Alt-drag places off-grid legitimately. Negatives are admitted because the stored rect is
+// the unrotated one, which can start before the origin while its rotated footprint does not, and
+// because a frame that shrinks can push a child pinned to its far edge past it
+// (`services/constraints.ts`).
 const coordinateSchema = z
   .number()
   .int(i18n.t("templates.validation.layoutInvalid"))
@@ -458,8 +459,8 @@ export const templatePageSettingsSchema = z.object({
 
 export type TemplatePageSettings = z.infer<typeof templatePageSettingsSchema>
 
-// Stored page settings are untrusted jsonb; reads normalize through this partial parse plus
-// normalizePageSettings so legacy '{}' rows resolve to defaults.
+// Stored page settings are untrusted jsonb. The parse is partial because a new template stores
+// '{}', the column's default, until its first save; normalizePageSettings fills in what is absent.
 export const storedPageSettingsSchema = templatePageSettingsSchema.partial()
 
 export type StoredPageSettings = z.infer<typeof storedPageSettingsSchema>

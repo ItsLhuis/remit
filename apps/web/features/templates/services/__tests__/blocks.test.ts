@@ -54,7 +54,7 @@ describe("palette and capability data", () => {
     }
   })
 
-  test("exposes the five block types with no heading", () => {
+  test("exposes every block type except group", () => {
     expect([...getBlockPalette()].toSorted()).toEqual(
       ["frame", "image", "shape", "table", "text"].toSorted()
     )

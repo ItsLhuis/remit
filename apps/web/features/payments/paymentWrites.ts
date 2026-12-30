@@ -352,11 +352,10 @@ export async function softDeletePaymentWrite(
   })
 }
 
-// The whole outstanding balance in one row, which is what "mark as paid" has always meant. It exists
-// so `markInvoicePaid` can keep its name and its gate while the money it records goes through the
-// same aggregate as every other payment. The balance is the one outstanding definition, credit notes
-// netted, so marking a credited invoice paid books the remainder the client owed and not the part
-// already credited.
+// The whole outstanding balance in one row, which is what "mark as paid" means. It is a payment
+// like any other, so the money `markInvoicePaid` records goes through the same aggregate. The
+// balance is the one outstanding definition, credit notes netted, so marking a credited invoice
+// paid books the remainder the client owed and not the part already credited.
 export async function settleInvoiceWrite(
   input: { invoiceId: string; method: ManualPaymentMethod; paidAt: Date },
   audit: AppliedPaymentAudit

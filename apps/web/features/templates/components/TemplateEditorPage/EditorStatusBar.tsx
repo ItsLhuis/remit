@@ -12,7 +12,8 @@ type EditorStatusBarProps = {
 }
 
 // Read-only canvas facts: block type, W x H, and the (x, y) position inside the content box. The
-// grid indicator is static on purpose - snapping is mandatory and never a toggle.
+// grid indicator is static on purpose: the grid size is fixed and snapping has no toggle, only Alt
+// held during a drag bypasses it (`useSnapBypass`).
 const EditorStatusBar = ({ selectedBlock }: EditorStatusBarProps) => {
   const { t } = useTranslation()
 

@@ -21,8 +21,8 @@ vi.mock("@/database/schema", () => ({}))
 vi.mock("@/features/leads/server", () => ({ formatLeadName: vi.fn() }))
 
 // Hardcoded rather than derived from the subscriber modules, because this list is the guard: it is
-// every event the feed subscribed to while one module held them all, and reading it back out of the
-// modules under test would let a dropped subscription agree with itself.
+// every event the feed has to record, and reading it back out of the modules under test would let a
+// dropped subscription agree with itself.
 const FEED_EVENTS = [
   "client.created",
   "lead.converted",

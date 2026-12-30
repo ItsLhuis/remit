@@ -22,6 +22,7 @@ import {
   makeContract,
   makeContractSignature,
   makeCreditNote,
+  makeFrameBlock,
   makeInvoice,
   makeSettings,
   makeTemplate,
@@ -296,13 +297,18 @@ describe("retention purge", () => {
     const shared = await makeUpload()
     const own = await makeUpload()
     const nestedImage = (uploadId: string) => [
-      {
-        id: "frame",
-        type: "frame",
-        content: {
-          children: [{ id: "image", type: "image", content: { source: "upload", uploadId } }]
-        }
-      }
+      makeFrameBlock({
+        children: [
+          {
+            id: crypto.randomUUID(),
+            type: "image",
+            layout: { x: 0, y: 0, width: 160, height: 160 },
+            hidden: false,
+            locked: false,
+            content: { source: "upload", uploadId, alt: "" }
+          }
+        ]
+      })
     ]
     await makeTemplate({
       deletedAt: OLD,

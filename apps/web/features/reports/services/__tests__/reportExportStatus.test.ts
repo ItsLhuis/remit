@@ -17,6 +17,6 @@ test("returns a recognised failure reason unchanged", () => {
 })
 
 test("collapses an unrecognised reason to null rather than passing it on as a key", () => {
-  expect(toReportExportFailureReason("something-an-older-build-wrote")).toBeNull()
+  expect(toReportExportFailureReason("not-a-known-reason")).toBeNull()
   expect(toReportExportFailureReason(null)).toBeNull()
 })

@@ -18,11 +18,10 @@ export const uploads = pgTable(
     id: uuid("id").primaryKey().defaultRandom(),
     filename: text("filename").notNull(),
     path: text("path").notNull().unique(),
-    // Which store `path` is resolvable in. Defaulted rather than backfilled because every row that
-    // existed before generated PDFs is an avatar or a template image in the public bucket, and a
-    // reader that ignores this column keeps working for exactly those rows. A `documents` row must
-    // never be handed to `resolveStorageUrl`: that helper builds a public URL, which would produce a
-    // link the private bucket refuses and mislead the caller into thinking the object is reachable.
+    // Which store `path` is resolvable in. The default is the bucket of every image and receipt
+    // upload; only a rendered PDF and an attachment name `documents`. A `documents` row must never
+    // be handed to `resolveStorageUrl`: that helper builds a public URL, which would produce a link
+    // the private bucket refuses and mislead the caller into thinking the object is reachable.
     bucket: storageBucket("bucket").notNull().default("public"),
     mimeType: text("mime_type").notNull(),
     // Both measured server-side from the stored object by `lib/storage/verifyUploadedObject.ts`,

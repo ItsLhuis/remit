@@ -16,7 +16,6 @@ import { runAuditSealingPass } from "@/features/auditChain/systemWrites"
 
 import { client, database } from "@/tests/integration/database"
 
-import { ARCHIVE_FORMAT_VERSION } from "../../archive/header"
 import { buildBackupManifest, serializeBackupManifest, sha256Hex } from "../../backup/manifest"
 import { writeEncryptedTar } from "../../backup/writeArchive"
 import { type AuditVerifyOptions } from "../args"
@@ -201,7 +200,7 @@ test("an archive of a format version this build does not read exits 2, naming it
   const archive = path.join(directory, "other-version.remitbak")
 
   await writeArchive(archive)
-  await replaceFormatVersion(archive, ARCHIVE_FORMAT_VERSION - 1)
+  await replaceFormatVersion(archive, 2)
 
   const report = await run({ anchors: [archive] })
 
@@ -283,7 +282,7 @@ async function writeArchive(archivePath: string): Promise<void> {
 }
 
 // Offset 10 of the plaintext header (`archive/header.ts`). The key fingerprint, the ciphertext and
-// the checksums stay valid, so the version is the only reason to refuse the archive.
+// the checksums stay valid, and the encrypted manifest still names the version it was written with.
 async function replaceFormatVersion(archivePath: string, version: number): Promise<void> {
   const archive = await readFile(archivePath)
 

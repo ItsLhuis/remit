@@ -28,8 +28,8 @@ type DetailTabsCardProps = {
 }
 
 // Three lists in one container rather than three cards. They answer the same question from different
-// angles — what is coming, and from whom — and the previous page's failure was exactly this: more
-// boxes at equal weight. Tabs also mean only the visible list's chart is mounted, so the top-clients
+// angles — what is coming, and from whom — and three more boxes at equal weight would flatten the
+// page's hierarchy. Tabs also mean only the visible list's chart is mounted, so the top-clients
 // chart chunk is fetched on intent rather than on load.
 const DetailTabsCard = ({
   invoices,

@@ -11,9 +11,9 @@ import { formatCurrency, formatDay, formatPercentage } from "@remit/core"
 // every document that has lines prints them the same way.
 //
 // Every builder must spread all of the groups its type whitelists in
-// `services/mergeVariables.ts`. A token whose key is missing renders as its raw `{{...}}` source in
-// the finished document rather than as blank, so a missing group is visible on a document a client
-// receives.
+// `services/mergeVariables.ts`. A token whose key is missing renders as blank
+// (`services/renderContext.ts`'s `formatMergeValue`), so a missing group leaves a silent gap on a
+// document a client receives.
 
 export type MergeClient = {
   name: string

@@ -98,8 +98,8 @@ async function claimReportExport(exportId: string): Promise<ClaimedReportExport 
 // Parsed and re-scoped rather than trusted, and this is the boundary that looks redundant and is
 // not. The job payload carries only an id, so the query arrives as jsonb another process wrote: its
 // dates are strings by the time Postgres returns them, and nothing in the column itself constrains
-// the report vocabulary. Re-scoping repeats what the request action did because the row could have
-// been written by an older build whose filter rules differed.
+// the report vocabulary. Re-scoping repeats what the request action did because nothing in the row
+// guarantees that its filters are ones its report offers.
 function toReportQuery(claimed: ClaimedReportExport): ReportQuery {
   const parsed = storedReportQuerySchema.safeParse({
     ...(claimed.filters && typeof claimed.filters === "object" ? claimed.filters : {}),

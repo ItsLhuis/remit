@@ -67,8 +67,8 @@ async function invitationAdmits(invitationId: string, email: string): Promise<bo
   )
 }
 
-// True once the instance has any user, even when the single-row `instance` marker is absent — a
-// user created before the marker existed still owns the instance, so registration stays closed.
+// True once the instance has any user. Read from `users` rather than from the single-row `instance`
+// marker, so an absent marker cannot reopen registration on an instance somebody owns.
 async function instanceIsOwned(): Promise<boolean> {
   const owner = await database.query.users.findFirst({ columns: { id: true } })
 

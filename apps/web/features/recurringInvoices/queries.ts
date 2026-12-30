@@ -241,10 +241,10 @@ function toRecurringInvoiceListItem(row: RecurringInvoiceListRow): RecurringInvo
   }
 }
 
-// `line_items_blueprint` is jsonb with no shape enforced by the database, so a row edited by hand or
-// written by an older version of this feature can be any JSON at all. A malformed blueprint degrades
-// to an empty line list rather than throwing: the schedule still renders, and the generation job
-// refuses to bill an empty blueprint anyway.
+// `line_items_blueprint` is jsonb with no shape enforced by the database, so a row written outside
+// this feature can be any JSON at all. A malformed blueprint degrades to an empty line list rather
+// than throwing: the schedule still renders, and the generation job refuses to bill an empty
+// blueprint anyway.
 function readBlueprint(scheduleId: string, value: unknown): RecurringInvoiceBlueprintLine[] {
   const parsed = recurringInvoiceBlueprintSchema.safeParse(value)
 

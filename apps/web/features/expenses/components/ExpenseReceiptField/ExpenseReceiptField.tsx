@@ -11,10 +11,10 @@ type ExpenseReceiptFieldProps = {
   disabled?: boolean
 }
 
-// The one migrated call site that keeps a deliberate difference from the other three: an expense
-// receipt is a *form field*, so the upload result goes into `field.value` and is persisted by the
-// form's own submit rather than by a server action of its own. `createExpense` re-validates that
-// metadata — including the `expenses/` key prefix, see schemas.ts — when the expense is saved.
+// An expense receipt is a *form field*, so the upload result goes into `field.value` and is
+// persisted by the form's own submit rather than by a server action of its own. `createExpense`
+// re-validates that metadata — including the `expenses/` key prefix, see schemas.ts — when the
+// expense is saved.
 const ExpenseReceiptField = ({ control, disabled }: ExpenseReceiptFieldProps) => (
   <Controller
     name="receipt"
