@@ -215,9 +215,12 @@ instance_changed=1
 run_or_abort "docker compose pull" docker compose pull
 
 # A repair, a no-op on a healthy host: install.sh already created the key and the audit directory.
-# One that is missing, lost or never made on a host put together by hand, is created, and existing
-# ones get the worker user's owner and mode back, before `up -d` recreates the worker, which refuses
-# to start without a readable key. An existing key's content is never replaced.
+# Existing ones get the worker user's owner and mode back, and missing ones are created, before
+# `up -d` recreates the worker, which refuses to start without a readable key. An existing key's
+# content is never replaced. A missing key gets this far only when the worker still runs with the one
+# it mounted, or with --skip-backup: step 1's backup runs in the worker and refuses without a
+# readable key. docs/operations/UPGRADE.md, "When The Audit Signing Key Is Missing", covers a host
+# that stops there, and why a lost key is reset before the upgrade rather than created here.
 echo "[upgrade] step 3/5: create the audit signing key, or give an existing one back to the worker."
 
 if [ "$dry_run" = "1" ]; then

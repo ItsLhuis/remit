@@ -62,28 +62,23 @@ The worker signs the audit log's checkpoints with a key Compose mounts into it a
 `remit_audit_signing_key` secret, from `REMIT_AUDIT_SIGNING_KEY_PATH` (default
 `./secrets/audit-signing.key`, outside the data directory). The installer creates that file, and the
 worker refuses to start without a readable one, so step 3 repairs it before `docker compose up -d`
-recreates the worker. A missing key, lost or never made on a host put together by hand, is created:
-a base64 32-byte seed, mode `0600`, handed to the image's `nextjs` user by a one-off `chown` in the
-app image. An existing key is never replaced; step 3 only gives it that owner and mode again. The
-step reads the path from `docker compose config`, so it is the file Compose mounts, and stops
-without writing anything when that path is inside the data directory or is a directory, which Docker
-Desktop leaves behind when `docker compose up` ran before the key existed: remove that directory and
-run the upgrade again. `--dry-run` prints the step.
+recreates the worker. A missing key is created: a base64 32-byte seed, mode `0600`, handed to the
+image's `nextjs` user by a one-off `chown` in the app image. An existing key is never replaced; step
+3 only gives it that owner and mode again. The step reads the path from `docker compose config`, so
+it is the file Compose mounts, and stops without writing anything when that path is inside the data
+directory or is a directory. `--dry-run` prints the step.
 
-A key step 3 creates does not recover a lost one. Nothing endorses it, so once the worker signs with
-it, `remit:audit verify` reports tampering on an instance whose checkpoints an earlier key signed.
-If the key is lost, replace it with `rotate-key --lost` before you upgrade
-([Rotating The Audit Signing Key](#rotating-the-audit-signing-key)): that records the change, and
-verification reports it as a warning.
+Step 3 is reached with the key missing only when the worker still runs with the key it mounted, or
+when the backup is skipped by the double opt-in below: the backup in step 1 runs in the worker and
+refuses without a readable key. In every other case the upgrade stops at step 1. Whether or not the
+worker runs, do not leave a missing key to step 3: follow
+[When The Audit Signing Key Is Missing](#when-the-audit-signing-key-is-missing) first, then upgrade.
 
 `docker compose up` itself never creates the key. With no file at the secret's path, a Linux Docker
 Engine stops `docker compose up` with
 `invalid mount config for type "bind": bind source path does not exist: <path>`, exits non-zero and
-creates nothing there: run `bash scripts/host/_create-audit-signing-key.sh`, then
-`docker compose up -d` again. Docker Desktop instead creates an empty directory at the path and
-mounts it, and the worker refuses to start: its log names `REMIT_AUDIT_SIGNING_KEY_FILE` and
-`EISDIR`. Remove the directory (`rmdir secrets/audit-signing.key` at the default path) before you
-run the key script.
+creates nothing there. Docker Desktop instead creates an empty directory at the path and mounts it,
+and the worker refuses to start: its log names `REMIT_AUDIT_SIGNING_KEY_FILE` and `EISDIR`.
 
 Step 3 also creates the audit directory, `REMIT_AUDIT_DIR` (default `./audit`, beside the data
 directory), when it is missing, and hands it and its `anchors.jsonl` to the image's user: the worker
@@ -102,6 +97,30 @@ REMIT_ALLOW_UPGRADE_WITHOUT_BACKUP=1 bash scripts/host/upgrade.sh --skip-backup
 Use that only when you already have a verified external snapshot. The host script has no other
 prompts. The app container's `docker-entrypoint.sh` applies pending database migrations before it
 starts the server, during `docker compose up -d`; the upgrade script does not run migrations itself.
+
+## When The Audit Signing Key Is Missing
+
+What to do depends on whether the instance ever had a key. If you are not sure, treat it as lost.
+
+**The worker has run before, so the key is lost.** If you have a copy of the key file, put it back
+at its path and run the commands below, which keep it. Otherwise follow
+[Resetting A Lost Key](#resetting-a-lost-key). Do not run the key script or the upgrade with no key
+in place: they would create a key that nothing endorses, `remit:audit verify` would report tampering
+once the worker signs with it, and `rotate-key --lost` would then refuse, because the file holds a
+key.
+
+**The instance never had a key**, as on a host put together by hand whose worker never started.
+Create it and start the stack. On Docker Desktop, first remove the directory it left at the key's
+path (`rmdir secrets/audit-signing.key` at the default path):
+
+```bash
+bash scripts/host/_create-audit-signing-key.sh
+docker compose up -d --force-recreate worker
+docker compose up -d
+```
+
+The worker is recreated because a container Docker Desktop made with the directory cannot start with
+the file in its place.
 
 ## Rollback
 
@@ -145,10 +164,50 @@ bash scripts/host/_create-audit-signing-key.sh
 docker compose restart worker
 ```
 
-Use the directory and file name of `REMIT_AUDIT_SIGNING_KEY_PATH` when it is set. For a lost key,
-empty the file first (`: > secrets/audit-signing.key`) rather than deleting it, because without the
-file a Linux Docker Engine refuses to start the container and Docker Desktop mounts a directory in
-its place, and pass `rotate-key --lost`.
+Use the directory and file name of `REMIT_AUDIT_SIGNING_KEY_PATH` when it is set.
+
+### Resetting A Lost Key
+
+When the key is lost, no old key can endorse the new one. `rotate-key --lost` records the change
+instead, and `remit:audit verify` reports it as a warning. At the default path:
+
+1. On Docker Desktop, remove the directory it may have left at the key's path:
+
+   ```bash
+   rmdir secrets/audit-signing.key
+   ```
+
+2. If nothing is at the path now, create an empty file, because Compose cannot mount a missing one.
+   Leave a damaged key file as it is; the reset replaces it, and refuses one that still holds a key:
+
+   ```bash
+   mkdir -p -m 700 secrets
+   : > secrets/audit-signing.key
+   ```
+
+3. Start the database, which the reset writes to, and reset the key:
+
+   ```bash
+   docker compose up -d --wait database
+   docker compose run --rm --no-deps --user root -w /app/apps/web --entrypoint pnpm \
+     --volume "$PWD/secrets:/run/remit-secrets" \
+     --env REMIT_AUDIT_SIGNING_KEY_FILE=/run/remit-secrets/audit-signing.key \
+     worker remit:audit rotate-key --lost
+   ```
+
+   Go on only when it prints `Signing key reset`.
+
+4. Give the key to the worker's user, and start the worker with it:
+
+   ```bash
+   bash scripts/host/_create-audit-signing-key.sh
+   docker compose up -d --force-recreate worker
+   docker compose up -d
+   ```
+
+   `docker compose restart worker` does nothing when the worker has no container, and a plain
+   `docker compose up -d` leaves a running worker on the key it started with. The last command
+   starts whatever else is stopped.
 
 ## Troubleshooting
 

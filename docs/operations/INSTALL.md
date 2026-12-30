@@ -173,9 +173,10 @@ The installer exits `0` on success, `1` on a failure, and `2` on a usage error.
 
 Re-running is safe, and it is the recovery path after a failed install. When `.env` exists and holds
 `REMIT_ENCRYPTION_KEY`, the installer leaves the file exactly as it is and only starts the stack,
-creating the audit signing key first if it is missing. It does not pull newer images, so a re-run is
-never an upgrade; upgrade with `scripts/host/upgrade.sh`, which takes a backup first. To change an
-answer, edit `.env` and run `docker compose up -d`.
+creating the audit signing key first if it is missing. If the instance had a key and lost it, do not
+re-run the installer before you [reset the key](UPGRADE.md#resetting-a-lost-key). It does not pull
+newer images, so a re-run is never an upgrade; upgrade with `scripts/host/upgrade.sh`, which takes a
+backup first. To change an answer, edit `.env` and run `docker compose up -d`.
 
 It refuses, and changes nothing, in two cases:
 
@@ -242,7 +243,7 @@ The installer's steps can be done by hand.
    `./audit`) owned by that user, where the worker appends the anchor log. Run it before
    `docker compose up -d`: with no key file, a Linux Docker Engine stops `docker compose up` with
    `bind source path does not exist`, and Docker Desktop creates a directory at the path, which the
-   worker refuses ([UPGRADE.md](UPGRADE.md#what-the-script-does) has the recovery).
+   worker refuses ([UPGRADE.md](UPGRADE.md#when-the-audit-signing-key-is-missing) has the recovery).
 
 5. Wait for `docker compose ps` to show the app as healthy, then continue from
    [step 3](#3-create-the-owner-account).
