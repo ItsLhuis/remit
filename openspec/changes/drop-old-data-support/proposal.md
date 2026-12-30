@@ -49,15 +49,17 @@ on) are that audit's, and each is described where it is used, so they read on th
     stop finding the client through the project (`getProjectClientId`, the `projectClients` aliases,
     the coalesced client columns, the `?? parent.clientId` fallbacks):
     `chk_*_project_requires_client` and `0002` already make the row carry its project's client. Any
-    other feature found with the same pattern while implementing is included.
+    other feature found with the same pattern while implementing is included. The erasure of a
+    client and its data export have it too. In the export this adds what was missing: a client's
+    proposals that have no project, with their lines, activity and email logs.
   - **N2** The currency fallbacks on NOT NULL columns (invoices, proposals, recurring invoices,
     expenses) and the `defaultCurrency` parameters that only feed them go.
   - **N3** The dashboard types lead statuses and cadences as their enums; the unknown-value
     tolerance and its test go.
   - **N4** The template editor's dead overlap path (`"overlap"` handling, `blocksOverlap` message,
     `resolveResize` and helpers) and its tests go.
-  - **N5** The documents-email reader takes the bucket from the upload row with no `public`
-    fallback.
+  - **N5** The documents-email reader reads the attachment from the private `documents` bucket,
+    where every document PDF is written, with no `public` fallback.
   - **D1** `templates.is_system` goes, with a generated migration, and everything that reads it: the
     rename lock, the delete refusal, the badge, the origin filter and the custom/system summary
     count. Nothing writes it, so every template is a custom one and these controls can never show
