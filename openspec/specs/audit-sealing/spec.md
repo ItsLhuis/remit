@@ -157,10 +157,10 @@ resolves them, give them and the log to the image's user, and refuse paths that 
 - WHEN `REMIT_AUDIT_SIGNING_KEY_FILE` names no readable key
 - THEN the worker's feature modules fail to load, naming the variable and the command
 
-#### Scenario: An instance upgrades onto the release that adds the secret
+#### Scenario: An upgrade repairs the key file
 
-- WHEN `scripts/host/upgrade.sh` runs and the key file is missing
-- THEN it creates a base64 32-byte seed after the pull and before `docker compose up -d`
+- WHEN `scripts/host/upgrade.sh` has pulled the images and is about to run `docker compose up -d`
+- THEN it creates a missing key, a base64 seed, or gives an existing one back to the image's user
 
 #### Scenario: A host path cannot hold the key or the anchor log
 

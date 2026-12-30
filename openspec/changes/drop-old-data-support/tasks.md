@@ -105,7 +105,7 @@ Integration tests use the test services only (`docker-compose.test.yml`).
     `contracts/services/canTransitionContractStatus.ts`; the transition itself stays.
   - Done when: every seeded contract shows its content, and the seed still covers the expired state.
   - Verify: the seedDemo unit and integration tests
-- [ ] 14. Explain the upgrade's key step as a repair (F7)
+- [x] 14. Explain the upgrade's key step as a repair (F7)
   - Do: restate the reason of step 3 in `scripts/host/upgrade.sh`, its comment in
     `scripts/host/__tests__/upgrade.test.ts`, `docs/operations/UPGRADE.md`,
     `docs/deploy/coolify-and-dokploy.md` and the `audit-sealing` scenario. The step's behaviour does

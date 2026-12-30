@@ -174,14 +174,13 @@ on the host and the panel owns that.
 1. Read [`CHANGELOG.md`](../../CHANGELOG.md) from your version forward. Each release names the
    migrations it applies on start.
 2. Take a backup and confirm it completed.
-3. Redeploy from the panel, with `REMIT_IMAGE_TAG` set to the version you want. Upgrading onto the
-   release that adds the audit signing key, first create the key and the audit directory with the
-   first three and the last lines of
+3. Redeploy from the panel, with `REMIT_IMAGE_TAG` set to the version you want. The redeploy uses
+   the key and the audit directory you created in
    [step 3](#3-create-the-audit-signing-key-the-data-directory-and-the-audit-directory-on-the-host),
-   and set `REMIT_AUDIT_SIGNING_KEY_PATH` and `REMIT_AUDIT_DIR`. Without the key file the deploy
-   fails: the server's Docker Engine refuses to create the worker with
-   `bind source path does not exist`, and creates nothing at the key's path. Without the audit
-   directory Docker creates one owned by root, where the worker cannot write the anchor log.
+   and nothing on the host creates them again. Without the key file the deploy fails: the server's
+   Docker Engine refuses to create the worker with `bind source path does not exist`, and creates
+   nothing at the key's path. Without the audit directory Docker creates one owned by root, where
+   the worker cannot write the anchor log.
 4. Watch the logs: migrations run in the app's entrypoint before it serves.
 
 [`UPGRADE.md`](../operations/UPGRADE.md) has the rollback path; the image tag is how you pin a

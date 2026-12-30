@@ -286,8 +286,9 @@ describe("upgrade.sh run", () => {
   })
 })
 
-// The release whose worker signs the audit log mounts its key as a Compose secret, so an instance
-// upgrading onto it gets the file before `up -d` recreates the worker.
+// The worker refuses to start without a readable key, so an upgrade repairs what install.sh made: a
+// missing key or audit directory is created, and an existing key is given back to the worker's user,
+// before `up -d` recreates the worker.
 describe("upgrade.sh audit signing key", () => {
   test("creates a missing key and the audit directory after the pull and before the restart, in the format the worker reads", () => {
     const checkout = makeCheckout()

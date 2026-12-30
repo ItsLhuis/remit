@@ -214,9 +214,10 @@ echo "[upgrade] step 2/5: pull images."
 instance_changed=1
 run_or_abort "docker compose pull" docker compose pull
 
-# A release whose worker signs the audit log mounts its key as a Compose secret, so an instance
-# upgrading onto it needs the file before `up -d` recreates the worker. An existing key keeps its
-# content and is given back the worker user's owner and mode.
+# A repair, a no-op on a healthy host: install.sh already created the key and the audit directory.
+# One that is missing, lost or never made on a host put together by hand, is created, and existing
+# ones get the worker user's owner and mode back, before `up -d` recreates the worker, which refuses
+# to start without a readable key. An existing key's content is never replaced.
 echo "[upgrade] step 3/5: create the audit signing key, or give an existing one back to the worker."
 
 if [ "$dry_run" = "1" ]; then

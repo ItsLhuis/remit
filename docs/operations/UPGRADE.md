@@ -60,14 +60,21 @@ sequence from the compose project directory:
 
 The worker signs the audit log's checkpoints with a key Compose mounts into it alone, as the
 `remit_audit_signing_key` secret, from `REMIT_AUDIT_SIGNING_KEY_PATH` (default
-`./secrets/audit-signing.key`, outside the data directory). An instance upgrading to the release
-that adds it has no such file yet, so step 3 creates it when it is missing, before
-`docker compose up -d` starts the new worker: a base64 32-byte seed, mode `0600`, handed to the
-image's `nextjs` user by a one-off `chown` in the app image. An existing key is never replaced; step
-3 only gives it that owner and mode again. The step reads the path from `docker compose config`, so
-it is the file Compose mounts, and stops without writing anything when that path is inside the data
-directory or is a directory, which Docker Desktop leaves behind when `docker compose up` ran before
-the key existed: remove that directory and run the upgrade again. `--dry-run` prints the step.
+`./secrets/audit-signing.key`, outside the data directory). The installer creates that file, and the
+worker refuses to start without a readable one, so step 3 repairs it before `docker compose up -d`
+recreates the worker. A missing key, lost or never made on a host put together by hand, is created:
+a base64 32-byte seed, mode `0600`, handed to the image's `nextjs` user by a one-off `chown` in the
+app image. An existing key is never replaced; step 3 only gives it that owner and mode again. The
+step reads the path from `docker compose config`, so it is the file Compose mounts, and stops
+without writing anything when that path is inside the data directory or is a directory, which Docker
+Desktop leaves behind when `docker compose up` ran before the key existed: remove that directory and
+run the upgrade again. `--dry-run` prints the step.
+
+A key step 3 creates does not recover a lost one. Nothing endorses it, so once the worker signs with
+it, `remit:audit verify` reports tampering on an instance whose checkpoints an earlier key signed.
+If the key is lost, replace it with `rotate-key --lost` before you upgrade
+([Rotating The Audit Signing Key](#rotating-the-audit-signing-key)): that records the change, and
+verification reports it as a warning.
 
 `docker compose up` itself never creates the key. With no file at the secret's path, a Linux Docker
 Engine stops `docker compose up` with
