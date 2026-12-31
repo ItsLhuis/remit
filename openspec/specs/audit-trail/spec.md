@@ -67,9 +67,9 @@ Enforced by: `apps/web/lib/audit/__tests__/buildAuditRow.test.ts`
 ### Requirement: An amount in the metadata names its currency
 
 An object in an entry's metadata that holds an amount SHALL hold beside it, as `currency`, the ISO
-4217 code of the record the amount belongs to, and never the instance default when that record has a
-currency of its own. Only the fixed fee of a late-fee policy, a setting, is held in the default
-currency. An event that declares an amount with no `currency: string` beside it SHALL NOT compile.
+4217 code the amount is in: that of its record, and never the instance default when the record has
+its own; that of the policy for a fixed late fee; and the one Stripe reported for a payment Remit
+refused. An event that declares an amount with no `currency: string` beside it SHALL NOT compile.
 
 #### Scenario: A record in another currency than the instance
 
@@ -281,14 +281,14 @@ that no bound catches.
 ### D5: An amount is recognised by its key, at compile time
 
 A key that ends in `cents` or `amount`, in any case, is an amount (`RequireCurrency` in
-`apps/web/lib/audit/events.ts`), as every amount of the catalog is named. The type cannot see an
-amount under a key named otherwise, nor anything inside a record open to any key: the arguments of
-`mcp.tool.called` are one, and no tool takes an amount. `parseAuditMetadata` does not check it, so a
-cast gets past it. Rejected: a list of the events that hold an amount, which a new event could miss;
-a check at write, which would fail a business write over what the compiler can say.
+`apps/web/lib/audit/events.ts`). The type cannot see an amount under another name, nor inside a
+record open to any key, such as the arguments of `mcp.tool.called`. Rejected: a list of the events
+that hold an amount, which a new event could miss; a check at write, which could undo a write.
 
 ## Known limits
 
+- GAP-202: an entry compiles with a key its event does not declare, an amount included, when the key
+  comes from a spread or another form of the event declares it (`apps/web/lib/audit/row.ts`)
 - GAP-134: an entry written best-effort, by a write that has no transaction to join, is lost when
   its insert fails; the log line and `remit_audit_write_failures_total` are what show it
   (`apps/web/lib/audit/writeAuditEntry.ts`)
