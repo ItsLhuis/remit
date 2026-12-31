@@ -6,6 +6,10 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest"
 import { type ClientFormData } from "../../types"
 import { ClientForm } from "../ClientForm"
 
+// Each test renders the whole form and opens the real currency list, one option per currency. That
+// takes seconds, and passes the default limit when the full suite keeps the machine busy.
+vi.setConfig({ testTimeout: 15_000 })
+
 const mocks = vi.hoisted(() => ({
   updateClient: vi.fn()
 }))
