@@ -257,11 +257,12 @@ describe("invoice late fee adjustment", () => {
     expect(stored?.lateFeeCents).toBe(5_000)
   })
 
-  test("writes an audit entry naming the previous and the new amount", async () => {
+  test("writes an audit entry naming both amounts and the currency of the invoice", async () => {
     const { adjustInvoiceLateFee } = await import("../mutations")
 
     const invoice = await makeInvoice({
       status: "sent",
+      currency: "JPY",
       subtotalCents: 100_000,
       totalCents: 105_000,
       lateFeeCents: 5_000
@@ -274,7 +275,11 @@ describe("invoice late fee adjustment", () => {
       .from(auditLogs)
       .where(eq(auditLogs.event, "invoice.late_fee.adjusted"))
 
-    expect(entry?.metadata).toMatchObject({ previousCents: 5_000, feeCents: 0 })
+    expect(entry?.metadata).toMatchObject({
+      previousCents: 5_000,
+      feeCents: 0,
+      currency: "JPY"
+    })
   })
 })
 

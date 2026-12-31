@@ -500,7 +500,8 @@ export async function adjustInvoiceLateFee(input: unknown): Promise<AdjustInvoic
           projectId: existing.projectId,
           clientId: existing.clientId,
           previousCents,
-          feeCents
+          feeCents,
+          currency: existing.currency
         }
       })
 

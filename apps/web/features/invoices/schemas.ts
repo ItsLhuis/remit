@@ -336,7 +336,7 @@ export const lateFeeAuditMetadataSchema = z.object({
       kind: z.literal("percentage"),
       percentage: z.string().regex(/^\d+(\.\d+)?$/)
     }),
-    z.object({ kind: z.literal("fixed"), amountCents: z.number().int() })
+    z.object({ kind: z.literal("fixed"), amountCents: z.number().int(), currency: z.string() })
   ])
 })
 

@@ -95,8 +95,9 @@ async function enablePercentagePolicy(overrides?: {
   })
 }
 
-async function enableFixedPolicy() {
+async function enableFixedPolicy(defaultCurrency = "EUR") {
   await makeSettings({
+    defaultCurrency,
     lateFeeEnabled: true,
     lateFeeType: "fixed",
     lateFeeAmountCents: 4_000
@@ -118,6 +119,17 @@ async function countLateFeeAudits(invoiceId: string): Promise<number> {
     )
 
   return rows.length
+}
+
+async function readLateFeeMetadata(invoiceId: string): Promise<unknown> {
+  const [entry] = await database
+    .select({ metadata: auditLogs.metadata })
+    .from(auditLogs)
+    .where(
+      and(eq(auditLogs.event, "invoice.late_fee.applied"), eq(auditLogs.targetEntityId, invoiceId))
+    )
+
+  return entry?.metadata
 }
 
 async function expectSkipped(invoiceId: string, reason: string, totalCents = 100_000) {
@@ -334,19 +346,47 @@ describe("late fee application", () => {
 
     await sweep()
 
-    const [entry] = await database
-      .select({ metadata: auditLogs.metadata })
-      .from(auditLogs)
-      .where(
-        and(
-          eq(auditLogs.event, "invoice.late_fee.applied"),
-          eq(auditLogs.targetEntityId, invoice.id)
-        )
-      )
+    const metadata = await readLateFeeMetadata(invoice.id)
 
-    expect(lateFeeAuditMetadataSchema.parse(entry?.metadata).policy).toEqual({
+    expect(lateFeeAuditMetadataSchema.parse(metadata).policy).toEqual({
       kind: "percentage",
       percentage: "1.234567"
+    })
+  })
+
+  test("records the currency of the invoice when a percentage fee is in another one", async () => {
+    await enablePercentagePolicy()
+
+    const invoice = await makeOverdueInvoice({ currency: "USD" })
+
+    const sweep = await getOverdueSweep()
+
+    await sweep()
+
+    expect(await readLateFeeMetadata(invoice.id)).toEqual({
+      clientId: invoice.clientId,
+      feeCents: 5_000,
+      currency: "USD",
+      daysLate: 17,
+      policy: { kind: "percentage", percentage: "5", graceDays: 0 }
+    })
+  })
+
+  test("records the currency of the fee and of the policy when the fee is fixed", async () => {
+    await enableFixedPolicy("JPY")
+
+    const invoice = await makeOverdueInvoice({ currency: "JPY" })
+
+    const sweep = await getOverdueSweep()
+
+    await sweep()
+
+    expect(await readLateFeeMetadata(invoice.id)).toEqual({
+      clientId: invoice.clientId,
+      feeCents: 4_000,
+      currency: "JPY",
+      daysLate: 17,
+      policy: { kind: "fixed", amountCents: 4_000, currency: "JPY", graceDays: 0 }
     })
   })
 
@@ -441,12 +481,7 @@ describe("late fee application", () => {
   })
 
   test("follows the currency of the instance rather than the euro", async () => {
-    await makeSettings({
-      defaultCurrency: "USD",
-      lateFeeEnabled: true,
-      lateFeeType: "fixed",
-      lateFeeAmountCents: 4_000
-    })
+    await enableFixedPolicy("USD")
 
     const invoice = await makeOverdueInvoice({ currency: "USD" })
     const otherInvoice = await makeOverdueInvoice()
@@ -460,12 +495,7 @@ describe("late fee application", () => {
   })
 
   test("gives the invoice page a fixed fee in JPY as the policy states it", async () => {
-    await makeSettings({
-      defaultCurrency: "JPY",
-      lateFeeEnabled: true,
-      lateFeeType: "fixed",
-      lateFeeAmountCents: 4_000
-    })
+    await enableFixedPolicy("JPY")
 
     const invoice = await makeOverdueInvoice({ currency: "JPY" })
 
@@ -478,7 +508,7 @@ describe("late fee application", () => {
     expect(detail).toMatchObject({
       currency: "JPY",
       totalCents: 104_000,
-      lateFee: { feeCents: 4_000, policy: { kind: "fixed", amountCents: 4_000 } }
+      lateFee: { feeCents: 4_000, policy: { kind: "fixed", amountCents: 4_000, currency: "JPY" } }
     })
   })
 

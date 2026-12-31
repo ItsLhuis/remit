@@ -20,7 +20,7 @@ Tasks 1 to 3 bring the events in line, so that task 4 can turn the check on. The
     currency records the new one.
   - Verify:
     `pnpm --filter @remit/web test:integration features/proposals/__tests__ features/invoices/__tests__ features/creditNotes/__tests__ features/recurringInvoices/__tests__`
-- [ ] 2. The late-fee audit entries name their currencies, and the late-fee card reads it
+- [x] 2. The late-fee audit entries name their currencies, and the late-fee card reads it
   - Do: in `events.ts` add `currency: string` to `invoice.late_fee.applied`, to its `fixed` policy
     and to `invoice.late_fee.adjusted`. In `apps/web/features/invoices/`, `lateFees.ts` writes the
     currency of the invoice beside the fee and the currency of the policy beside the fixed amount,

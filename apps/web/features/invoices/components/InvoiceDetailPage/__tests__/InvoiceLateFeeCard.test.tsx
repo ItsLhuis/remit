@@ -87,11 +87,26 @@ describe("invoice late fee card", () => {
 
   test("shows a fixed fee in JPY, and the policy it was charged under, in whole yen", () => {
     renderCard(
-      makeLateFee({ feeCents: 4_000, policy: { kind: "fixed", amountCents: 4_000 } }),
+      makeLateFee({
+        feeCents: 4_000,
+        policy: { kind: "fixed", amountCents: 4_000, currency: "JPY" }
+      }),
       "JPY"
     )
 
     expect(screen.getByText("¥4,000")).toBeInTheDocument()
+    expect(
+      screen.getByText('invoices.detail.lateFeeFixedPolicy {"amount":"¥4,000"}')
+    ).toBeInTheDocument()
+  })
+
+  test("shows a fixed policy amount in the currency of the policy, not of the invoice", () => {
+    renderCard(
+      makeLateFee({ policy: { kind: "fixed", amountCents: 4_000, currency: "JPY" } }),
+      "EUR"
+    )
+
+    expect(screen.getByText("€50.00")).toBeInTheDocument()
     expect(
       screen.getByText('invoices.detail.lateFeeFixedPolicy {"amount":"¥4,000"}')
     ).toBeInTheDocument()

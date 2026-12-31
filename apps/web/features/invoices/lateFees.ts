@@ -170,6 +170,7 @@ async function chargeLateFee(
       metadata: {
         clientId: invoice.clientId,
         feeCents,
+        currency: invoice.currency,
         daysLate,
         policy: describePolicy(policy)
       }
@@ -233,7 +234,12 @@ async function listLateFeeCandidateIds(now: Date): Promise<string[]> {
 function describePolicy(policy: EnabledLateFeePolicy): LateFeeAuditPolicy {
   return policy.kind === "percentage"
     ? { kind: "percentage", percentage: policy.percentage, graceDays: policy.graceDays }
-    : { kind: "fixed", amountCents: policy.amountCents, graceDays: policy.graceDays }
+    : {
+        kind: "fixed",
+        amountCents: policy.amountCents,
+        currency: policy.currency,
+        graceDays: policy.graceDays
+      }
 }
 
 function toUtcDay(value: Date): Date {

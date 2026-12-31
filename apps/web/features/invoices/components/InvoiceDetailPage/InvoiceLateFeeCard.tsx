@@ -50,7 +50,6 @@ type LateFeePolicyCopy = {
 
 function describeLateFeePolicy(
   policy: InvoiceLateFee["policy"],
-  currency: string,
   locale: string,
   copy: LateFeePolicyCopy
 ): string {
@@ -60,7 +59,7 @@ function describeLateFeePolicy(
     return copy.percentage(formatPercentage(policy.percentage, locale))
   }
 
-  return copy.fixed(formatCurrency(policy.amountCents, currency, locale))
+  return copy.fixed(formatCurrency(policy.amountCents, policy.currency, locale))
 }
 
 type InvoiceLateFeeCardProps = {
@@ -96,7 +95,7 @@ const InvoiceLateFeeCard = ({
 
   const isWaived = lateFee.feeCents === 0
 
-  const policyDescription = describeLateFeePolicy(lateFee.policy, currency, locale, {
+  const policyDescription = describeLateFeePolicy(lateFee.policy, locale, {
     unknown: t("invoices.detail.lateFeeUnknownPolicy"),
     percentage: (percentage) => t("invoices.detail.lateFeePercentagePolicy", { percentage }),
     fixed: (amount) => t("invoices.detail.lateFeeFixedPolicy", { amount })

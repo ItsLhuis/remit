@@ -250,12 +250,17 @@ export type AuditEventMap = AuditEventCatalog<{
   "invoice.late_fee.applied": {
     clientId: string | null
     feeCents: number
+    currency: string
     daysLate: number
     policy:
       | { kind: "percentage"; percentage: string; graceDays: number }
-      | { kind: "fixed"; amountCents: number; graceDays: number }
+      | { kind: "fixed"; amountCents: number; currency: string; graceDays: number }
   }
-  "invoice.late_fee.adjusted": Parents & { previousCents: number; feeCents: number }
+  "invoice.late_fee.adjusted": Parents & {
+    previousCents: number
+    feeCents: number
+    currency: string
+  }
   "invoice.pdf_rendered": PdfRendered
   "invoice.pdf_render_failed": Failure
   "invoice.email_sent": DocumentEmailSent

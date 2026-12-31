@@ -119,7 +119,8 @@ export type PublicLinkState = "unissued" | "live" | "revoked"
 // invoice was charged under. Both are null when that entry is gone — the fee itself still stands,
 // and the card says only what it can prove.
 export type InvoiceLateFeePolicySnapshot =
-  { kind: "percentage"; percentage: string } | { kind: "fixed"; amountCents: number }
+  | { kind: "percentage"; percentage: string }
+  | { kind: "fixed"; amountCents: number; currency: string }
 
 export type InvoiceLateFee = {
   feeCents: number
