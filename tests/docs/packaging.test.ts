@@ -331,9 +331,8 @@ describe("audit signing key deployment", () => {
     )
   })
 
-  // An instance upgrading onto the release that adds the secret has no key file yet, and the worker
-  // refuses to start without one; Docker would create a missing audit directory owned by root, where
-  // the worker cannot write.
+  // The worker refuses to start without a readable key, and Docker would create a missing audit
+  // directory owned by root, where the worker cannot write.
   test("install.sh and upgrade.sh create a missing key and audit directory before they start the stack", () => {
     const helper = read("scripts/host/_create-audit-signing-key.sh")
     const unordered = ["scripts/host/install.sh", "scripts/host/upgrade.sh"].filter((path) => {
