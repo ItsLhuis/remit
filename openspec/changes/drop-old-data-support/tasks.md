@@ -138,7 +138,7 @@ Integration tests use the test services only (`docker-compose.test.yml`).
     lands after.
   - Done when: the row says so and keeps its owner.
   - Verify: `pnpm exec vitest run tests/docs`
-- [ ] 18. Say in comments that a document always has a client (N1)
+- [x] 18. Say in comments that a document always has a client (N1)
   - Do: restate the comments that describe an invoice, a proposal or a contract as having a project
     or a client: `invoices/mutationContext.ts`, `creditNotes/mutationContext.ts`,
     `invoices/publicQueries.ts`, `invoices/overviewQueries.ts`, `InvoiceDetailPage.tsx`,

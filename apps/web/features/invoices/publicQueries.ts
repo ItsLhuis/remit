@@ -156,9 +156,9 @@ async function findIssuedInvoiceByPublicToken(token: string): Promise<InvoiceRow
   return invoice.status === "draft" ? null : invoice
 }
 
-// `chk_invoices_parent` guarantees a project or a client, and both links are `ON DELETE SET NULL`,
-// so this is best-effort and may end up empty. Unlike a proposal, an archived parent does not take
-// the public link down: a sent invoice is a demand for payment and has to stay payable whatever
+// The name of the live project, or else of the live client, so it is empty only when the client is
+// soft-deleted and no live project stands in for it. Unlike a proposal, an archived parent does not
+// take the public link down: a sent invoice is a demand for payment and has to stay payable whatever
 // happened to the project it was raised from.
 async function findInvoiceParentLabel(invoice: InvoiceRow): Promise<string> {
   if (invoice.projectId) {

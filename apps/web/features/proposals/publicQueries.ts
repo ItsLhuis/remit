@@ -23,8 +23,8 @@ import {
 
 type ProposalRow = typeof proposals.$inferSelect
 
-// The recipient side of a proposal, whichever parent it hangs off. `preparedForLabel` is the
-// project's name for a project-level proposal and the client's for a client-level one.
+// The recipient side of a proposal, with or without a project. `preparedForLabel` is the project's
+// name for a project-level proposal and the client's for a client-level one.
 type ProposalRecipientContext = {
   preparedForLabel: string
   clientId: string

@@ -422,10 +422,11 @@ async function writeProposalLineItems(
   )
 }
 
-// A proposal hangs off a project or off a client, and when it names both the client has to be the
-// project's own: `fk_proposals_project_client` refuses any other pairing, and a raw foreign-key
-// error is not something a user may ever see. The project's client is copied onto the row rather
-// than left to a join, for the reason `invoices.client_id` gives — the invoice outlives the project.
+// The form may name a project, a client or both, but the stored proposal always has a client, and
+// with a project it has to be the project's own: `fk_proposals_project_client` refuses any other
+// pairing, and a raw foreign-key error is not something a user may ever see. The project's client is
+// copied onto the row rather than left to a join because `chk_proposals_project_requires_client`
+// demands it, and because the proposal outlives a hard-deleted project.
 async function resolveProposalScope(values: ProposalWriteValues): Promise<ProposalScope> {
   const project = values.projectId
     ? await database.query.projects.findFirst({

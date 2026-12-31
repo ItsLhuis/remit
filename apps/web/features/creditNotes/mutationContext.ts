@@ -116,8 +116,9 @@ export function handleCreditNoteActionError(
 
 // The invoice routes rather than only the credit-note ones: a credit note changes what its invoice
 // is still owed, and that figure is printed on the invoice detail, its project's list and the
-// instance-wide overview. The parent paths are conditional because an invoice has a project, a
-// client, or one of each — never necessarily both (`chk_invoices_parent`).
+// instance-wide overview. The project paths are conditional because an invoice may have none; its
+// client is always there (`chk_invoices_parent` and `chk_invoices_project_requires_client`), and that
+// condition only narrows the nullable column.
 export function revalidateCreditNotePaths(invoice: CreditNoteInvoiceRef): void {
   if (invoice.projectId) {
     revalidatePath(`/projects/${invoice.projectId}/invoices/${invoice.id}`)

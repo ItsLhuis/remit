@@ -69,9 +69,10 @@ export type ContractParentIds = {
   clientId: string | null
 }
 
-// A contract is reachable from the top-level list, its own detail route, and whichever parent
-// records it names, so all of them go stale on a write. The parent paths are conditional because a
-// contract has a project, a client, or one of each - never necessarily both.
+// A contract is reachable from the top-level list, its own detail route, and the project
+// and client it names, so all of them go stale on a write. The project path is conditional because a
+// contract may have none; its client is always there (`chk_contracts_parent` and
+// `chk_contracts_project_requires_client`), and that condition only narrows the nullable column.
 export function revalidateContractPaths(contract: { id: string } & ContractParentIds): void {
   revalidatePath("/contracts")
   revalidatePath(`/contracts/${contract.id}`)

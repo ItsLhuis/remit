@@ -163,11 +163,11 @@ async function getProposalOverviewFilterOptions(): Promise<ProposalOverviewFilte
   return { clients: rows.sort((first, second) => first.name.localeCompare(second.name)) }
 }
 
-// A proposal outlives its parents: both parent columns are nullable, both are nulled rather than
-// cascaded when a parent goes away, and `/proposals/[proposalId]` resolves a proposal on its own id.
-// So the parent chain is left-joined for labels and filtering only and never narrows the population
-// — inner-joining the project would drop every client-level proposal and every proposal whose
-// project was deleted. The summary counters and the client filter options run against
+// A proposal always names a client, but its project is optional and is cleared when the project is
+// hard-deleted, and `/proposals/[proposalId]` resolves a proposal on its own id whatever became of
+// either. So the parent chain is left-joined for labels and filtering only and never narrows the
+// population — inner-joining the project would drop every client-level proposal and every proposal
+// whose project was deleted. The summary counters and the client filter options run against
 // this same condition, so the band always describes the population the table is paging through.
 function getProposalOverviewBaseCondition(): SQL | undefined {
   return isNull(proposals.deletedAt)

@@ -46,8 +46,10 @@ export type ProposalListPageData = {
 
 // The instance-wide row carries the parent chain a project-scoped row can leave implicit: the
 // project it belongs to and the client it is for, both resolved in the query so a row is readable
-// and navigable without a second lookup. Either may be absent — a proposal hangs off a project or
-// off a client (`chk_proposals_parent`), and a hard-deleted project leaves only the client behind.
+// and navigable without a second lookup. The project may be absent, because it is optional and a
+// hard delete of it clears the reference. The client never is (`chk_proposals_parent` and
+// `chk_proposals_project_requires_client`): its fields are nullable only because the column is and
+// the client is left-joined.
 export type ProposalOverviewItem = {
   id: string
   number: string

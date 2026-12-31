@@ -103,7 +103,7 @@ const InvoiceDetailPage = ({
   })
 
   // A project-scoped invoice is reached through its project; a client-only one has no project route
-  // to return to, so the fallback is the client. `chk_invoices_parent` guarantees one of the two.
+  // to return to, so the fallback is the client, which every invoice has.
   const listHref = invoice.projectId
     ? `/projects/${invoice.projectId}/invoices`
     : `/clients/${invoice.clientId}`

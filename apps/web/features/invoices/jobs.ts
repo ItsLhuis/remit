@@ -327,8 +327,8 @@ async function getReminderSchedule(): Promise<ReminderSchedule | null> {
 }
 
 // The address is resolved the way every other send path resolves it: the primary contact when there
-// is one, `clients.email` otherwise. An invoice whose client is gone yields nothing, and the caller
-// skips it rather than failing.
+// is one, `clients.email` otherwise. An invoice whose client is soft-deleted yields nothing, and
+// the caller skips it rather than failing.
 async function getReminderTarget(invoiceId: string): Promise<ReminderTarget | null> {
   const [row] = await database
     .select({

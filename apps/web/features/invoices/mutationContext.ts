@@ -114,9 +114,10 @@ export function handleInvoiceActionError(
 }
 
 // An invoice is reachable from its project's invoice list and its own detail route, and both the
-// project and the client it names summarise it, so all of them go stale on a write. The parent paths
-// are conditional because an invoice has a project, a client, or one of each — never necessarily
-// both (`chk_invoices_parent`).
+// project and the client it names summarise it, so all of them go stale on a write. The
+// project paths are conditional because an invoice may have none; its client is always there
+// (`chk_invoices_parent` and `chk_invoices_project_requires_client`), and that condition only
+// narrows the nullable column.
 export function revalidateInvoicePaths(invoice: { id: string } & InvoiceParentIds): void {
   if (invoice.projectId) {
     revalidatePath(`/projects/${invoice.projectId}/invoices/${invoice.id}`)

@@ -87,13 +87,11 @@ type InvoiceOverviewRow = {
   clientName: string | null
 }
 
-// An invoice outlives the records it was raised from: every parent reference is `ON DELETE SET NULL`
-// and `chk_invoices_parent` only demands that one of them survives, which is why the canonical list is
-// instance-wide rather than nested under a parent. So the population is every invoice that has not
-// itself been soft-deleted, including those whose project or client has been — money owed does not
-// stop being owed because the project was closed, and dropping those rows would understate the very
-// figures this page exists to show. `features/contracts/queries.ts` takes the same line for the same
-// reason; the proposal overview does the opposite because an offer dies with its project.
+// An invoice always names a client, but its project is optional and is cleared when the project is
+// hard-deleted, which is why the canonical list is instance-wide rather than nested under a project.
+// The population is every invoice that has not itself been soft-deleted, including those whose
+// project or client has been — money owed does not stop being owed because the project was closed,
+// and dropping those rows would understate the very figures this page exists to show.
 //
 // `now` is resolved once and threaded through the rows, the summary, and the SQL status filter, so
 // all three agree about which invoices are overdue even if the request straddles midnight.

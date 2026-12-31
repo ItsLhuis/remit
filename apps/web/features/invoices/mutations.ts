@@ -111,9 +111,9 @@ export async function createInvoice(input: unknown): Promise<InvoiceMutationResu
         .insert(invoices)
         .values({
           projectId: project.id,
-          // Denormalised from the project on purpose: `invoices.project_id` is `set null`, so an
-          // invoice that outlives its project would otherwise lose every trace of who it was raised
-          // for, and `chk_invoices_parent` would block the project delete outright.
+          // Denormalised from the project on purpose: `chk_invoices_project_requires_client`
+          // demands it, and `invoices.project_id` is `set null`, so the client is what still says
+          // who the invoice was raised for once its project is hard-deleted.
           clientId: project.clientId,
           templateId: parsed.data.templateId,
           number,

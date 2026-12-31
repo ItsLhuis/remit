@@ -9,10 +9,11 @@ export const projects = pgTable(
   "projects",
   {
     id: uuid("id").primaryKey().defaultRandom(),
-    // Cascades on purpose, unlike `invoices.clientId` which is `set null`: a project has no
-    // meaning without the client it was worked for, whereas an invoice is a financial record that
-    // must survive the client being deleted. Every table referencing a client resolves that same
-    // question — owned working record, or record that must outlive its subject.
+    // Cascades on purpose, unlike `invoices.clientId`: a project has no meaning without the client
+    // it was worked for, whereas an invoice is a financial record, so its `set null` runs into
+    // `chk_invoices_parent` and refuses to delete a client that an invoice still names. Every
+    // table referencing a client resolves that same question — owned working record, or record that
+    // must not go with its subject.
     clientId: uuid("client_id")
       .notNull()
       .references(() => clients.id, { onDelete: "cascade" }),

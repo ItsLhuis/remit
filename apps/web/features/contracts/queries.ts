@@ -297,10 +297,10 @@ async function getContractFilterOptions(): Promise<ContractFilterOptions> {
   return { clients: rows.sort((first, second) => first.name.localeCompare(second.name)) }
 }
 
-// A contract survives its parent: `projects` and `clients` are `ON DELETE SET NULL` and a contract
-// may legitimately have neither a live project nor a live client, which is exactly why the canonical
-// list is top-level rather than nested under a parent record. So unlike the proposal overview, the
-// parent chain is left-joined for labels and filtering only and never narrows the population.
+// A contract always names a client, but its project is optional and is cleared when the project is
+// hard-deleted, which is why the canonical list is top-level rather than nested under a project. The
+// project and the client are left-joined for labels and filtering only and never narrow the
+// population: a contract stays listed when either of them has been soft-deleted.
 function getContractWhereClause(query: ContractListQuery): SQL | undefined {
   const conditions: SQL[] = [isNull(contracts.deletedAt)]
 

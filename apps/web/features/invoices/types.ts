@@ -53,8 +53,8 @@ export type InvoiceListPageData = {
 // The instance-wide row. Unlike `InvoiceListItem` it carries `viewStatus` already derived rather than
 // the fields to derive it from: the overview's status filter runs in SQL, so the server must pick the
 // instant the rule is evaluated against, and the badge has to agree with the filter that selected the
-// row. `parentLabel` is the project name when the invoice has one and the client name otherwise —
-// `chk_invoices_parent` guarantees at least one of them exists.
+// row. `parentLabel` is the project name when the invoice has one and the client name otherwise:
+// the project is optional, the client is always there.
 export type InvoiceOverviewItem = {
   id: string
   number: string

@@ -87,10 +87,11 @@ export const invoices = pgTable(
     index("invoices_status_idx").on(table.status),
     index("invoices_due_date_idx").on(table.dueDate),
     uniqueIndex("invoices_public_token_idx").on(table.publicToken),
-    // Every parent reference above is `set null` so an invoice outlives the records it was raised
-    // from, and this check is what stops that from erasing the invoice's last anchor. It also has a
-    // side effect worth knowing: because a SET NULL that would violate a check aborts the delete,
-    // an invoice's sole remaining parent cannot be hard-deleted at all while the invoice exists.
+    // Together with `chk_invoices_project_requires_client` below, this check means that an invoice
+    // always has a client, although the column is nullable: the project is the optional parent. It
+    // also has a side effect worth knowing: because a SET NULL that would violate a check aborts the
+    // delete, a client cannot be hard-deleted at all while an invoice names it. A project can, and
+    // its invoices keep their client.
     check(
       "chk_invoices_parent",
       sql`${table.projectId} IS NOT NULL OR ${table.clientId} IS NOT NULL`
