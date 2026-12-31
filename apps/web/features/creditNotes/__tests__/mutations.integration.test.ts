@@ -6,6 +6,7 @@ import { auditLogs, creditNotes, invoices, lineItems, settings } from "@/databas
 
 import { makeInvoice, makePayment, makeSettings, makeUser } from "@/tests/factories"
 import { database } from "@/tests/integration/database"
+import { toStoredAmount } from "@/tests/support/storedAmount"
 
 const mocks = vi.hoisted(() => ({
   auditInsertFailure: vi.fn(),
@@ -522,6 +523,28 @@ describe("credit note mutations", () => {
       expect.objectContaining({ event: "credit_note.created", ...principal }),
       expect.objectContaining({ event: "credit_note.deleted", ...principal })
     ])
+  })
+
+  test("names the currency of the total in the entry of a delete", async () => {
+    const { createCreditNote, softDeleteCreditNote } = await import("../mutations")
+
+    const invoice = await makeInvoice({ status: "sent", totalCents: 30000, currency: "JPY" })
+
+    const result = await createCreditNote({ invoiceId: invoice.id, ...makeCreditNoteInput() })
+
+    if ("error" in result) throw new Error(result.error)
+
+    await softDeleteCreditNote({ id: result.data.id })
+
+    const [entry] = await database
+      .select()
+      .from(auditLogs)
+      .where(eq(auditLogs.event, "credit_note.deleted"))
+
+    expect(entry?.metadata).toMatchObject({
+      totalCents: toStoredAmount("100", "JPY"),
+      currency: "JPY"
+    })
   })
 
   test("issues no credit note and leaves the invoice open when its audit entry cannot be written", async () => {

@@ -115,6 +115,7 @@ export async function createInvoiceFromProposal(input: unknown): Promise<Invoice
           projectId: snapshot.projectId,
           clientId: snapshot.clientId,
           totalCents: totals.totalCents,
+          currency: snapshot.currency,
           lineItemCount: snapshot.lineItems.length
         }
       })

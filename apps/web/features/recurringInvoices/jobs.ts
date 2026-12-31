@@ -57,6 +57,7 @@ type GenerationOutcome = {
   invoiceId: string
   invoiceNumber: string
   totalCents: number
+  currency: string
   occurrence: number
   clientId: string
   projectId: string | null
@@ -196,6 +197,7 @@ async function generateRecurringInvoice(payload: {
       invoiceId: invoice.id,
       invoiceNumber: invoice.number,
       totalCents: invoice.totalCents,
+      currency: schedule.currency,
       occurrence,
       clientId: schedule.clientId,
       projectId: schedule.projectId,
@@ -223,6 +225,7 @@ async function announceGeneration(
       invoiceId: outcome.invoiceId,
       invoiceNumber: outcome.invoiceNumber,
       totalCents: outcome.totalCents,
+      currency: outcome.currency,
       occurrence: outcome.occurrence
     }
   })

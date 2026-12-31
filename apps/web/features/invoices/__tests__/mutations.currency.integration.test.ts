@@ -1,6 +1,8 @@
+import { eq } from "drizzle-orm"
+
 import { beforeEach, describe, expect, test, vi } from "vitest"
 
-import { invoices } from "@/database/schema"
+import { auditLogs, invoices } from "@/database/schema"
 
 import {
   makeInvoice,
@@ -11,6 +13,7 @@ import {
   makeUser
 } from "@/tests/factories"
 import { database } from "@/tests/integration/database"
+import { toStoredAmount } from "@/tests/support/storedAmount"
 
 const mocks = vi.hoisted(() => ({
   getCurrentRole: vi.fn(),
@@ -84,6 +87,23 @@ function makeInvoiceInput(overrides?: Record<string, unknown>) {
   }
 }
 
+// `chk_proposals_response` refuses an accepted proposal without a recorded response.
+async function makeAcceptedProposal(overrides: { projectId: string; currency: string }) {
+  return makeProposal({
+    status: "accepted",
+    issuedAt: new Date("2026-07-01T00:00:00.000Z"),
+    respondedAt: new Date("2026-07-05T00:00:00.000Z"),
+    respondedIp: "203.0.113.10",
+    ...overrides
+  })
+}
+
+async function readAuditMetadata(event: "invoice.created" | "invoice.updated") {
+  const [entry] = await database.select().from(auditLogs).where(eq(auditLogs.event, event))
+
+  return entry?.metadata
+}
+
 describe("the currency of an invoice", () => {
   beforeEach(async () => {
     vi.clearAllMocks()
@@ -151,15 +171,7 @@ describe("the currency of an invoice", () => {
     const { createInvoiceFromProposal } = await import("../conversion")
 
     const project = await makeProject()
-    // `chk_proposals_response` refuses an accepted proposal without a recorded response.
-    const proposal = await makeProposal({
-      projectId: project.id,
-      status: "accepted",
-      currency: "BGN",
-      issuedAt: new Date("2026-07-01T00:00:00.000Z"),
-      respondedAt: new Date("2026-07-05T00:00:00.000Z"),
-      respondedIp: "203.0.113.10"
-    })
+    const proposal = await makeAcceptedProposal({ projectId: project.id, currency: "BGN" })
 
     await makeLineItem({ proposalId: proposal.id, position: 0 })
 
@@ -168,5 +180,57 @@ describe("the currency of an invoice", () => {
 
     expect("data" in result).toBe(true)
     expect(stored?.currency).toBe("BGN")
+  })
+
+  test("names the currency of the total in the audit entry of a create", async () => {
+    const { createInvoice } = await import("../mutations")
+
+    const project = await makeProject()
+
+    const result = await createInvoice({
+      projectId: project.id,
+      ...makeInvoiceInput({ currency: "JPY" })
+    })
+
+    expect("data" in result).toBe(true)
+    expect(await readAuditMetadata("invoice.created")).toMatchObject({
+      totalCents: toStoredAmount("1000", "JPY"),
+      currency: "JPY"
+    })
+  })
+
+  test("names the new currency in the audit entry of an update that changes it", async () => {
+    const { updateInvoice } = await import("../mutations")
+
+    const invoice = await makeInvoice({ currency: "EUR" })
+
+    const result = await updateInvoice({
+      id: invoice.id,
+      ...makeInvoiceInput({ currency: "JPY" })
+    })
+
+    expect("data" in result).toBe(true)
+    expect(await readAuditMetadata("invoice.updated")).toMatchObject({
+      totalCents: toStoredAmount("1000", "JPY"),
+      currency: "JPY"
+    })
+  })
+
+  test("names the proposal's currency in the audit entry of a conversion", async () => {
+    const { createInvoiceFromProposal } = await import("../conversion")
+
+    const project = await makeProject()
+    const proposal = await makeAcceptedProposal({ projectId: project.id, currency: "JPY" })
+
+    await makeLineItem({ proposalId: proposal.id, position: 0, quantity: "2", unitPrice: "500" })
+
+    const result = await createInvoiceFromProposal({ proposalId: proposal.id })
+
+    expect("data" in result).toBe(true)
+    expect(await readAuditMetadata("invoice.created")).toMatchObject({
+      proposalId: proposal.id,
+      totalCents: toStoredAmount("1000", "JPY"),
+      currency: "JPY"
+    })
   })
 })

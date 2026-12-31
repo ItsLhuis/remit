@@ -136,6 +136,7 @@ export async function createProposal(input: unknown): Promise<ProposalMutationRe
           projectId: scope.projectId,
           clientId: scope.clientId,
           totalCents: totals.totalCents,
+          currency: parsed.data.currency,
           lineItemCount: parsed.data.lineItems.length
         }
       })
@@ -240,7 +241,8 @@ export async function updateProposal(input: unknown): Promise<ProposalMutationRe
           projectId: scope.projectId,
           clientId: scope.clientId,
           changedFields,
-          totalCents: totals.totalCents
+          totalCents: totals.totalCents,
+          currency: parsed.data.currency
         }
       })
     })

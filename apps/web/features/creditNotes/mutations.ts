@@ -248,7 +248,8 @@ export async function softDeleteCreditNote(input: unknown): Promise<CreditNoteMu
           id: creditNotes.id,
           invoiceId: creditNotes.invoiceId,
           number: creditNotes.number,
-          totalCents: creditNotes.totalCents
+          totalCents: creditNotes.totalCents,
+          currency: creditNotes.currency
         })
 
       if (!row) return null
@@ -263,6 +264,7 @@ export async function softDeleteCreditNote(input: unknown): Promise<CreditNoteMu
           invoiceId: row.invoiceId,
           number: row.number,
           totalCents: row.totalCents,
+          currency: row.currency,
           softDeleted: true
         }
       })

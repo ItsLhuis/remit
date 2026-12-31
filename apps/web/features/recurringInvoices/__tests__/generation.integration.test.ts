@@ -354,6 +354,28 @@ describe("generation", () => {
       })
     ])
   })
+
+  test("names the currency of the generated invoice in the audit entry", async () => {
+    const schedule = await makeRecurringInvoice({
+      nextRunAt: new Date(Date.UTC(2026, 7, 5)),
+      currency: "JPY",
+      lineItemsBlueprint: BLUEPRINT
+    })
+
+    const generate = await getGenerateHandler()
+
+    await generate({ recurringInvoiceId: schedule.id, occurrenceKey: "2026-08-05" })
+
+    const [entry] = await database
+      .select()
+      .from(auditLogs)
+      .where(eq(auditLogs.event, "recurring_invoice.generated"))
+
+    expect(entry?.metadata).toMatchObject({
+      totalCents: toStoredAmount("1500", "JPY"),
+      currency: "JPY"
+    })
+  })
 })
 
 describe("idempotency", () => {

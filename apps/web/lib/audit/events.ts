@@ -195,8 +195,8 @@ export type AuditEventMap = AuditEventCatalog<{
   "attachment.removed": { mimeType: string; sizeBytes: number }
   "activity.deleted": { entityType: string; entityId: string; action: string }
 
-  "proposal.created": Parents & { totalCents: number; lineItemCount: number }
-  "proposal.updated": Parents & ChangedFields & { totalCents: number }
+  "proposal.created": Parents & { totalCents: number; currency: string; lineItemCount: number }
+  "proposal.updated": Parents & ChangedFields & { totalCents: number; currency: string }
   "proposal.sent": Parents & { issuedAt: string; lineItemCount: number }
   "proposal.deleted": Parents & SoftDeleted & { status: string }
   "proposal.restored": Parents & { status: string }
@@ -228,9 +228,15 @@ export type AuditEventMap = AuditEventCatalog<{
 
   "invoice.created":
     | InvoiceFromBilling
-    | (Parents & { totalCents: number; lineItemCount: number })
-    | (Parents & { proposalId: string; totalCents: number; lineItemCount: number })
-  "invoice.updated": InvoiceFromBilling | (Parents & ChangedFields & { totalCents: number })
+    | (Parents & { totalCents: number; currency: string; lineItemCount: number })
+    | (Parents & {
+        proposalId: string
+        totalCents: number
+        currency: string
+        lineItemCount: number
+      })
+  "invoice.updated":
+    InvoiceFromBilling | (Parents & ChangedFields & { totalCents: number; currency: string })
   "invoice.sent": Parents & { issueDate: string; dueDate: string; lineItemCount: number }
   "invoice.paid": Parents & { paymentId: string }
   "invoice.deleted": Parents & SoftDeleted & { status: string }
@@ -260,7 +266,12 @@ export type AuditEventMap = AuditEventCatalog<{
     totalCents: number
     lineItemCount: number
   }
-  "credit_note.deleted": { invoiceId: string; number: string; totalCents: number } & SoftDeleted
+  "credit_note.deleted": {
+    invoiceId: string
+    number: string
+    totalCents: number
+    currency: string
+  } & SoftDeleted
   "credit_note.restored": { invoiceId: string; number: string }
   "credit_note.pdf_rendered": PdfRendered
   "credit_note.pdf_render_failed": Failure
@@ -295,6 +306,7 @@ export type AuditEventMap = AuditEventCatalog<{
     invoiceId: string
     invoiceNumber: string
     totalCents: number
+    currency: string
     occurrence: number
   }
 

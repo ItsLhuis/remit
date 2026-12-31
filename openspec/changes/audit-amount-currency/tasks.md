@@ -6,7 +6,7 @@ in the same commit. A ticked box is a claim; `next-step` checks it against `git 
 Tasks 1 to 3 bring the events in line, so that task 4 can turn the check on. There is no
 `design.md`: the change has no UI to design and only `audit-trail` changes behaviour.
 
-- [ ] 1. The audit entries of documents name the currency of their total
+- [x] 1. The audit entries of documents name the currency of their total
   - Do: in `apps/web/lib/audit/events.ts` add `currency: string` beside `totalCents` in
     `proposal.created`, `proposal.updated`, the forms of `invoice.created` and `invoice.updated`
     that hold it, `credit_note.deleted` and `recurring_invoice.generated`. Write it in

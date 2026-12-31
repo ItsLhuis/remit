@@ -144,6 +144,7 @@ export async function createInvoice(input: unknown): Promise<InvoiceMutationResu
           projectId: project.id,
           clientId: project.clientId,
           totalCents: totals.totalCents,
+          currency,
           lineItemCount: parsed.data.lineItems.length
         }
       })
@@ -246,7 +247,8 @@ export async function updateInvoice(input: unknown): Promise<InvoiceMutationResu
           projectId: existing.projectId,
           clientId: existing.clientId,
           changedFields,
-          totalCents: totals.totalCents
+          totalCents: totals.totalCents,
+          currency
         }
       })
     })
