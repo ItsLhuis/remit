@@ -82,7 +82,7 @@ currency. An event that declares an amount with no `currency: string` beside it 
 - THEN `pnpm typecheck` fails and names the event
 
 <!-- prettier-ignore -->
-Enforced by: `apps/web/lib/audit/__tests__/events.test.ts` `apps/web/features/invoices/__tests__/mutations.currency.integration.test.ts` `apps/web/features/invoices/__tests__/lateFees.integration.test.ts` `apps/web/features/invoices/__tests__/lateFeeAdjustment.integration.test.ts` `apps/web/features/payments/__tests__/mutations.integration.test.ts` `apps/web/features/payments/__tests__/stripeWebhook.integration.test.ts` `apps/web/features/proposals/__tests__/mutations.auditCurrency.integration.test.ts` `apps/web/features/creditNotes/__tests__/mutations.integration.test.ts` `apps/web/features/recurringInvoices/__tests__/generation.integration.test.ts` `apps/web/features/expenses/__tests__/mutations.amounts.integration.test.ts`
+Enforced by: `apps/web/lib/audit/__tests__/events.test.ts` `apps/web/features/invoices/__tests__/mutations.currency.integration.test.ts` `apps/web/features/invoices/__tests__/lateFees.integration.test.ts` `apps/web/features/invoices/__tests__/lateFeeAdjustment.integration.test.ts` `apps/web/features/payments/__tests__/mutations.integration.test.ts` `apps/web/features/payments/__tests__/stripeWebhook.integration.test.ts` `apps/web/features/payments/__tests__/stripeCheckout.integration.test.ts` `apps/web/features/proposals/__tests__/mutations.auditCurrency.integration.test.ts` `apps/web/features/creditNotes/__tests__/mutations.integration.test.ts` `apps/web/features/recurringInvoices/__tests__/generation.integration.test.ts` `apps/web/features/expenses/__tests__/mutations.amounts.integration.test.ts`
 
 ### Requirement: An audit entry fails with the transaction it belongs to
 
@@ -282,7 +282,7 @@ that no bound catches.
 
 A key that ends in `cents` or `amount`, in any case, is an amount (`RequireCurrency` in
 `apps/web/lib/audit/events.ts`), as every amount of the catalog is named. The type cannot see an
-amount under a key named otherwise, nor inside a record open to any key: the arguments of
+amount under a key named otherwise, nor anything inside a record open to any key: the arguments of
 `mcp.tool.called` are one, and no tool takes an amount. `parseAuditMetadata` does not check it, so a
 cast gets past it. Rejected: a list of the events that hold an amount, which a new event could miss;
 a check at write, which would fail a business write over what the compiler can say.

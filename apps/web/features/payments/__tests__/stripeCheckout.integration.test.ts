@@ -344,6 +344,26 @@ describe("public invoice checkout", () => {
     expect(serialised).not.toContain(WEBHOOK_SECRET)
     expect(serialised).not.toContain(publicTokenOf(invoice))
   })
+
+  test("names the currency of the amount in the audit entry of a started checkout", async () => {
+    const { startPublicInvoiceCheckout } = await import("@/features/invoices/server")
+
+    const totalCents = toStoredAmount("500", "JPY")
+    const invoice = await makeInvoice({ status: "sent", totalCents, currency: "JPY" })
+
+    await startPublicInvoiceCheckout({
+      token: publicTokenOf(invoice),
+      ipAddress: null,
+      userAgent: null
+    })
+
+    const [entry] = await database
+      .select()
+      .from(auditLogs)
+      .where(eq(auditLogs.event, "payment.stripe.checkout_started"))
+
+    expect(entry?.metadata).toMatchObject({ amountCents: totalCents, currency: "JPY" })
+  })
 })
 
 describe("public invoice checkout refusals", () => {

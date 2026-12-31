@@ -13,6 +13,10 @@ type Nested<TMetadata> = { policy: TMetadata }
 
 type InArray<TMetadata> = { payments: readonly TMetadata[] }
 
+type Shared = { projectId: string | null }
+
+type SharedOrExtended<TAdded> = Shared | (Shared & TAdded)
+
 // The directives are the assertions: `pnpm typecheck` fails on one that has no error to expect.
 // Because a directive accepts any error, each refused catalog follows an accepted one that differs
 // from it in the currency alone.
@@ -27,6 +31,25 @@ describe("the currency of an amount in the audit event catalog", () => {
     expectTypeOf<AuditEventCatalog<{ event: InOneMember<AmountWithCurrency> }>>().toBeObject()
     // @ts-expect-error the member that holds the amount has no currency
     expectTypeOf<AuditEventCatalog<{ event: InOneMember<Amount> }>>().toBeObject()
+  })
+
+  // The member with the amount is assignable to the shorter one, so a check of the union as a whole
+  // would accept it as that one.
+  test("is required when a member of a union only adds the amount to another member", () => {
+    type Accepted = SharedOrExtended<AmountWithCurrency>
+    type Refused = SharedOrExtended<Amount>
+
+    expectTypeOf<AuditEventCatalog<{ event: Accepted }>>().toBeObject()
+    // @ts-expect-error the longer member has no currency
+    expectTypeOf<AuditEventCatalog<{ event: Refused }>>().toBeObject()
+
+    expectTypeOf<AuditEventCatalog<{ event: Nested<Accepted> }>>().toBeObject()
+    // @ts-expect-error the longer member of the nested union has no currency
+    expectTypeOf<AuditEventCatalog<{ event: Nested<Refused> }>>().toBeObject()
+
+    expectTypeOf<AuditEventCatalog<{ event: InArray<Accepted> }>>().toBeObject()
+    // @ts-expect-error the longer member of the items has no currency
+    expectTypeOf<AuditEventCatalog<{ event: InArray<Refused> }>>().toBeObject()
   })
 
   test("is required in the nested object that holds the amount", () => {

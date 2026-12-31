@@ -6,21 +6,25 @@ type AmountKey<TKey> = TKey extends string
     : never
   : never
 
-// Asks every object that holds an amount for `currency: string` beside it, through arrays, nested
-// objects and each member of a union. A type cannot tell an amount from a count, so an amount is
-// known by its key and one named otherwise passes. A record open to any key, such as `Counts`, is
-// left alone, because its type names no key to read.
-type RequireCurrency<TValue> = TValue extends readonly (infer TItem)[]
-  ? readonly RequireCurrency<TItem>[]
+// The keys of the amounts that have no `currency: string` beside them in the same object, through
+// arrays, nested objects and each member of a union. The members are read one by one: compared as a
+// whole, a union passes when the member with the amount is assignable to one without it. A type
+// cannot tell an amount from a count, so an amount is known by its key and one named otherwise
+// passes. Nothing inside a record open to any key, such as `Counts`, is checked, at any depth.
+type AmountWithoutCurrency<TValue> = TValue extends readonly (infer TItem)[]
+  ? AmountWithoutCurrency<TItem>
   : TValue extends object
     ? string extends keyof TValue
-      ? TValue
-      : { [TKey in keyof TValue]: RequireCurrency<TValue[TKey]> } & ([
-          AmountKey<keyof TValue>
-        ] extends [never]
-          ? unknown
-          : { currency: string })
-    : TValue
+      ? never
+      : | (TValue extends { currency: string } ? never : AmountKey<keyof TValue>)
+        | { [TKey in keyof TValue]-?: AmountWithoutCurrency<TValue[TKey]> }[keyof TValue]
+    : never
+
+// The key of the refusal is one no event declares, so nothing satisfies it and the compiler's error
+// says what is missing.
+type RequireCurrency<TValue> = [AmountWithoutCurrency<TValue>] extends [never]
+  ? unknown
+  : { currencyMissingBeside: AmountWithoutCurrency<TValue> }
 
 // Fails the compiler when an entry carries something the metadata validator would refuse at run
 // time: a `Date`, `undefined`, or anything else that is not JSON. It also fails on an amount with no

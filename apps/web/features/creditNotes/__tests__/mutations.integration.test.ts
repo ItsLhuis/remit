@@ -525,7 +525,7 @@ describe("credit note mutations", () => {
     ])
   })
 
-  test("names the currency of the total in the entry of a delete", async () => {
+  test("names the currency of the total in the entries of an issue and a delete", async () => {
     const { createCreditNote, softDeleteCreditNote } = await import("../mutations")
 
     const invoice = await makeInvoice({ status: "sent", totalCents: 30000, currency: "JPY" })
@@ -536,15 +536,16 @@ describe("credit note mutations", () => {
 
     await softDeleteCreditNote({ id: result.data.id })
 
-    const [entry] = await database
-      .select()
-      .from(auditLogs)
-      .where(eq(auditLogs.event, "credit_note.deleted"))
-
-    expect(entry?.metadata).toMatchObject({
+    const entries = await database.select().from(auditLogs).orderBy(asc(auditLogs.seq))
+    const metadata = expect.objectContaining({
       totalCents: toStoredAmount("100", "JPY"),
       currency: "JPY"
     })
+
+    expect(entries).toEqual([
+      expect.objectContaining({ event: "credit_note.created", metadata }),
+      expect.objectContaining({ event: "credit_note.deleted", metadata })
+    ])
   })
 
   test("issues no credit note and leaves the invoice open when its audit entry cannot be written", async () => {
