@@ -192,8 +192,31 @@ behind, which their caught-up flag claims. Only the adoption's own watermark can
 last seal's transaction id belongs to the old cluster. Rejected: adopting when nothing moved, which
 would only reset what verification bounds by the earlier epoch.
 
+### D5: Each kind of evidence is its own stream under one checkpoint
+
+The sealer mechanics, the versioned encoding, the signed checkpoint, the anchors and verification
+are one primitive, but each kind of evidence gets its own stream, with its own seal tables, and one
+checkpoint signs every stream's head: the checkpoint body maps each stream to its head (`streams` in
+`apps/web/features/auditChain/services/checkpoint.ts`), and `audit` is the only stream. Ledger
+entries and signatures become streams of their own with the changes that build them; a signature
+stream leaves out the write-once `contract_signatures.signed_pdf_upload_id`. Streams are separate
+because sealed segments of different data classes are disposed of on different retention terms, and
+a spike or a stall in one must not delay another; the checkpoint is shared so there is one key, one
+anchor flow and one verifier. A fiscal chain a country requires, such as a per-series document hash,
+is inline and per series by law, and is not this primitive. Rejected: one chain for every kind of
+evidence, which would tie their retention and their sealing lag together; a chain, key and
+checkpoint per kind, which would multiply the keys to keep, the anchors to compare and the verifiers
+to trust.
+
 ## Known limits
 
+- GAP-133: in development, `pnpm dev` loads the root `.env` into the web process, so that process
+  may receive the signing key file's path, though never the key; the guarantee that the web server
+  never holds the key is the Compose topology's (`docker-compose.yml`,
+  `tests/docs/packaging.test.ts`)
+- GAP-130: on a panel-managed host the operator creates the signing key and the anchor directory,
+  and gives them and the data directory to the image's user, by hand, as no host script runs there
+  (`docs/deploy/coolify-and-dokploy.md`)
 - GAP-140: a restore stopped by an unverified chain leaves the restored database in place, unsealed,
   with no new epoch and rows carrying the other cluster's transaction ids, so the sealer may stall:
   the chain can only be checked once it is restored, and sealing moves on only after the instance is

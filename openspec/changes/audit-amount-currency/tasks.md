@@ -43,7 +43,7 @@ Tasks 1 to 3 bring the events in line, so that task 4 can turn the check on. The
     recorded and a refused Stripe payment each write an entry with the currency, proved with an
     invoice in a currency other than the instance default.
   - Verify: `pnpm --filter @remit/web test:integration features/payments/__tests__`
-- [ ] 4. An audit event that declares an amount without its currency does not compile
+- [x] 4. An audit event that declares an amount without its currency does not compile
   - Do: in `events.ts`, constrain `AuditEventCatalog` so that every object in the metadata of an
     event, at any depth, in arrays and in each member of a union, that has a key ending in `cents`
     or `amount` (any case) must hold `currency: string`; an open record such as `Counts` or the

@@ -176,9 +176,11 @@ their own actor type in `apps/web/lib/audit/actor.ts`. The entry also carries a 
 request's `ipAddress` and `userAgent` from the shared request helpers, and `metadata` typed by the
 event's entry in `AuditEventMap` (`apps/web/lib/audit/events.ts`): ids, counts, flags and closed
 values, never an email, a name, a file name or typed text ([security.md](security.md), "Audit
-logging"). A writer that passes a new `targetEntityType` adds it to the target map in
-`apps/web/database/dataClasses/auditLogs.ts`, with the table its id points at, or `null` when it
-names no row.
+logging"). An object that holds an amount also holds `currency: string`, the ISO 4217 code of the
+record the amount belongs to, never the instance default when that record has its own. The catalog
+knows an amount by a key ending in `cents` or `amount`, so name it that way. A writer that passes a
+new `targetEntityType` adds it to the target map in `apps/web/database/dataClasses/auditLogs.ts`,
+with the table its id points at, or `null` when it names no row.
 
 ## Splitting `mutations.ts`
 

@@ -64,6 +64,26 @@ rotation's backup, is a technical value the catalog carries, not typed text.
 Enforced by: `apps/web/lib/audit/__tests__/buildAuditRow.test.ts`
 `apps/web/lib/audit/__tests__/writeAuditEntry.test.ts`
 
+### Requirement: An amount in the metadata names its currency
+
+An object in an entry's metadata that holds an amount SHALL hold beside it, as `currency`, the ISO
+4217 code of the record the amount belongs to, and never the instance default when that record has a
+currency of its own. Only the fixed fee of a late-fee policy, a setting, is held in the default
+currency. An event that declares an amount with no `currency: string` beside it SHALL NOT compile.
+
+#### Scenario: A record in another currency than the instance
+
+- WHEN an invoice in JPY is created, paid or charged a late fee on an instance whose default is EUR
+- THEN each entry holds the amount and `currency` `JPY`
+
+#### Scenario: One form of an event leaves the currency out
+
+- WHEN one member of an event's union, or an object nested in it, declares an amount alone
+- THEN `pnpm typecheck` fails and names the event
+
+<!-- prettier-ignore -->
+Enforced by: `apps/web/lib/audit/__tests__/events.test.ts` `apps/web/features/invoices/__tests__/mutations.currency.integration.test.ts` `apps/web/features/invoices/__tests__/lateFees.integration.test.ts` `apps/web/features/invoices/__tests__/lateFeeAdjustment.integration.test.ts` `apps/web/features/payments/__tests__/mutations.integration.test.ts` `apps/web/features/payments/__tests__/stripeWebhook.integration.test.ts` `apps/web/features/proposals/__tests__/mutations.auditCurrency.integration.test.ts` `apps/web/features/creditNotes/__tests__/mutations.integration.test.ts` `apps/web/features/recurringInvoices/__tests__/generation.integration.test.ts` `apps/web/features/expenses/__tests__/mutations.amounts.integration.test.ts`
+
 ### Requirement: An audit entry fails with the transaction it belongs to
 
 The system SHALL insert an entry through the transaction it is given, so the entry and the business
@@ -180,13 +200,11 @@ Enforced by: `apps/web/features/auditChain/services/__tests__/encoding.test.ts` 
 
 ## How it works
 
-The trail is six capabilities: this one (the row, its single writer and its hash), who each writing
-path names (`openspec/specs/audit-actors/spec.md`), the sign-in entries
-(`openspec/specs/authentication-audit/spec.md`), the sealer, its checkpoints, anchors and key
-(`openspec/specs/audit-sealing/spec.md`), `remit:audit verify`
-(`openspec/specs/audit-verification/spec.md`), and key rotation, adoption, backup and restore
-(`openspec/specs/audit-chain-operations/spec.md`). `docs/architecture/ARCHITECTURE.md` ("Audit
-trail") maps them.
+The trail is six capabilities: this one, `audit-actors` (who each writing path names),
+`authentication-audit` (the sign-in entries), `audit-sealing` (the sealer, its checkpoints, anchors
+and key), `audit-verification` (`remit:audit verify`) and `audit-chain-operations` (key rotation,
+adoption, backup, restore and the streams). `docs/architecture/ARCHITECTURE.md` ("Audit trail") maps
+them.
 
 `buildAuditRow` (`apps/web/lib/audit/row.ts`) builds every row: it maps the actor union
 (`apps/web/lib/audit/actor.ts`) to the principal columns, checks the principal, and validates the
@@ -205,7 +223,6 @@ The `remit:*` commands load the database only after their environment, so they b
 rotation, holding only a postgres.js client, through `insertAuditRowWithPostgres`
 (`apps/web/lib/audit/postgresInsert.ts`), as the signing key changes in
 `apps/web/features/auditChain/checkpointWrites.ts` do on the connection that holds the anchor lock.
-Who each writing path names as its actor is `openspec/specs/audit-actors/spec.md`.
 
 `apps/web/database/schema/auditLogs.ts` declares the table, its indexes and the two principal
 checks. `apps/web/drizzle/migrations/0001_insert_only_guards.sql` holds the UPDATE, DELETE and
@@ -217,8 +234,7 @@ trigger.
 `encoding.ts` encodes a row by version and serializes JSON under JCS; `chain.ts` derives row hashes,
 a seal's `rows_digest` and `chain_hash`, and the genesis hash from a 32-byte nonce; `checkpoint.ts`
 canonicalizes the checkpoint body, frames what a key signs, signs and verifies a checkpoint, decides
-when one is due, and builds and checks the hash-linked anchor-log lines. The sealer that writes the
-seals and the checkpoints is `openspec/specs/audit-sealing/spec.md`.
+when one is due, and builds and checks the hash-linked anchor-log lines.
 
 ## Decisions
 
@@ -240,17 +256,15 @@ Rejected: a counter in process memory, which the scrape cannot see for a failure
 
 The earlier rows needed a `seq`, a principal and scrubbed metadata, which in place is an UPDATE the
 guard refuses. The migration locks the table against inserts, copies every row into a table made
-`LIKE` the old one, drops the old one (DDL fires no row or TRUNCATE trigger), renames the copy and
-its indexes, key and sequence to the old names, and only then re-creates the guards; the stamping
-trigger follows in its own migration, so the copies keep their times. The copy is a one-time data
-reshape the squash drops, and the trigger reads only the final columns, so the squash keeps it
-unchanged. It ran before any row was sealed, the one point where rows could still change.
-Drizzle-kit keeps the previous snapshot for a hand-written migration, so the generated migrations
-after it drop the old columns, and only then make `seq` the key: in a single migration drizzle-kit
-adds the new key before dropping the old one, which Postgres refuses. Rejected: `DISABLE TRIGGER` or
-`session_replication_role`, which switch off the guarantee the table exists for; dropping and
-recreating it under the same name in one generated migration, which drizzle-kit can only do through
-an interactive rename prompt.
+`LIKE` the old one, drops the old one (DDL fires no row or TRUNCATE trigger), renames the copy to
+the old names and only then re-creates the guards; the stamping trigger follows in its own
+migration, so the copies keep their times. It ran before any row was sealed, the one point where
+rows could still change. The squash drops the copy and keeps the trigger, which reads only the final
+columns. The generated migrations after it drop the old columns and only then make `seq` the key,
+because in one migration drizzle-kit adds the new key first, which Postgres refuses. Rejected:
+`DISABLE TRIGGER` or `session_replication_role`, which switch off the guarantee the table exists
+for; dropping and recreating the table in one generated migration, which drizzle-kit does only
+through an interactive rename prompt.
 
 ### D4: A seal's chain hash covers its evidence, not the sealer's bookkeeping
 
@@ -264,31 +278,17 @@ chain format to a sealer optimization and protect nothing verification reads. No
 guards as slipping in the late entry it would hide, which can as well carry a current transaction id
 that no bound catches.
 
-### D5: Each kind of evidence is its own stream under one checkpoint
+### D5: An amount is recognised by its key, at compile time
 
-The sealer mechanics, the versioned encoding, the signed checkpoint, the anchors and verification
-are one primitive, but each kind of evidence gets its own stream, with its own seal tables, and one
-checkpoint signs every stream's head: the checkpoint body maps each stream to its head (`streams` in
-`apps/web/features/auditChain/services/checkpoint.ts`), and `audit` is the only stream. Ledger
-entries and signatures become streams of their own with the changes that build them; a signature
-stream leaves out the write-once `contract_signatures.signed_pdf_upload_id`. Streams are separate
-because sealed segments of different data classes are disposed of on different retention terms, and
-a spike or a stall in one must not delay another; the checkpoint is shared so there is one key, one
-anchor flow and one verifier. A fiscal chain a country requires, such as a per-series document hash,
-is inline and per series by law, and is not this primitive. Rejected: one chain for every kind of
-evidence, which would tie their retention and their sealing lag together; a chain, key and
-checkpoint per kind, which would multiply the keys to keep, the anchors to compare and the verifiers
-to trust.
+A key that ends in `cents` or `amount`, in any case, is an amount (`RequireCurrency` in
+`apps/web/lib/audit/events.ts`), as every amount of the catalog is named. The type cannot see an
+amount under a key named otherwise, nor inside a record open to any key: the arguments of
+`mcp.tool.called` are one, and no tool takes an amount. `parseAuditMetadata` does not check it, so a
+cast gets past it. Rejected: a list of the events that hold an amount, which a new event could miss;
+a check at write, which would fail a business write over what the compiler can say.
 
 ## Known limits
 
-- GAP-133: in development, `pnpm dev` loads the root `.env` into the web process, so that process
-  may receive the signing key file's path, though never the key; the guarantee that the web server
-  never holds the key is the Compose topology's (`docker-compose.yml`,
-  `tests/docs/packaging.test.ts`)
-- GAP-130: on a panel-managed host the operator creates the signing key and the anchor directory,
-  and gives them and the data directory to the image's user, by hand, as no host script runs there
-  (`docs/deploy/coolify-and-dokploy.md`)
 - GAP-134: an entry written best-effort, by a write that has no transaction to join, is lost when
   its insert fails; the log line and `remit_audit_write_failures_total` are what show it
   (`apps/web/lib/audit/writeAuditEntry.ts`)

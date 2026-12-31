@@ -1,8 +1,35 @@
 import { type AuditMetadataObject } from "./metadata"
 
+type AmountKey<TKey> = TKey extends string
+  ? Lowercase<TKey> extends `${string}cents` | `${string}amount`
+    ? TKey
+    : never
+  : never
+
+// Asks every object that holds an amount for `currency: string` beside it, through arrays, nested
+// objects and each member of a union. A type cannot tell an amount from a count, so an amount is
+// known by its key and one named otherwise passes. A record open to any key, such as `Counts`, is
+// left alone, because its type names no key to read.
+type RequireCurrency<TValue> = TValue extends readonly (infer TItem)[]
+  ? readonly RequireCurrency<TItem>[]
+  : TValue extends object
+    ? string extends keyof TValue
+      ? TValue
+      : { [TKey in keyof TValue]: RequireCurrency<TValue[TKey]> } & ([
+          AmountKey<keyof TValue>
+        ] extends [never]
+          ? unknown
+          : { currency: string })
+    : TValue
+
 // Fails the compiler when an entry carries something the metadata validator would refuse at run
-// time: a `Date`, an optional key, `undefined`, or anything else that is not JSON.
-type AuditEventCatalog<TCatalog extends Record<string, AuditMetadataObject | null>> = TCatalog
+// time: a `Date`, `undefined`, or anything else that is not JSON. It also fails on an amount with no
+// currency beside it, which the validator does not check (`audit-trail` spec, D5).
+export type AuditEventCatalog<
+  TCatalog extends Record<string, AuditMetadataObject | null> & {
+    [TEvent in keyof TCatalog]: RequireCurrency<TCatalog[TEvent]>
+  }
+> = TCatalog
 
 type ChangedFields = { changedFields: readonly string[] }
 
@@ -100,6 +127,8 @@ type Replayable<TMetadata extends AuditMetadataObject> =
 // closed values and technical values such as the host paths a host command records
 // (`data-classification` D11): never an email, a name, an uploaded file's name or text a person
 // typed, because an insert-only row cannot be pseudonymized when the person it names is erased.
+// An amount has the ISO 4217 code of the record it belongs to beside it, as `currency`, because the
+// row outlives that record and can never be corrected.
 export type AuditEventMap = AuditEventCatalog<{
   "auth.login.password_verified": null
   "auth.login.succeeded": null
