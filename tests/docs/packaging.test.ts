@@ -6,6 +6,8 @@ import { fileURLToPath } from "node:url"
 
 import { describe, expect, test } from "vitest"
 
+import { type ComposeStack, findPublishedImages, startsRemit } from "./workflowImages"
+
 const repoRoot = fileURLToPath(new URL("../../", import.meta.url))
 
 // Bundled and copied into the image, but not an operator command: `docker-entrypoint.sh` runs the
@@ -103,32 +105,20 @@ function builtServices(): string[] {
     .map(([name]) => name)
 }
 
-function workflowCommands(path: string): string[] {
-  return read(path)
-    .split("\n")
-    .filter((line) => !/^\s*#/.test(line))
+function composeStack(): ComposeStack {
+  return { services: Object.keys(composeServices()).filter(Boolean), built: builtServices() }
 }
 
-// Whether a command starts the containers of docker-compose.yml. A command that names other files with
-// `-f`, as the test services do, starts none of them; the installer and the upgrade start them all.
-function startsStack(command: string): boolean {
-  if (/scripts\/host\/(?:install|upgrade)\.sh/.test(command)) return true
-  if (!/\bdocker compose\b.*\bup\b/.test(command)) return false
-
-  const files = [...command.matchAll(/(?:-f|--file)[ =](\S+)/g)].map((match) => match[1])
-
-  return files.length === 0 || files.includes("docker-compose.yml")
+function workflowPaths(): string[] {
+  return readdirSync(join(repoRoot, ".github", "workflows")).map(
+    (name) => `.github/workflows/${name}`
+  )
 }
 
-// The services a command builds; `docker compose build` with no service builds every one.
-function servicesBuiltBy(command: string): string[] {
-  const build = /\bdocker compose\b.*?\bbuild\b(.*)$/.exec(command)
-
-  if (!build) return []
-
-  const named = builtServices().filter((name) => new RegExp(`\\s${name}(?=\\s|$)`).test(build[1]))
-
-  return named.length > 0 ? named : builtServices()
+function workflowWithSteps(...runs: string[]): string {
+  return ["jobs:", "  e2e:", "    steps:", ...runs.map((run) => `      - run: ${run}`), ""].join(
+    "\n"
+  )
 }
 
 describe("operational command packaging", () => {
@@ -186,26 +176,90 @@ describe("worker packaging", () => {
 })
 
 describe("workflow images", () => {
-  // Compose pulls the published image of a service nobody built, so the run would test the code of an
-  // earlier commit against this one's database.
   test("a workflow that starts the stack first builds every image of Remit", () => {
-    const starting = readdirSync(join(repoRoot, ".github", "workflows"))
-      .map((name) => `.github/workflows/${name}`)
-      .filter((path) => workflowCommands(path).some(startsStack))
+    const stack = composeStack()
+    const starting = workflowPaths().filter((path) => startsRemit(read(path), stack))
+    const published = starting.flatMap((path) =>
+      findPublishedImages(read(path), stack).map((image) => `${path}: ${image}`)
+    )
 
-    const unbuilt = starting.flatMap((path) => {
-      const commands = workflowCommands(path)
-      const built = commands.slice(0, commands.findIndex(startsStack)).flatMap(servicesBuiltBy)
+    expect(stack.built).toEqual(["app", "worker"])
+    expect(starting).toEqual([".github/workflows/e2e.yml", ".github/workflows/install.yml"])
+    expect(published).toEqual([])
+  })
 
-      return builtServices()
-        .filter((name) => !built.includes(name))
-        .map((name) => `${path}: ${name}`)
-    })
+  test.each([
+    ["only the app is built", ["docker compose build app", "docker compose up -d"]],
+    [
+      "the build is wrapped with a backslash",
+      ["|\n          docker compose build \\\n            app", "docker compose up -d"]
+    ],
+    [
+      "the build is a folded block",
+      [">-\n          docker compose build\n          app", "docker compose up -d"]
+    ],
+    [
+      "the start is wrapped",
+      ["docker compose build app", "|\n          docker compose \\\n            up -d"]
+    ],
+    ["the build comes after the start", ["docker compose up -d", "docker compose build"]],
+    ["another service is built", ["docker compose build app redis", "docker compose up -d"]],
+    [
+      "the build is of another file",
+      [
+        "docker compose build app",
+        "docker compose -f docker-compose.test.yml build",
+        "docker compose up -d"
+      ]
+    ],
+    [
+      "the file is named with a path",
+      ["docker compose build app", 'docker compose -f "./docker-compose.yml" up -d']
+    ],
+    [
+      "the worker is only named in a comment",
+      ["docker compose build app # worker", "docker compose up -d"]
+    ]
+  ])("the worker counts as published when %s", (_case, runs) => {
+    expect(findPublishedImages(workflowWithSteps(...runs), composeStack())).toContain(
+      "e2e: worker:latest"
+    )
+  })
 
-    expect(builtServices()).toEqual(["app", "worker"])
-    expect(starting).toContain(".github/workflows/e2e.yml")
-    expect(starting).toContain(".github/workflows/install.yml")
-    expect(unbuilt).toEqual([])
+  test.each([
+    [
+      "a pull follows the build",
+      ["docker compose build", "docker compose pull", "docker compose up"]
+    ],
+    ["the start pulls", ["docker compose build", "docker compose up -d --pull always"]],
+    ["the build has another tag", ["REMIT_IMAGE_TAG=ci docker compose build", "docker compose up"]],
+    ["the installer may pull", ["docker compose build", "bash scripts/host/install.sh --yes"]]
+  ])("both images count as published when %s", (_case, runs) => {
+    expect(findPublishedImages(workflowWithSteps(...runs), composeStack())).toEqual([
+      "e2e: app:latest",
+      "e2e: worker:latest"
+    ])
+  })
+
+  test("a build in one job does not count for another", () => {
+    const build = workflowWithSteps("docker compose build app worker")
+    const start = "  start:\n    steps:\n      - run: docker compose up -d\n"
+
+    expect(findPublishedImages(build + start, composeStack())).toEqual([
+      "start: app:latest",
+      "start: worker:latest"
+    ])
+  })
+
+  test.each([
+    ["both are built", ["docker compose build app worker", "docker compose up -d"]],
+    ["every service is built", ["docker compose build", "docker compose up -d"]],
+    ["the start builds", ["docker compose up -d --build"]],
+    ["one command builds and starts", ["docker compose build && docker compose up -d"]],
+    ["only a dependency starts", ["docker compose up -d database"]],
+    ["only the test services start", ["docker compose -f docker-compose.test.yml up -d --wait"]]
+  ])("no image counts as published when %s", (_case, runs) => {
+    expect(findPublishedImages(workflowWithSteps(...runs), composeStack())).toEqual([])
   })
 })
 
