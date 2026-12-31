@@ -96,6 +96,41 @@ function composeServices(): Record<string, string> {
   )
 }
 
+// The services docker-compose.yml builds from this repository, so the images Remit publishes.
+function builtServices(): string[] {
+  return Object.entries(composeServices())
+    .filter(([, block]) => /^ {4}build:/m.test(block))
+    .map(([name]) => name)
+}
+
+function workflowCommands(path: string): string[] {
+  return read(path)
+    .split("\n")
+    .filter((line) => !/^\s*#/.test(line))
+}
+
+// Whether a command starts the containers of docker-compose.yml. A command that names other files with
+// `-f`, as the test services do, starts none of them; the installer and the upgrade start them all.
+function startsStack(command: string): boolean {
+  if (/scripts\/host\/(?:install|upgrade)\.sh/.test(command)) return true
+  if (!/\bdocker compose\b.*\bup\b/.test(command)) return false
+
+  const files = [...command.matchAll(/(?:-f|--file)[ =](\S+)/g)].map((match) => match[1])
+
+  return files.length === 0 || files.includes("docker-compose.yml")
+}
+
+// The services a command builds; `docker compose build` with no service builds every one.
+function servicesBuiltBy(command: string): string[] {
+  const build = /\bdocker compose\b.*?\bbuild\b(.*)$/.exec(command)
+
+  if (!build) return []
+
+  const named = builtServices().filter((name) => new RegExp(`\\s${name}(?=\\s|$)`).test(build[1]))
+
+  return named.length > 0 ? named : builtServices()
+}
+
 describe("operational command packaging", () => {
   test("each remit:* script runs the bundle named after it", () => {
     const wrong = Object.entries(scriptKeys())
@@ -147,6 +182,30 @@ describe("worker packaging", () => {
   // image and `pnpm start:worker` have to start it the same way.
   test("the worker image runs the command pnpm start:worker runs", () => {
     expect(workerEntrypoint()).toBe(packageScripts("apps/worker/package.json").start)
+  })
+})
+
+describe("workflow images", () => {
+  // Compose pulls the published image of a service nobody built, so the run would test the code of an
+  // earlier commit against this one's database.
+  test("a workflow that starts the stack first builds every image of Remit", () => {
+    const starting = readdirSync(join(repoRoot, ".github", "workflows"))
+      .map((name) => `.github/workflows/${name}`)
+      .filter((path) => workflowCommands(path).some(startsStack))
+
+    const unbuilt = starting.flatMap((path) => {
+      const commands = workflowCommands(path)
+      const built = commands.slice(0, commands.findIndex(startsStack)).flatMap(servicesBuiltBy)
+
+      return builtServices()
+        .filter((name) => !built.includes(name))
+        .map((name) => `${path}: ${name}`)
+    })
+
+    expect(builtServices()).toEqual(["app", "worker"])
+    expect(starting).toContain(".github/workflows/e2e.yml")
+    expect(starting).toContain(".github/workflows/install.yml")
+    expect(unbuilt).toEqual([])
   })
 })
 

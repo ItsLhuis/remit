@@ -90,8 +90,10 @@ jobs:
           sudo apt-get install -y --no-install-recommends postgresql-client-18
           pg_dump --version
 
-      - name: Build Docker image
-        run: docker compose build app
+      # Both, because `up` pulls the last published image of a service nobody built, and an older worker
+      # would run against the schema of this commit.
+      - name: Build Docker images
+        run: docker compose build app worker
 
       # Created before Compose can create them: a bind-mount source that does not exist is made by
       # the daemon and owned by root, and then neither the app and worker containers (uid 1001) nor
