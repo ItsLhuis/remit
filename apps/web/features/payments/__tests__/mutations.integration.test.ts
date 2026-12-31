@@ -500,6 +500,38 @@ describe("payment mutations", () => {
     })
   })
 
+  test("names the currency of the invoice in the entry of every payment write", async () => {
+    const { recordPayment, restorePayment, softDeletePayment, updatePayment } =
+      await import("../mutations")
+
+    const invoice = await makeInvoice({ status: "sent", totalCents: 1_000, currency: "JPY" })
+
+    const recorded = await recordPayment({
+      invoiceId: invoice.id,
+      ...makePaymentInput({ amount: "500" })
+    })
+
+    if ("error" in recorded) throw new Error(recorded.error)
+
+    const { id } = recorded.data
+
+    await updatePayment({ id, ...makePaymentInput({ amount: "300" }) })
+    await softDeletePayment({ id })
+    await restorePayment({ id })
+
+    const entries = await database
+      .select({ event: auditLogs.event, metadata: auditLogs.metadata })
+      .from(auditLogs)
+      .orderBy(asc(auditLogs.seq))
+
+    expect(entries).toMatchObject([
+      { event: "payment.recorded", metadata: { amountCents: 500, currency: "JPY" } },
+      { event: "payment.updated", metadata: { amountCents: 300, currency: "JPY" } },
+      { event: "payment.deleted", metadata: { amountCents: 300, currency: "JPY" } },
+      { event: "payment.restored", metadata: { amountCents: 300, currency: "JPY" } }
+    ])
+  })
+
   test("records no payment and leaves the invoice unpaid when its audit entry cannot be written", async () => {
     const { recordPayment } = await import("../mutations")
 
@@ -580,10 +612,10 @@ describe("mark as paid through the payments aggregate", () => {
     expect(mocks.emit.mock.calls.filter(([event]) => event === "payment.received")).toHaveLength(1)
   })
 
-  test("audits the payment and the paid invoice as the signed-in user", async () => {
+  test("audits the payment and the paid invoice as the signed-in user, in the currency of the invoice", async () => {
     const { markInvoicePaid } = await import("@/features/invoices/mutations")
 
-    const invoice = await makeSentInvoice(30000)
+    const invoice = await makeInvoice({ status: "sent", totalCents: 1_000, currency: "JPY" })
 
     await markInvoicePaid({ id: invoice.id })
 
@@ -594,6 +626,7 @@ describe("mark as paid through the payments aggregate", () => {
       expect.objectContaining({
         event: "payment.recorded",
         targetEntityType: "payment",
+        metadata: expect.objectContaining({ amountCents: 1_000, currency: "JPY" }),
         ...principal
       }),
       expect.objectContaining({

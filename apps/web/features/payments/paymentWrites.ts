@@ -43,6 +43,7 @@ export type AppliedPayment = {
   clientId: string | null
   amountCents: number
   amountPaidCents: number
+  currency: string
   settled: boolean
 }
 
@@ -621,6 +622,7 @@ function toAppliedPayment(
     clientId: invoice.clientId,
     amountCents,
     amountPaidCents,
+    currency: invoice.currency,
     settled: settlement.outcome === "settled"
   }
 }

@@ -60,6 +60,7 @@ export async function recordPayment(input: unknown): Promise<PaymentMutationResu
             method: parsed.data.method,
             amountCents: payment.amountCents,
             amountPaidCents: payment.amountPaidCents,
+            currency: payment.currency,
             settled: payment.settled
           }
         })
@@ -130,6 +131,7 @@ export async function updatePayment(input: unknown): Promise<PaymentMutationResu
             method: parsed.data.method,
             amountCents: payment.amountCents,
             amountPaidCents: payment.amountPaidCents,
+            currency: payment.currency,
             settled: payment.settled
           }
         })
@@ -177,7 +179,8 @@ export async function restorePayment(input: unknown): Promise<PaymentMutationRes
         metadata: {
           invoiceId: payment.invoiceId,
           amountCents: payment.amountCents,
-          amountPaidCents: payment.amountPaidCents
+          amountPaidCents: payment.amountPaidCents,
+          currency: payment.currency
         }
       })
     )
@@ -221,6 +224,7 @@ export async function softDeletePayment(input: unknown): Promise<PaymentMutation
           invoiceId: payment.invoiceId,
           amountCents: payment.amountCents,
           amountPaidCents: payment.amountPaidCents,
+          currency: payment.currency,
           softDeleted: true
         }
       })
@@ -267,6 +271,7 @@ export async function recordInvoiceSettlement(
           method: "other",
           amountCents: payment.amountCents,
           amountPaidCents: payment.amountPaidCents,
+          currency: payment.currency,
           settled: payment.settled,
           source: "markInvoicePaid"
         }

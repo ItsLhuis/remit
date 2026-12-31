@@ -34,7 +34,7 @@ Tasks 1 to 3 bring the events in line, so that task 4 can turn the check on. The
   - Verify:
     `pnpm --filter @remit/web test:integration features/invoices/__tests__/lateFees features/invoices/__tests__/lateFeeAdjustment`
     and `pnpm exec vitest run InvoiceLateFeeCard`
-- [ ] 3. The payment audit entries name the currency of their amounts
+- [x] 3. The payment audit entries name the currency of their amounts
   - Do: in `events.ts` add `currency: string` to `PaymentAmounts`, and in `payment.stripe.rejected`
     rename `stripeCurrency` to `currency`. In `apps/web/features/payments/`, `AppliedPayment`
     (`paymentWrites.ts`) carries the currency of the locked invoice, and `mutations.ts` and

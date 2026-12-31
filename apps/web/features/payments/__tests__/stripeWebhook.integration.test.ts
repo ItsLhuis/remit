@@ -144,6 +144,39 @@ describe("stripe webhook receiver", () => {
     ])
   })
 
+  test("names the currency of the invoice in the entry of a recorded payment", async () => {
+    const { handleStripeWebhook } = await import("../stripeWebhook")
+
+    const invoice = await makeInvoice({ status: "sent", totalCents: 1_000, currency: "JPY" })
+    const payload = buildEventPayload({
+      invoiceId: invoice.id,
+      paymentIntentId: "pi_yen",
+      amountReceived: 400,
+      currency: "jpy"
+    })
+
+    await handleStripeWebhook({
+      payload,
+      signature: signPayload(payload),
+      ipAddress: null,
+      userAgent: null
+    })
+
+    const [entry] = await database
+      .select({ metadata: auditLogs.metadata })
+      .from(auditLogs)
+      .where(eq(auditLogs.event, "payment.stripe.recorded"))
+
+    expect(entry?.metadata).toEqual({
+      invoiceId: invoice.id,
+      paymentIntentId: "pi_yen",
+      amountCents: 400,
+      amountPaidCents: 400,
+      currency: "JPY",
+      settled: false
+    })
+  })
+
   test("records one payment when the same intent is delivered twice", async () => {
     const { handleStripeWebhook } = await import("../stripeWebhook")
 
@@ -373,7 +406,7 @@ describe("stripe webhook receiver", () => {
           paymentIntentId: "pi_overpaid",
           amountCents: 30001,
           stripeAmount: 30001,
-          stripeCurrency: "EUR"
+          currency: "EUR"
         }
       })
     ])
@@ -441,7 +474,7 @@ describe("stripe webhook receiver", () => {
         paymentIntentId: "pi_unconverted",
         amountCents: null,
         stripeAmount: amountReceived,
-        stripeCurrency: currency.toUpperCase()
+        currency: currency.toUpperCase()
       })
     }
   )

@@ -127,7 +127,7 @@ export async function handleStripeWebhook(
         paymentIntentId: parsed.data.id,
         amountCents,
         stripeAmount,
-        stripeCurrency: currency
+        currency
       },
       ipAddress: request.ipAddress,
       userAgent: request.userAgent
@@ -146,6 +146,7 @@ export async function handleStripeWebhook(
       paymentIntentId: parsed.data.id,
       amountCents: payment.amountCents,
       amountPaidCents: payment.amountPaidCents,
+      currency: payment.currency,
       settled: payment.settled
     },
     ipAddress: request.ipAddress,

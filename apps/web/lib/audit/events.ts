@@ -49,7 +49,12 @@ type RecurringSchedule = {
   lineItemCount: number
 }
 
-type PaymentAmounts = { invoiceId: string; amountCents: number; amountPaidCents: number }
+type PaymentAmounts = {
+  invoiceId: string
+  amountCents: number
+  amountPaidCents: number
+  currency: string
+}
 
 type PaymentWrite = PaymentAmounts & { method: string; settled: boolean }
 
@@ -296,7 +301,7 @@ export type AuditEventMap = AuditEventCatalog<{
     paymentIntentId: string
     amountCents: number | null
     stripeAmount: number
-    stripeCurrency: string
+    currency: string
   }
   "payment.stripe.signature_rejected": { route: string }
 
