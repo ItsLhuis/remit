@@ -138,3 +138,13 @@ Integration tests use the test services only (`docker-compose.test.yml`).
     lands after.
   - Done when: the row says so and keeps its owner.
   - Verify: `pnpm exec vitest run tests/docs`
+- [ ] 18. Say in comments that a document always has a client (N1)
+  - Do: restate the comments that describe an invoice, a proposal or a contract as having a project
+    or a client: `invoices/mutationContext.ts`, `creditNotes/mutationContext.ts`,
+    `invoices/publicQueries.ts`, `invoices/overviewQueries.ts`, `InvoiceDetailPage.tsx`,
+    `proposals/types.ts` and any other. The client is always there and the project is optional. Drop
+    the comparisons with the proposal overview in `invoices/overviewQueries.ts` and
+    `contracts/queries.ts`, which it does not match.
+  - Done when: no comment says such a document may have a project and no client, and no behaviour
+    changed.
+  - Verify: `pnpm lint`, `pnpm typecheck` and the unit tests of the files touched
