@@ -33,7 +33,8 @@ Ordered; the first entry is next. Each entry is a change name and one line.
    message about one leads to the reset, and the panel guide has it too; `remit:audit verify` says
    why an anchor could not be read. The proposal settles how a move to a new host works.
 8. `rename-minor-units` - rename `*Cents` identifiers and `*_cents` columns, which hold ISO 4217
-   minor units and not always cents, before the baseline fixes the names.
+   minor units and not always cents, before the baseline fixes the names. `AuditEventCatalog`
+   (`apps/web/lib/audit/events.ts`) recognises an amount by those names, so it moves with them.
 9. `migration-squash` - fresh baseline after every one-way door, hand-written schema SQL appended
    unchanged, data corrections dropped, CI schema-equivalence check, every database rebuilt;
    scheduled by the owner (D11, R12-9, C12-4). It drops `0011_settle_credited_invoices.sql` and
