@@ -294,3 +294,5 @@ no older key to endorse it, which leaves GAP-137. Rejected: trusting the key any
   restored one and before the restore is reported as a rollback (`services/verifyAnchors.ts`)
 - GAP-139: stalled-sealer warnings use a fixed five-minute threshold (`STALLED_AFTER_MICROS` in
   `services/verify.ts`)
+- GAP-192: the reason an `--anchor` could not be read is dropped, and the finding's text does not
+  name an archive written by a newer app version (`apps/web/scripts/core/auditChain/runVerify.ts`)
