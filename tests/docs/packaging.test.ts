@@ -106,7 +106,19 @@ function builtServices(): string[] {
 }
 
 function composeStack(): ComposeStack {
-  return { services: Object.keys(composeServices()).filter(Boolean), built: builtServices() }
+  const services = Object.entries(composeServices()).filter(([name]) => name !== "")
+
+  return {
+    services: services.map(([name]) => name),
+    built: builtServices(),
+    dependencies: Object.fromEntries(
+      services.map(([name, block]) => {
+        const dependsOn = /^ {4}depends_on:\n((?: {6}.*\n)+)/m.exec(block)?.[1] ?? ""
+
+        return [name, [...dependsOn.matchAll(/^ {6}(?:- )?([\w-]+):?$/gm)].map((match) => match[1])]
+      })
+    )
+  }
 }
 
 function workflowPaths(): string[] {
@@ -241,6 +253,15 @@ describe("workflow images", () => {
     ])
   })
 
+  test("the app counts as published when only a service that depends on it is built and started", () => {
+    const runs = ["docker compose build worker", "docker compose up -d worker"]
+
+    expect(composeStack().dependencies.worker).toContain("app")
+    expect(findPublishedImages(workflowWithSteps(...runs), composeStack())).toEqual([
+      "e2e: app:latest"
+    ])
+  })
+
   test("a build in one job does not count for another", () => {
     const build = workflowWithSteps("docker compose build app worker")
     const start = "  start:\n    steps:\n      - run: docker compose up -d\n"
@@ -257,6 +278,10 @@ describe("workflow images", () => {
     ["the start builds", ["docker compose up -d --build"]],
     ["one command builds and starts", ["docker compose build && docker compose up -d"]],
     ["only a dependency starts", ["docker compose up -d database"]],
+    [
+      "the worker starts without its dependencies",
+      ["docker compose build worker", "docker compose run --no-deps worker"]
+    ],
     ["only the test services start", ["docker compose -f docker-compose.test.yml up -d --wait"]]
   ])("no image counts as published when %s", (_case, runs) => {
     expect(findPublishedImages(workflowWithSteps(...runs), composeStack())).toEqual([])

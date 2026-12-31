@@ -2,6 +2,8 @@ export type ComposeStack = {
   // Every service of docker-compose.yml, and those it builds from this repository.
   services: string[]
   built: string[]
+  // What each service's `depends_on` names: Compose starts those with it.
+  dependencies: Record<string, string[]>
 }
 
 type ComposeCommand = { files: string[]; subcommand: string; args: string[] }
@@ -70,9 +72,23 @@ function startedImages(command: string, stack: ComposeStack): string[] {
 
   const compose = parseCompose(command)
 
-  return compose && START_SUBCOMMANDS.includes(compose.subcommand)
-    ? namedImages(command, compose, stack)
-    : []
+  if (!compose || !START_SUBCOMMANDS.includes(compose.subcommand)) return []
+
+  const args = compose.args.includes("--no-deps")
+    ? compose.args
+    : withDependencies(compose.args, stack)
+
+  return namedImages(command, { ...compose, args }, stack)
+}
+
+function withDependencies(names: string[], stack: ComposeStack): string[] {
+  const reached = new Set(names)
+
+  for (const name of reached) {
+    for (const dependency of stack.dependencies[name] ?? []) reached.add(dependency)
+  }
+
+  return [...reached]
 }
 
 // A command that names no service acts on all of them, and one that names other files with `-f`, as
